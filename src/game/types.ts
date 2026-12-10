@@ -128,9 +128,40 @@ export interface LifePathConfig {
   chapters: StoryChapter[];
 }
 
+export type PoliceMissionType =
+  | 'highway-chase'
+  | 'crime-lord'
+  | 'gang-bust'
+  | 'heist-stop'
+  | 'street-brawl';
+
+export interface PoliceMissionSpec {
+  level: number;
+  type: PoliceMissionType;
+  title: string;
+  objective: string;
+  cityId: string;
+  locationName: string;
+  targetX: number;
+  targetZ: number;
+  enemyCount: number;
+  hasBoss: boolean;
+  bossName?: string;
+  hasGetawayVehicle: boolean;
+  rewardCash: number;
+  rewardRep: number;
+  rankTitle: string;
+}
+
 export interface ActiveStoryHud {
   lifePathId: LifePathId;
   lifeTitle: string;
+  levelNumber: number;
+  totalLevelsCompleted: number;
+  rankTitle: string;
+  missionType: PoliceMissionType;
+  enemiesRemaining: number;
+  enemiesTotal: number;
   chapterIndex: number; // 0-based
   chaptersTotal: number;
   completed: boolean;
@@ -269,6 +300,12 @@ export interface ActiveInteriorState {
   label: string;
   shopType: Exclude<ShopType, 'garage'>;
   robbed: boolean;
+  vaultOpen: boolean;
+  vaultLootRemaining: number;
+  guardAlive: boolean;
+  activeActivity: 'none' | 'cracking' | 'eating' | 'relaxing';
+  activityProgress: number; // 0..1
+  nearZone: 'counter' | 'vault' | 'eat' | 'relax' | 'exit' | 'none';
   canInteractCounter: boolean;
   atExitDoor: boolean;
 }

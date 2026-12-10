@@ -45,6 +45,7 @@ interface GameMenuHubProps {
   initialPage?: HubPageId;
   onStartCharacter: (charId: CharacterId) => void;
   onSwitchCharacter: (charId: CharacterId, restartStory: boolean) => void;
+  onStartLevel: (level: number) => void;
   onResume: () => void;
   onRespawn: () => void;
   onFastTravel: (cityId: string) => void;
@@ -71,37 +72,37 @@ const CITY_HIGHLIGHTS: Record<
   accra: {
     subtitle: 'Capital Coast & Nightlife Core',
     landmarks: 'Osu Oxford St · Independence Arch · Makola Market · Labadi',
-    enterables: 'Osu Armory · Bank of Ghana · Club Onyx · Osu Safehouse · Chop Bar',
+    enterables: 'Osu Armory · Bank of Ghana · Club Onyx · Osu Safehouse · Osu Jollof Restaurant',
     color: '#facc15',
   },
   kumasi: {
     subtitle: 'Ashanti Royal & Trade Metropolis',
     landmarks: 'Adum Central · Kejetia Market · Manhyia Palace',
-    enterables: 'Kejetia Armory · Ashanti Trust Bank · Adum Chop Bar · Palace Safehouse',
+    enterables: 'Kejetia Armory · Ashanti Trust Bank · Kejetia Royal Restaurant · Palace Safehouse',
     color: '#10b981',
   },
   tamale: {
     subtitle: 'Northern Savanna Plains Hub',
     landmarks: 'Tamale Central · Red-Earth Boulevards · Savanna Gates',
-    enterables: 'Tamale Armory · Northern Chop Bar · Savanna Lodge · Northern Garage',
+    enterables: 'Tamale Armory · Tamale Savanna Restaurant · Savanna Lodge · Northern Garage',
     color: '#ea580c',
   },
   takoradi: {
     subtitle: 'Western Harbour & Market Circle',
     landmarks: 'Market Circle · Harbour Rail Yard · Oil Coast',
-    enterables: 'Takoradi Armory · Harbour Chop Bar · Western Garage',
+    enterables: 'Takoradi Armory · Takoradi Harbour Restaurant · Western Garage',
     color: '#38bdf8',
   },
   tema: {
     subtitle: 'Heavy Port & Industrial Corridor',
     landmarks: 'Tema Motorway · Container Gantries · Volta Approaches',
-    enterables: 'Tema Port Armory · Industrial Chop Bar · Tema Garage',
+    enterables: 'Tema Port Armory · Tema Waterfront Restaurant · Tema Garage',
     color: '#94a3b8',
   },
   aburi: {
     subtitle: 'Emerald Highland Ridge & Volta Vista',
     landmarks: 'Adomi Arch Bridge · Botanical Gardens · Ridge Winding Roads',
-    enterables: 'Aburi Retreat Safehouse · Highland Chop Bar',
+    enterables: 'Aburi Retreat Safehouse · Aburi Ridge Restaurant',
     color: '#22c55e',
   },
 };
@@ -183,6 +184,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   initialPage = 'play',
   onStartCharacter,
   onSwitchCharacter,
+  onStartLevel,
   onResume,
   onRespawn,
   onFastTravel,
@@ -256,17 +258,17 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
       <header className="shrink-0 border-b border-white/10 bg-[#080d1a]/95 px-4 sm:px-6 py-3">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-md bg-amber-400 text-slate-950 font-display text-lg flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-md bg-sky-400 text-slate-950 font-display text-lg flex items-center justify-center shrink-0">
               ★
             </div>
             <div className="min-w-0">
               <div className="font-display text-2xl sm:text-3xl tracking-wider text-white leading-none truncate">
-                BLACK STAR: GHANA
+                POLICE GAME
               </div>
               <div className="text-[11px] text-slate-400 truncate">
                 {mode === 'title'
-                  ? 'Accra · Kumasi · Tamale · Takoradi · Tema · Aburi'
-                  : `${hud.characterName} · ${hud.district}`}
+                  ? 'Ghana Taskforce · 250+ Criminal & Syndicate Operations'
+                  : `Lvl ${hud.story.levelNumber} · ${hud.story.rankTitle} · ${hud.district}`}
               </div>
             </div>
           </div>
@@ -410,46 +412,72 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
               {/* Mission / World Briefing */}
               <div className="lg:col-span-7 flex flex-col gap-5">
                 <div className="rounded-xl bg-[#0d1527]/95 border border-white/12 p-5">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 mb-1">
-                    {mode === 'title' ? 'Story & Open World' : 'Active Mission Briefing'}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+                      Police Operations · Level {hud.story.levelNumber} / 250+ · {hud.story.rankTitle}
+                    </div>
+                    <div className="text-[11px] font-mono-tabular font-semibold text-amber-300">
+                      {hud.story.totalLevelsCompleted} Ops Cleared
+                    </div>
                   </div>
                   <h3 className="font-display text-2xl sm:text-3xl tracking-wider text-white">
-                    {mode === 'paused' ? hud.story.chapterTitle : LIFE_PATHS[activeProfile.lifePathId].title}
+                    {hud.story.chapterTitle}
                   </h3>
                   <p className="text-sm text-slate-200 mt-1.5">
-                    {mode === 'paused'
-                      ? hud.story.objective
-                      : LIFE_PATHS[activeProfile.lifePathId].summary}
+                    {hud.story.objective}
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-white/10 text-xs">
                     <div className="p-3 rounded-lg bg-[#080d1a] border border-white/10">
-                      <div className="font-semibold text-amber-300 mb-0.5">6 Ghanaian Cities</div>
+                      <div className="font-semibold text-sky-300 mb-0.5">250+ Police Levels</div>
                       <div className="text-slate-300">
-                        Accra, Kumasi, Tamale, Takoradi, Tema Port &amp; Aburi Highlands connected by highways and the Volta River.
+                        Hunt road criminals, bust smuggling gangs, and take down Syndicate Crime Lords across all 6 Ghanaian cities.
                       </div>
                     </div>
                     <div className="p-3 rounded-lg bg-[#080d1a] border border-white/10">
-                      <div className="font-semibold text-emerald-300 mb-0.5">Enterable Interiors</div>
+                      <div className="font-semibold text-emerald-300 mb-0.5">Real Restaurants &amp; Lounge</div>
                       <div className="text-slate-300">
-                        Walk inside Armories, Chop Bars, Banks, Clubs, Safehouses, or buy gear from street traders.
+                        Walk inside Ghanaian restaurants to eat Jollof &amp; Tilapia or relax in lounges—plus Bank Heists where you fight guards, drill vaults &amp; loot gold!
                       </div>
                     </div>
                     <div className="p-3 rounded-lg bg-[#080d1a] border border-white/10">
-                      <div className="font-semibold text-rose-300 mb-0.5">High-Stakes Carjacking</div>
+                      <div className="font-semibold text-rose-300 mb-0.5">Rogue Crime &amp; Heat</div>
                       <div className="text-slate-300">
-                        Eliminate armed taxi, trotro, or Kantanka drivers first before taking the wheel.
+                        Hijack cars, rob banks, or go rogue—fellow Ghana Police units will still chase and open fire on you!
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Quick Jump / Pause Utilities */}
+                {/* 250+ Level Tier Quick Deploy */}
                 <div className="rounded-xl bg-[#0d1527]/95 border border-white/12 p-5">
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                      {mode === 'paused' ? 'Quick Session Actions' : 'Explore & Configure Before Launch'}
+                      Deploy to Operation Level (1 – 250+)
                     </div>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-4">
+                    {[
+                      { lvl: 1, label: 'Lvl 1 Patrol' },
+                      { lvl: 10, label: 'Lvl 10 Lord' },
+                      { lvl: 25, label: 'Lvl 25 Raid' },
+                      { lvl: 50, label: 'Lvl 50 Boss' },
+                      { lvl: 100, label: 'Lvl 100 Elite' },
+                      { lvl: 250, label: 'Lvl 250 Final' },
+                    ].map((tier) => (
+                      <button
+                        key={tier.lvl}
+                        type="button"
+                        onClick={() => onStartLevel(tier.lvl)}
+                        className={`py-2 px-2 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                          hud.story.levelNumber === tier.lvl
+                            ? 'bg-sky-400 text-slate-950'
+                            : 'bg-[#080d1a] border border-white/15 text-slate-200 hover:border-amber-400'
+                        }`}
+                      >
+                        {tier.label}
+                      </button>
+                    ))}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -458,7 +486,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       className="px-5 py-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Play className="w-4 h-4 fill-current" />
-                      <span>{mode === 'title' ? `Launch as ${activeProfile.alias}` : 'Resume Exploring Ghana'}</span>
+                      <span>{mode === 'title' ? `Launch as ${activeProfile.alias}` : 'Resume Police Ops'}</span>
                     </button>
                     {mode === 'paused' && (
                       <>
@@ -476,7 +504,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                           className="px-4 py-2.5 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Restart Story</span>
+                          <span>Reset to Level 1</span>
                         </button>
                       </>
                     )}

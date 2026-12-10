@@ -28,7 +28,9 @@ interface GameHudProps {
   showTouchControls: boolean;
   onSelectWeapon: (id: WeaponId) => void;
   onToggleMap: () => void;
-  onInteriorAction: (action: 'heal' | 'armor' | 'ammo' | 'weapons' | 'rob' | 'clearheat' | 'exit') => void;
+  onInteriorAction: (
+    action: 'heal' | 'armor' | 'ammo' | 'weapons' | 'rob' | 'crack' | 'eat' | 'relax' | 'clearheat' | 'exit',
+  ) => void;
   onTogglePause: () => void;
   onCycleTime: (tod?: TimeOfDay) => void;
   onCycleCamera: () => void;
@@ -301,10 +303,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         <div className="px-3 py-2 md:px-3.5 md:py-2.5 rounded-lg bg-[#0b1220]/84 border border-white/15 shadow-lg flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[10px] md:text-xs font-semibold tracking-wider text-amber-300 uppercase truncate">
-              {hud.characterName} · {hud.story.lifeTitle}
-              {hud.story.chaptersTotal > 0 && !hud.story.completed
-                ? ` · Ch ${hud.story.chapterIndex + 1}/${hud.story.chaptersTotal}`
-                : ''}
+              LVL {hud.story.levelNumber} · {hud.story.rankTitle} · {hud.story.enemiesRemaining} Suspect{hud.story.enemiesRemaining === 1 ? '' : 's'} Left
             </div>
             <div className="text-xs md:text-sm font-medium text-white truncate">
               {hud.story.objective}
@@ -499,9 +498,39 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Walkable Interior Action Panel */}
       {hud.interior && hud.phase === 'playing' && (
         <div className="absolute bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 pointer-events-auto px-4 py-3 rounded-xl bg-[#0b1220]/92 border border-amber-400/50 shadow-2xl flex flex-col items-center gap-2 max-w-[92vw]">
-          <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
-            Inside {hud.interior.label} · Walk to Counter or Choose Action
+          <div className="text-xs font-bold uppercase tracking-wider text-amber-300 text-center">
+            {hud.interior.shopType === 'bank'
+              ? hud.interior.vaultOpen
+                ? `Vault Breached! Walk Inside to Collect Gold Stacks (${hud.interior.vaultLootRemaining} left)`
+                : hud.interior.guardAlive
+                  ? `${hud.interior.label} · Neutralize Guard & Crack Steel Vault Door`
+                  : `${hud.interior.label} · Walk to Red Vault Ring & Press [E]`
+              : hud.interior.shopType === 'chopbar'
+                ? `${hud.interior.label} · Eat at Table [E] or Relax at Lounge Sofa`
+                : `Inside ${hud.interior.label} · Walk to Counter or Choose Action`}
           </div>
+
+          {hud.interior.activeActivity !== 'none' && (
+            <div className="w-full max-w-xs flex flex-col gap-1">
+              <div className="flex justify-between text-[11px] font-semibold text-cyan-300 uppercase">
+                <span>
+                  {hud.interior.activeActivity === 'cracking'
+                    ? 'Drilling Vault Lock...'
+                    : hud.interior.activeActivity === 'eating'
+                      ? 'Eating Jollof & Tilapia...'
+                      : 'Relaxing in Lounge...'}
+                </span>
+                <span className="font-mono-tabular">{Math.round(hud.interior.activityProgress * 100)}%</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-amber-400 transition-all duration-100"
+                  style={{ width: `${Math.round(hud.interior.activityProgress * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {hud.interior.shopType === 'armory' && (
               <>
@@ -529,19 +558,28 @@ export const GameHud: React.FC<GameHudProps> = ({
               </>
             )}
             {hud.interior.shopType === 'chopbar' && (
-              <button
-                type="button"
-                onClick={() => onInteriorAction('heal')}
-                className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
-              >
-                Buy Jollof &amp; Waakye — Full HP (₵120)
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onInteriorAction('eat')}
+                  className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Eat Jollof &amp; Tilapia — Full HP (₵120)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInteriorAction('relax')}
+                  className="px-3 py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Relax in Lounge — Stamina &amp; Cool Heat (Free)
+                </button>
+              </>
             )}
             {hud.interior.shopType === 'safehouse' && (
               <>
                 <button
                   type="button"
-                  onClick={() => onInteriorAction('heal')}
+                  onClick={() => onInteriorAction('relax')}
                   className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
                   Rest, Heal &amp; Cool Heat (Free)
@@ -566,6 +604,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => onInteriorAction('relax')}
+                  className="px-3 py-1.5 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Relax on VIP Sofa (Free)
+                </button>
+                <button
+                  type="button"
                   onClick={() => onInteriorAction('clearheat')}
                   className="px-3 py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
@@ -577,11 +622,17 @@ export const GameHud: React.FC<GameHudProps> = ({
               <>
                 <button
                   type="button"
-                  disabled={hud.interior.robbed}
-                  onClick={() => onInteriorAction('rob')}
+                  disabled={hud.interior.vaultOpen || hud.interior.activeActivity === 'cracking'}
+                  onClick={() => onInteriorAction('crack')}
                   className="px-3 py-1.5 rounded bg-rose-500 hover:bg-rose-400 disabled:opacity-45 text-white font-bold text-xs cursor-pointer"
                 >
-                  {hud.interior.robbed ? 'Vault Cleared' : 'Crack Bank Vault (+₵18,000!)'}
+                  {hud.interior.robbed
+                    ? 'Vault Emptied'
+                    : hud.interior.vaultOpen
+                      ? `Vault Open (${hud.interior.vaultLootRemaining} Gold Stacks Inside)`
+                      : hud.interior.activeActivity === 'cracking'
+                        ? 'Drilling Vault Door...'
+                        : 'Crack Vault Door [E]'}
                 </button>
                 <button
                   type="button"

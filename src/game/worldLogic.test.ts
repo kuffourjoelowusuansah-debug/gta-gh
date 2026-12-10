@@ -30,7 +30,11 @@ import {
   CHARACTER_ORDER,
   CHARACTER_PROFILES,
   computeWaypointNav,
+  getPoliceDispatchBeat,
+  getPoliceMission,
+  getPoliceRank,
   LIFE_PATHS,
+  TOTAL_POLICE_CAMPAIGN_LEVELS,
 } from './storyData';
 
 test('computeJoystickVector applies deadzone, clamps radius, and inverts screen Y', () => {
@@ -202,6 +206,27 @@ test('story navigation computes distance and bearing accurately and choices upda
   assert.equal(updated.cash, 10000);
   assert.equal(updated.reputation, 40);
   assert.equal(updated.wantedHeat, 29);
+});
+
+test('Police Game supports 250+ endless police levels, Crime Lords, ranks, and enterable restaurants', () => {
+  assert.ok(TOTAL_POLICE_CAMPAIGN_LEVELS >= 250);
+  const lvl1 = getPoliceMission(1, 'enforcer');
+  assert.equal(lvl1.type, 'highway-chase');
+  assert.equal(lvl1.hasGetawayVehicle, true);
+
+  const lvl5 = getPoliceMission(5, 'enforcer');
+  assert.equal(lvl5.hasBoss, true);
+  assert.ok(lvl5.bossName && lvl5.bossName.length > 0);
+  const beat = getPoliceDispatchBeat(5, lvl5);
+  assert.equal(beat.choices.length, 2);
+
+  const lvl250 = getPoliceMission(250, 'racer');
+  assert.equal(lvl250.level, 250);
+  assert.equal(getPoliceRank(250), 'Ghana Police Commissioner');
+
+  const buildings = createWorldBuildings();
+  const restaurants = buildings.filter((b) => b.enterable && b.shopType === 'chopbar');
+  assert.ok(restaurants.length >= 5, 'Expected enterable restaurants across Ghana cities');
 });
 
 test('camera-relative movement remains invariant and 5 weapons are configured', () => {

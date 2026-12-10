@@ -713,3 +713,168 @@ export function applyStoryChoiceOutcome(
     wantedHeat: Math.max(0, Math.min(100, current.wantedHeat + option.heatDelta)),
   };
 }
+
+export const TOTAL_POLICE_CAMPAIGN_LEVELS = 250;
+
+const POLICE_RANKS: Array<{ minLevel: number; title: string }> = [
+  { minLevel: 1, title: 'Patrol Cadet' },
+  { minLevel: 5, title: 'Street Officer' },
+  { minLevel: 12, title: 'Highway Corporal' },
+  { minLevel: 25, title: 'Taskforce Sergeant' },
+  { minLevel: 45, title: 'Tactical Detective' },
+  { minLevel: 75, title: 'SWAT Inspector' },
+  { minLevel: 110, title: 'Syndicate Hunter' },
+  { minLevel: 160, title: 'Chief Superintendent' },
+  { minLevel: 210, title: 'Ghana Police Commissioner' },
+];
+
+export function getPoliceRank(level: number): string {
+  let rank = POLICE_RANKS[0].title;
+  for (const r of POLICE_RANKS) {
+    if (level >= r.minLevel) rank = r.title;
+  }
+  return rank;
+}
+
+const CRIME_HOTSPOTS: Array<{
+  cityId: string;
+  locationName: string;
+  x: number;
+  z: number;
+  preferredTypes: Array<'highway-chase' | 'crime-lord' | 'gang-bust' | 'heist-stop' | 'street-brawl'>;
+}> = [
+  { cityId: 'accra', locationName: 'Independence Square · Accra', x: 96, z: 0, preferredTypes: ['highway-chase', 'gang-bust'] },
+  { cityId: 'accra', locationName: 'Makola Market · Accra', x: -75, z: 76, preferredTypes: ['gang-bust', 'street-brawl'] },
+  { cityId: 'accra', locationName: 'Osu Oxford Bank Strip · Accra', x: -10, z: 118, preferredTypes: ['heist-stop', 'crime-lord'] },
+  { cityId: 'accra', locationName: 'Circle Central Interchange · Accra', x: -148, z: 6, preferredTypes: ['highway-chase', 'crime-lord'] },
+  { cityId: 'kumasi', locationName: 'Adum Gold Exchange · Kumasi', x: -318, z: -42, preferredTypes: ['heist-stop', 'crime-lord'] },
+  { cityId: 'kumasi', locationName: 'Kejetia Mega-Market · Kumasi', x: -406, z: 4, preferredTypes: ['gang-bust', 'street-brawl'] },
+  { cityId: 'kumasi', locationName: 'Manhyia Boulevard · Kumasi', x: -460, z: -85, preferredTypes: ['crime-lord', 'highway-chase'] },
+  { cityId: 'aburi', locationName: 'Adomi Arch Bridge · Volta', x: 245, z: -80, preferredTypes: ['highway-chase', 'heist-stop'] },
+  { cityId: 'aburi', locationName: 'Aburi Ridge Lookout · Highlands', x: 382, z: -245, preferredTypes: ['crime-lord', 'gang-bust'] },
+  { cityId: 'tema', locationName: 'Tema Container Terminal', x: 374, z: 228, preferredTypes: ['heist-stop', 'crime-lord'] },
+  { cityId: 'tema', locationName: 'Tema Motorway Junction', x: 356, z: 162, preferredTypes: ['highway-chase', 'gang-bust'] },
+  { cityId: 'takoradi', locationName: 'Takoradi Market Circle', x: -332, z: 350, preferredTypes: ['gang-bust', 'street-brawl'] },
+  { cityId: 'takoradi', locationName: 'Western Rail & Oil Yard · Takoradi', x: -418, z: 356, preferredTypes: ['heist-stop', 'crime-lord'] },
+  { cityId: 'tamale', locationName: 'Tamale Central Plaza', x: 0, z: -425, preferredTypes: ['gang-bust', 'crime-lord'] },
+  { cityId: 'tamale', locationName: 'Tamale Northern Highway', x: 0, z: -345, preferredTypes: ['highway-chase', 'street-brawl'] },
+];
+
+const CRIME_LORD_NAMES = [
+  'Don Kofi Mensah',
+  'Chief Kwabena Sarpong',
+  'Baron Yaw Agyemang',
+  'Alhaji Haruna Red',
+  'Lady Viper Efua',
+  'General Tetteh Razor',
+  'Syndicate Boss Ofori',
+  'Kingpin Nana Adu',
+  'Warlord Malik Fuseini',
+  'Commander Baah Darko',
+];
+
+export function getPoliceMission(
+  level: number,
+  lifePathId: LifePathId = 'enforcer',
+): import('./types').PoliceMissionSpec {
+  const lvl = Math.max(1, Math.floor(level));
+  // First 3 levels stay close to Accra for immediate action; then rotate seamlessly across all 6 cities!
+  const hotspotIdx =
+    lvl <= 3
+      ? (lvl - 1) % 4
+      : (lvl * 5 + (lifePathId === 'mogul' ? 4 : lifePathId === 'outlaw' ? 13 : 0)) % CRIME_HOTSPOTS.length;
+  const spot = CRIME_HOTSPOTS[hotspotIdx];
+
+  const isBoss = lvl % 5 === 0 || lvl >= 100 && lvl % 3 === 0;
+  const type: import('./types').PoliceMissionType = isBoss
+    ? 'crime-lord'
+    : lvl === 1
+      ? 'highway-chase'
+      : spot.preferredTypes[lvl % spot.preferredTypes.length];
+
+  const bossName = isBoss ? CRIME_LORD_NAMES[(Math.floor(lvl / 5) + lvl) % CRIME_LORD_NAMES.length] : undefined;
+  const enemyCount = Math.min(10, 2 + Math.floor((lvl + 2) / 4) + (isBoss ? 1 : 0));
+  const hasGetawayVehicle = type === 'highway-chase' || type === 'heist-stop';
+
+  const title =
+    type === 'crime-lord'
+      ? `Lvl ${lvl}: Takedown ${bossName}`
+      : type === 'highway-chase'
+        ? `Lvl ${lvl}: Road Criminals Intercept`
+        : type === 'heist-stop'
+          ? `Lvl ${lvl}: Stop Armed Heist Crew`
+          : type === 'street-brawl'
+            ? `Lvl ${lvl}: Contraband Smuggler Bust`
+            : `Lvl ${lvl}: Syndicate Squad Raid`;
+
+  const objective =
+    type === 'crime-lord'
+      ? `Neutralize Crime Lord ${bossName} & ${enemyCount - 1} guards at ${spot.locationName}`
+      : type === 'highway-chase'
+        ? `Stop & eliminate ${enemyCount} road criminals near ${spot.locationName}`
+        : type === 'heist-stop'
+          ? `Eliminate ${enemyCount} armed heist robbers at ${spot.locationName}`
+          : type === 'street-brawl'
+            ? `Fight & clear ${enemyCount} smugglers at ${spot.locationName}`
+            : `Raid & clear ${enemyCount} syndicate gunmen at ${spot.locationName}`;
+
+  const rewardCash = 2600 + Math.min(45000, lvl * 380) + (isBoss ? 4000 : 0);
+  const rewardRep = 30 + Math.min(180, lvl * 2) + (isBoss ? 45 : 0);
+
+  return {
+    level: lvl,
+    type,
+    title,
+    objective,
+    cityId: spot.cityId,
+    locationName: spot.locationName,
+    targetX: spot.x,
+    targetZ: spot.z,
+    enemyCount,
+    hasBoss: isBoss,
+    bossName,
+    hasGetawayVehicle,
+    rewardCash,
+    rewardRep,
+    rankTitle: getPoliceRank(lvl),
+  };
+}
+
+export function getPoliceDispatchBeat(
+  clearedLevel: number,
+  mission: import('./types').PoliceMissionSpec,
+): import('./types').StoryChapter {
+  const bonusEvidence = Math.round(mission.rewardCash * 0.5);
+  const dirtyCash = Math.round(mission.rewardCash * 1.4);
+  return {
+    id: `dispatch-${clearedLevel}`,
+    title: `Operation #${clearedLevel} Debrief`,
+    objective: mission.objective,
+    targetX: mission.targetX,
+    targetZ: mission.targetZ,
+    locationName: mission.locationName,
+    beatTitle: `${mission.bossName ?? 'Syndicate'} Neutralized — HQ Report`,
+    beatText: `Suspects down at ${mission.locationName} and crates of illicit cash were recovered at the scene. Turn the evidence in to Ghana Police HQ or pocket the syndicate cut yourself (Police will hunt you if spotted).`,
+    choices: [
+      {
+        id: 'honest-badge',
+        label: 'Impound Cash for Police HQ',
+        detail: `+₵${bonusEvidence.toLocaleString()} commendation · +60 Police Rep · Clear Heat`,
+        cashDelta: bonusEvidence,
+        repDelta: 60,
+        heatDelta: -45,
+        outcomeBanner: `COMMENDATION AWARDED +₵${bonusEvidence.toLocaleString()}`,
+      },
+      {
+        id: 'corrupt-cut',
+        label: 'Keep Syndicate Cash Off-Book',
+        detail: `+₵${dirtyCash.toLocaleString()} cash · +25 Shadow Rep · +2 Wanted Stars`,
+        cashDelta: dirtyCash,
+        repDelta: 25,
+        heatDelta: 38,
+        outcomeBanner: `SYNDICATE CUT POCKETED +₵${dirtyCash.toLocaleString()}!`,
+      },
+    ],
+  };
+}
+

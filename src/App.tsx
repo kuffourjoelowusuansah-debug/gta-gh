@@ -4,7 +4,7 @@ import { GameMenuHub } from './components/GameMenuHub';
 import { InteractiveMapModal } from './components/InteractiveMapModal';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
 import { TouchControls } from './components/TouchControls';
-import { CHARACTER_PROFILES, LIFE_PATHS } from './game/storyData';
+import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_POLICE_CAMPAIGN_LEVELS } from './game/storyData';
 import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
 
@@ -54,15 +54,21 @@ const INITIAL_HUD: HudSnapshot = {
   story: {
     lifePathId: 'racer',
     lifeTitle: LIFE_PATHS.racer.title,
+    levelNumber: 1,
+    totalLevelsCompleted: 0,
+    rankTitle: getPoliceRank(1),
+    missionType: getPoliceMission(1, 'enforcer').type,
+    enemiesRemaining: getPoliceMission(1, 'enforcer').enemyCount,
+    enemiesTotal: getPoliceMission(1, 'enforcer').enemyCount,
     chapterIndex: 0,
-    chaptersTotal: LIFE_PATHS.racer.chapters.length,
+    chaptersTotal: TOTAL_POLICE_CAMPAIGN_LEVELS,
     completed: false,
     reputation: 0,
-    chapterTitle: LIFE_PATHS.racer.chapters[0].title,
-    objective: LIFE_PATHS.racer.chapters[0].objective,
-    locationName: LIFE_PATHS.racer.chapters[0].locationName,
-    targetX: LIFE_PATHS.racer.chapters[0].targetX,
-    targetZ: LIFE_PATHS.racer.chapters[0].targetZ,
+    chapterTitle: getPoliceMission(1, 'enforcer').title,
+    objective: getPoliceMission(1, 'enforcer').objective,
+    locationName: getPoliceMission(1, 'enforcer').locationName,
+    targetX: getPoliceMission(1, 'enforcer').targetX,
+    targetZ: getPoliceMission(1, 'enforcer').targetZ,
     distanceMeters: 104,
     bearingDeg: 0,
     pendingBeat: null,
@@ -165,9 +171,15 @@ export default function App() {
     hud.enterableBuildingName || hud.nearbyTraderName || hud.interior,
   );
   const interactTouchLabel = hud.interior
-    ? hud.interior.atExitDoor
+    ? hud.interior.nearZone === 'exit' || hud.interior.atExitDoor
       ? 'Exit'
-      : 'Use'
+      : hud.interior.nearZone === 'vault'
+        ? 'Crack'
+        : hud.interior.nearZone === 'eat'
+          ? 'Eat'
+          : hud.interior.nearZone === 'relax'
+            ? 'Relax'
+            : 'Use'
     : hud.enterableBuildingName
       ? 'Enter'
       : 'Trade';
@@ -185,6 +197,7 @@ export default function App() {
           touchModePref={touchModePref}
           onStartCharacter={handleStartCharacter}
           onSwitchCharacter={handleSwitchCharacter}
+          onStartLevel={(lvl) => engineRef.current?.startPoliceLevel(lvl)}
           onResume={() => engineRef.current?.setPhase('playing')}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
           onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}

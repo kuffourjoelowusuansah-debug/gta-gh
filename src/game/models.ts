@@ -1104,6 +1104,15 @@ export function createBuildingGroup(
   return group;
 }
 
+export interface VaultLootItem {
+  id: number;
+  x: number;
+  z: number;
+  value: number;
+  collected: boolean;
+  mesh: THREE.Group;
+}
+
 export interface InteriorStage {
   group: THREE.Group;
   counterX: number;
@@ -1113,18 +1122,28 @@ export interface InteriorStage {
   halfW: number;
   halfD: number;
   clerkRig: CharacterRig;
+  guardRig?: CharacterRig;
+  vaultDoorPivot?: THREE.Group;
+  vaultZoneX?: number;
+  vaultZoneZ?: number;
+  vaultLoot: VaultLootItem[];
+  alarmLight?: THREE.Mesh;
+  eatSpotX?: number;
+  eatSpotZ?: number;
+  relaxSpotX?: number;
+  relaxSpotZ?: number;
   discoLights: THREE.Mesh[];
 }
 
-// Walkable 3D Building Interior Stage (Armory, Club, Bank, Chop Bar, Safehouse)
+// Walkable 3D Building Interior Stage (Armory, Club, Bank Heist, Real Restaurant, Safehouse)
 export function createInteriorStage(
   shopType: Exclude<ShopType, 'garage'>,
   textures: WorldTextureSet,
   shadowTex: THREE.CanvasTexture,
 ): InteriorStage {
   const group = new THREE.Group();
-  const halfW = 11;
-  const halfD = 10;
+  const halfW = 11.5;
+  const halfD = shopType === 'bank' ? 14.5 : 10.5;
   const wallH = 6.2;
 
   const floorColor =
@@ -1139,11 +1158,11 @@ export function createInteriorStage(
     shopType === 'club'
       ? 0x1e1b4b
       : shopType === 'bank'
-        ? 0xf8fafc
+        ? 0xf1f5f9
         : shopType === 'safehouse'
           ? 0xfef3c7
           : shopType === 'chopbar'
-            ? 0xfef08a
+            ? 0xfde68a
             : 0x1e293b;
 
   const floor = new THREE.Mesh(
@@ -1177,15 +1196,15 @@ export function createInteriorStage(
   rightWall.position.set(halfW, wallH * 0.5, 0);
   group.add(backWall, frontWall, leftWall, rightWall);
 
-  // Kente accent banner along back wall
+  // Kente accent banner along main wall
   const kenteWall = new THREE.Mesh(
     new THREE.BoxGeometry(8, 1.8, 0.12),
     new THREE.MeshStandardMaterial({ map: textures.kenteMap, roughness: 0.55 }),
   );
-  kenteWall.position.set(0, 4.2, -halfD + 0.28);
+  kenteWall.position.set(0, 4.3, (shopType === 'bank' ? -8.7 : -halfD) + 0.3);
   group.add(kenteWall);
 
-  // Exit Door Mat at front (Z = +8.5)
+  // Exit Door Mat at front (Z = halfD - 1.2)
   const exitMat = new THREE.Mesh(
     new THREE.BoxGeometry(3.2, 0.08, 1.8),
     new THREE.MeshBasicMaterial({ color: 0x10b981 }),
@@ -1198,11 +1217,11 @@ export function createInteriorStage(
   exitDoorFrame.position.set(0, 1.8, halfD - 0.2);
   group.add(exitMat, exitDoorFrame);
 
-  // Service / Vault Counter at Z = -5.5
-  const counterX = 0;
-  const counterZ = -5.2;
+  // Service / Teller Counter
+  const counterX = shopType === 'bank' ? -3.4 : 0;
+  const counterZ = shopType === 'bank' ? -2.8 : -5.2;
   const counter = new THREE.Mesh(
-    new THREE.BoxGeometry(8.5, 1.25, 1.4),
+    new THREE.BoxGeometry(shopType === 'bank' ? 7.2 : 8.5, 1.25, 1.4),
     new THREE.MeshStandardMaterial({
       color: shopType === 'bank' ? 0x1e293b : shopType === 'club' ? 0xec4899 : 0x92400e,
       roughness: 0.4,
@@ -1211,9 +1230,8 @@ export function createInteriorStage(
   counter.position.set(counterX, 0.625, counterZ);
   group.add(counter);
 
-  // Interaction ring right in front of counter
   const counterRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.1, 1.5, 24),
+    new THREE.RingGeometry(1.0, 1.38, 24),
     new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
   );
   counterRing.rotation.x = -Math.PI / 2;
@@ -1221,6 +1239,17 @@ export function createInteriorStage(
   group.add(counterRing);
 
   const discoLights: THREE.Mesh[] = [];
+  const vaultLoot: VaultLootItem[] = [];
+  let guardRig: CharacterRig | undefined;
+  let vaultDoorPivot: THREE.Group | undefined;
+  let vaultZoneX: number | undefined;
+  let vaultZoneZ: number | undefined;
+  let alarmLight: THREE.Mesh | undefined;
+  let eatSpotX: number | undefined;
+  let eatSpotZ: number | undefined;
+  let relaxSpotX: number | undefined;
+  let relaxSpotZ: number | undefined;
+
   if (shopType === 'armory') {
     const gunMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.25 });
     for (let x = -7; x <= 7; x += 2.8) {
@@ -1231,18 +1260,85 @@ export function createInteriorStage(
       group.add(rack, rifleBar);
     }
   } else if (shopType === 'bank') {
-    const vaultDoor = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.3, 2.3, 0.5, 20),
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.92, roughness: 0.18 }),
-    );
-    vaultDoor.rotation.x = Math.PI / 2;
-    vaultDoor.position.set(0, 2.4, -halfD + 0.45);
+    // Teller Glass over counter (left side, leaving right corridor walk-through toward vault)
     const tellerGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(8.5, 1.5, 0.12),
+      new THREE.BoxGeometry(7.2, 1.5, 0.12),
       new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45 }),
     );
-    tellerGlass.position.set(0, 2.0, counterZ);
-    group.add(vaultDoor, tellerGlass);
+    tellerGlass.position.set(counterX, 2.0, counterZ);
+    group.add(tellerGlass);
+
+    // Vault Chamber Concrete Partition Walls at Z = -8.8 with central vault doorway (X: -2.2..+2.2)
+    const steelWallMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.28 });
+    const leftVaultWall = new THREE.Mesh(new THREE.BoxGeometry(9.3, wallH, 0.55), steelWallMat);
+    leftVaultWall.position.set(-6.85, wallH * 0.5, -8.8);
+    const rightVaultWall = new THREE.Mesh(new THREE.BoxGeometry(9.3, wallH, 0.55), steelWallMat);
+    rightVaultWall.position.set(6.85, wallH * 0.5, -8.8);
+    const topVaultHeader = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 0.55), steelWallMat);
+    topVaultHeader.position.set(0, 5.1, -8.8);
+    group.add(leftVaultWall, rightVaultWall, topVaultHeader);
+
+    // Hinged Heavy Steel Vault Door (pivots from X = -2.2, Z = -8.6)
+    vaultDoorPivot = new THREE.Group();
+    vaultDoorPivot.position.set(-2.2, 0, -8.6);
+    const doorSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 4.0, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.92, roughness: 0.18 }),
+    );
+    doorSlab.position.set(2.2, 2.0, 0);
+    const wheelSpoke = new THREE.Mesh(
+      new THREE.TorusGeometry(0.65, 0.09, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.2 }),
+    );
+    wheelSpoke.position.set(2.2, 2.05, 0.22);
+    vaultDoorPivot.add(doorSlab, wheelSpoke);
+    group.add(vaultDoorPivot);
+
+    vaultZoneX = 0;
+    vaultZoneZ = -6.8;
+    const vaultRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.0, 1.35, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }),
+    );
+    vaultRing.rotation.x = -Math.PI / 2;
+    vaultRing.position.set(vaultZoneX, 0.06, vaultZoneZ);
+    group.add(vaultRing);
+
+    alarmLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.2 }),
+    );
+    alarmLight.position.set(0, 4.4, -8.4);
+    group.add(alarmLight);
+
+    // 3 Physical 3D Gold Bar & Cash Stack Pickups Inside the Inner Vault (Z = -11.5..-13)
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.55, metalness: 0.9, roughness: 0.15 });
+    const cashMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, emissive: 0x15803d, emissiveIntensity: 0.45, roughness: 0.45 });
+    const lootSpots: Array<[number, number]> = [
+      [-3.2, -11.8],
+      [0, -12.6],
+      [3.2, -11.8],
+    ];
+    lootSpots.forEach(([lx, lz], idx) => {
+      const stack = new THREE.Group();
+      const table = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 1.1), steelWallMat);
+      table.position.y = 0.375;
+      const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.26, 0.55), idx === 1 ? goldMat : cashMat);
+      bar1.position.y = 0.88;
+      const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.24, 0.45), goldMat);
+      bar2.position.y = 1.13;
+      stack.add(table, bar1, bar2);
+      stack.position.set(lx, 0, lz);
+      group.add(stack);
+      vaultLoot.push({ id: idx + 1, x: lx, z: lz, value: 6500, collected: false, mesh: stack });
+    });
+
+    // Armed Bank Security Guard
+    guardRig = createCharacterMesh(shadowTex, 0x1e3a8a, 0x0f172a, 0x6f4329, 0x111827, true, 0xfacc15);
+    guardRig.setWeapon('pistol');
+    guardRig.armorVest.visible = true;
+    guardRig.group.position.set(4.5, 0, -4.0);
+    group.add(guardRig.group);
   } else if (shopType === 'club') {
     const palette = [0xec4899, 0x06b6d4, 0xfacc15, 0x22c55e];
     for (let i = 0; i < 6; i++) {
@@ -1254,21 +1350,79 @@ export function createInteriorStage(
           emissiveIntensity: 1.4,
         }),
       );
-      tile.position.set(((i % 3) - 1) * 2.5, 0.06, Math.floor(i / 3) * 2.5);
+      tile.position.set(((i % 3) - 1) * 2.5, 0.06, Math.floor(i / 3) * 2.5 - 1.2);
       group.add(tile);
       discoLights.push(tile);
     }
+    const vipSofa = new THREE.Mesh(
+      new THREE.BoxGeometry(4.2, 0.95, 1.6),
+      new THREE.MeshStandardMaterial({ color: 0x9d174d, roughness: 0.6 }),
+    );
+    vipSofa.position.set(6.8, 0.475, 2.4);
+    group.add(vipSofa);
+    relaxSpotX = 6.2;
+    relaxSpotZ = 2.4;
+    const relaxRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.0, 1.35, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    );
+    relaxRing.rotation.x = -Math.PI / 2;
+    relaxRing.position.set(relaxSpotX, 0.06, relaxSpotZ);
+    group.add(relaxRing);
   } else if (shopType === 'chopbar') {
-    for (const tx of [-6.5, 6.5]) {
-      for (const tz of [-1, 3.5]) {
+    // Real Ghanaian Restaurant with Tables, Chairs, Jollof/Tilapia Plates, Eating Table & Relaxation Lounge
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 });
+    const jollofMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.5 });
+    const tilapiaMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.6 });
+
+    for (const tx of [-6.0, 6.0]) {
+      for (const tz of [-1.2, 3.2]) {
         const tbl = new THREE.Mesh(
           new THREE.BoxGeometry(2.4, 0.85, 1.8),
           new THREE.MeshStandardMaterial({ map: textures.kenteMap, roughness: 0.7 }),
         );
         tbl.position.set(tx, 0.425, tz);
-        group.add(tbl);
+        const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.08, 12), plateMat);
+        plate.position.set(tx - 0.35, 0.89, tz);
+        const jollof = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), jollofMat);
+        jollof.scale.set(1, 0.55, 1);
+        jollof.position.set(tx - 0.35, 0.94, tz);
+        const fish = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.18), tilapiaMat);
+        fish.position.set(tx + 0.35, 0.9, tz);
+        const chairL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 0.65), woodMat);
+        chairL.position.set(tx, 0.45, tz + 1.3);
+        group.add(tbl, plate, jollof, fish, chairL);
       }
     }
+
+    // Dining Eat Zone at front-left table
+    eatSpotX = -6.0;
+    eatSpotZ = 3.2;
+    const eatRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.15, 1.5, 24),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide }),
+    );
+    eatRing.rotation.x = -Math.PI / 2;
+    eatRing.position.set(eatSpotX, 0.05, eatSpotZ + 1.4);
+    group.add(eatRing);
+
+    // Relaxation Lounge Sofa & Palm Corner on right side
+    const loungeSofa = new THREE.Mesh(
+      new THREE.BoxGeometry(3.4, 0.95, 1.45),
+      new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.65 }),
+    );
+    loungeSofa.position.set(7.2, 0.475, 5.8);
+    group.add(loungeSofa);
+    relaxSpotX = 6.2;
+    relaxSpotZ = 5.4;
+    const relaxRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.0, 1.35, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    );
+    relaxRing.rotation.x = -Math.PI / 2;
+    relaxRing.position.set(relaxSpotX, 0.05, relaxSpotZ);
+    group.add(relaxRing);
   } else {
     // Safehouse lounge sofa & bed
     const sofa = new THREE.Mesh(
@@ -1282,6 +1436,8 @@ export function createInteriorStage(
     );
     bed.position.set(6.2, 0.425, -4);
     group.add(sofa, bed);
+    relaxSpotX = -5.5;
+    relaxSpotZ = 0.6;
   }
 
   const clerkRig = createCharacterMesh(
@@ -1292,7 +1448,7 @@ export function createInteriorStage(
     0x111827,
     shopType === 'club',
   );
-  clerkRig.group.position.set(0, 0, counterZ - 1.4);
+  clerkRig.group.position.set(counterX, 0, counterZ - 1.4);
   group.add(clerkRig.group);
 
   const hemi = new THREE.HemisphereLight(0xfef3c7, 0x1e293b, 1.4);
@@ -1307,6 +1463,16 @@ export function createInteriorStage(
     halfW: halfW - 1.0,
     halfD: halfD - 1.0,
     clerkRig,
+    guardRig,
+    vaultDoorPivot,
+    vaultZoneX,
+    vaultZoneZ,
+    vaultLoot,
+    alarmLight,
+    eatSpotX,
+    eatSpotZ: eatSpotZ !== undefined ? eatSpotZ + 1.4 : undefined,
+    relaxSpotX,
+    relaxSpotZ,
     discoLights,
   };
 }

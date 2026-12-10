@@ -27,6 +27,7 @@ import type {
   GraphicsQuality,
   HudSnapshot,
   LifePathId,
+  PoliceMissionSpec,
   PropCollider,
   ShopType,
   StoryChapter,
@@ -38,7 +39,11 @@ import {
   applyStoryChoiceOutcome,
   CHARACTER_PROFILES,
   computeWaypointNav,
+  getPoliceDispatchBeat,
+  getPoliceMission,
+  getPoliceRank,
   LIFE_PATHS,
+  TOTAL_POLICE_CAMPAIGN_LEVELS,
 } from './storyData';
 import {
   baseTerrainHeightAt,
@@ -61,6 +66,7 @@ import {
   stepVehiclePhysics,
   stepWantedSystem,
   STUNT_RAMPS,
+  VEHICLE_SPECS,
   WEAPON_ORDER,
   WEAPON_SPECS,
   WORLD_BOUNDS,
@@ -122,6 +128,8 @@ interface PedActor {
   aimAnimTimer: number;
   meleeTimer: number;
   respawnTimer: number;
+  missionLevel?: number;
+  isBoss?: boolean;
 }
 
 interface CombatDrop {
@@ -139,6 +147,16 @@ interface ActiveInteriorRuntime {
   shopType: Exclude<ShopType, 'garage'>;
   stage: InteriorStage;
   robbed: boolean;
+  vaultOpen: boolean;
+  guardAlive: boolean;
+  guardHp: number;
+  guardX: number;
+  guardZ: number;
+  guardHeading: number;
+  guardFireCooldown: number;
+  guardHostile: boolean;
+  activeActivity: 'none' | 'cracking' | 'eating' | 'relaxing';
+  activityProgress: number;
   exitWorldX: number;
   exitWorldZ: number;
 }
@@ -330,6 +348,15 @@ export class GhanaWorldEngine {
     completed: false,
     reputation: 0,
     pendingBeat: null as StoryChapter | null,
+  };
+  private missionState: {
+    levelNumber: number;
+    totalCompleted: number;
+    current: PoliceMissionSpec;
+  } = {
+    levelNumber: 1,
+    totalCompleted: 0,
+    current: getPoliceMission(1, 'enforcer'),
   };
   private player = {
     x: 8.5,
@@ -1320,8 +1347,10 @@ export class GhanaWorldEngine {
 
   private getActiveWaypoint(): { x: number; z: number } | null {
     if (this.customWaypoint) return this.customWaypoint;
-    const ch = this.getCurrentChapter();
-    return ch ? { x: ch.targetX, z: ch.targetZ } : null;
+    return {
+      x: this.missionState.current.targetX,
+      z: this.missionState.current.targetZ,
+    };
   }
 
   private syncWaypointBeaconPosition() {
@@ -1479,18 +1508,265 @@ export class GhanaWorldEngine {
     }
 
     this.applyTimeOfDay(cfg.startingTime);
-    this.syncWaypointBeaconPosition();
+    this.spawnPoliceMission(1);
 
-    this.stuntBanner =
-      lifeId === 'freeroam'
-        ? `GHANA OPEN WORLD · ${charProfile.alias.toUpperCase()}`
-        : `${charProfile.name.toUpperCase()} — ${cfg.title.toUpperCase()}`;
-    this.stuntBannerTimer = 2.8;
+    this.stuntBanner = `POLICE OPS LVL 1: ${this.missionState.current.title.toUpperCase()}`;
+    this.stuntBannerTimer = 3.0;
 
     this.phase = 'playing';
     this.audio.unlock();
     this.snapCameraBehindPlayer();
     this.onPhaseChange('playing');
+    this.emitHud();
+  }
+
+  public startPoliceLevel(level: number) {
+    if (this.activeInterior) {
+      this.exitCurrentInterior(false);
+    }
+    if (this.player.drivenVehicleId) {
+      const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
+      if (cur) cur.isPlayerDriven = false;
+      this.player.drivenVehicleId = null;
+      this.playerRig.group.visible = true;
+    }
+
+    const clampedLevel = Math.max(1, Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.floor(level)));
+    this.customWaypoint = null;
+    this.story.pendingBeat = null;
+    this.spawnPoliceMission(clampedLevel);
+
+    const m = this.missionState.current;
+    const spawnCol = resolveCircleRectCollisions(
+      m.targetX - 24,
+      m.targetZ - 24,
+      0.55,
+      this.buildings,
+      this.props,
+      this.spatialIndex,
+    );
+    this.player.x = spawnCol.x;
+    this.player.z = spawnCol.z;
+    this.player.y = groundHeightAt(spawnCol.x, spawnCol.z);
+    this.player.vy = 0;
+    this.player.heading = Math.atan2(m.targetX - spawnCol.x, m.targetZ - spawnCol.z);
+    this.player.health = this.player.maxHealth;
+    this.player.armor = Math.max(this.player.armor, 60);
+    this.player.wantedHeat = 0;
+    this.player.wantedLevel = 0;
+    this.camState.yaw = this.player.heading;
+    this.camState.driveYawOffset = 0;
+    this.mapOpen = false;
+    this.phase = 'playing';
+    this.audio.unlock();
+    this.snapCameraBehindPlayer();
+    this.stuntBanner = `${m.title.toUpperCase()} — DEPLOYED!`;
+    this.stuntBannerTimer = 3.0;
+    this.onPhaseChange('playing');
+    this.emitHud();
+  }
+
+  private spawnPoliceMission(level: number) {
+    for (let i = this.peds.length - 1; i >= 0; i--) {
+      if (this.peds[i].missionLevel !== undefined) {
+        this.worldGroup.remove(this.peds[i].rig.group);
+        this.peds.splice(i, 1);
+      }
+    }
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i];
+      if (v.id.startsWith('mission-veh-') && !v.isPlayerDriven) {
+        const rig = this.vehicleRigs.get(v.id);
+        if (rig) {
+          this.worldGroup.remove(rig.group);
+          this.vehicleRigs.delete(v.id);
+        }
+        this.vehicles.splice(i, 1);
+      }
+    }
+
+    const mission = getPoliceMission(level, this.story.lifePathId);
+    this.missionState.levelNumber = level;
+    this.missionState.current = mission;
+
+    const palette = [0xdc2626, 0xb45309, 0x7c3aed, 0x1e293b];
+    for (let i = 0; i < mission.enemyCount; i++) {
+      const isBoss = mission.hasBoss && i === 0;
+      const ang = (i / Math.max(1, mission.enemyCount)) * Math.PI * 2;
+      const radius = isBoss ? 2.2 : 5.5 + (i % 3) * 2.8;
+      const rawX = mission.targetX + Math.cos(ang) * radius;
+      const rawZ = mission.targetZ + Math.sin(ang) * radius;
+      const col = resolveCircleRectCollisions(rawX, rawZ, 0.5, this.buildings, this.props, this.spatialIndex);
+
+      const shirt = isBoss ? 0x991b1b : palette[i % palette.length];
+      const rig = createCharacterMesh(
+        this.textures.contactShadowMap,
+        shirt,
+        0x090d16,
+        i % 2 === 0 ? 0x5d3720 : 0x7a482b,
+        0x111827,
+        true,
+        isBoss ? 0xfacc15 : 0xf43f5e,
+      );
+      if (isBoss) {
+        rig.applyProfile({
+          ...CHARACTER_PROFILES.nana,
+          shirtColor: 0x991b1b,
+          pantsColor: 0x090d16,
+          accentColor: 0xfacc15,
+          headgear: 'crown',
+          headgearColor: 0xfacc15,
+          outfitStyle: 'kente-robe',
+          hasChain: true,
+          buildScale: 1.16,
+        });
+      }
+      const weapon: WeaponId = isBoss
+        ? level >= 15
+          ? 'rifle'
+          : 'smg'
+        : i % 3 === 0
+          ? 'smg'
+          : i % 3 === 1
+            ? 'shotgun'
+            : 'pistol';
+      rig.setWeapon(weapon);
+      rig.armorVest.visible = isBoss || level >= 6;
+      const y = groundHeightAt(col.x, col.z);
+      rig.group.position.set(col.x, y, col.z);
+      this.worldGroup.add(rig.group);
+
+      const maxHp = isBoss ? 230 + Math.min(350, level * 8) : 115 + Math.min(180, level * 3);
+      const armor = isBoss ? 65 + Math.min(100, level * 2) : level >= 8 ? 35 : 10;
+
+      this.peds.push({
+        id: this.nextPedId++,
+        rig,
+        x: col.x,
+        z: col.z,
+        spawnX: col.x,
+        spawnZ: col.z,
+        heading: ang + Math.PI,
+        speed: isBoss ? 2.5 : 2.3,
+        walkCycle: i * 0.9,
+        waypointIdx: 0,
+        route: [
+          [col.x, col.z],
+          [mission.targetX + Math.sin(ang) * 7, mission.targetZ + Math.cos(ang) * 7],
+        ],
+        personality: 'enforcer',
+        weapon,
+        hp: maxHp,
+        maxHp,
+        armor,
+        alive: true,
+        hostile: false,
+        fleeing: false,
+        fireCooldown: 0.65 + (i % 3) * 0.2,
+        burstLeft: 0,
+        staggerTimer: 0,
+        aimAnimTimer: 0,
+        meleeTimer: 0,
+        respawnTimer: 99999,
+        missionLevel: level,
+        isBoss,
+      });
+    }
+
+    if (mission.hasGetawayVehicle) {
+      const vxCol = resolveCircleRectCollisions(
+        mission.targetX + 8.5,
+        mission.targetZ + 4.5,
+        2.3,
+        this.buildings,
+        this.props,
+        this.spatialIndex,
+      );
+      const routeIdx =
+        mission.cityId === 'kumasi'
+          ? 6
+          : mission.cityId === 'tamale'
+            ? 9
+            : mission.cityId === 'takoradi'
+              ? 11
+              : mission.cityId === 'tema'
+                ? 13
+                : mission.cityId === 'aburi'
+                  ? 15
+                  : 0;
+      const specKey = level % 2 === 0 ? 'cheetah' : 'banshee';
+      const vehSpec = {
+        ...VEHICLE_SPECS[specKey],
+        name: `Syndicate ${VEHICLE_SPECS[specKey].name}`,
+        bodyColor: 0x991b1b,
+      };
+      const vehState: VehicleState = {
+        id: `mission-veh-${level}`,
+        spec: vehSpec,
+        x: vxCol.x,
+        y: groundHeightAt(vxCol.x, vxCol.z),
+        z: vxCol.z,
+        vy: 0,
+        heading: 0,
+        speed: 0,
+        lateralVel: 0,
+        angularVel: 0,
+        steerAngle: 0,
+        wheelSpin: 0,
+        pitchAngle: 0,
+        rollAngle: 0,
+        drifting: false,
+        isPlayerDriven: false,
+        isNpcTraffic: true,
+        isPoliceChaser: false,
+        npcTargetIdx: routeIdx,
+        headlightsOn: TIME_PRESETS[this.timeOfDay].nightLights,
+        sirenPhase: 0,
+        health: 150,
+        destroyed: false,
+        respawnTimer: 9999,
+        hasDriver: true,
+        driverEliminated: false,
+        driverHp: 130 + Math.min(120, level * 2),
+        driverPersonality: 'armed',
+      };
+      const rig = createVehicleMesh(vehSpec, this.textures.contactShadowMap, this.isSoftwareGl);
+      rig.group.position.set(vehState.x, vehState.y, vehState.z);
+      rig.driverHead.visible = true;
+      this.worldGroup.add(rig.group);
+      this.vehicles.push(vehState);
+      this.vehicleRigs.set(vehState.id, rig);
+    }
+
+    this.syncWaypointBeaconPosition();
+  }
+
+  private completeCurrentPoliceMission() {
+    const cleared = this.missionState.current;
+    const bonusMult = this.characterId === 'abena' ? 1.25 : 1;
+    const rewardCash = Math.round(cleared.rewardCash * bonusMult);
+    this.player.cash += rewardCash;
+    this.story.reputation += cleared.rewardRep;
+    this.missionState.totalCompleted += 1;
+
+    const nextLvl = this.missionState.levelNumber + 1;
+    const shouldPromptDebrief = cleared.level % 5 === 0;
+    this.audio.playPickup();
+
+    if (shouldPromptDebrief) {
+      this.story.pendingBeat = getPoliceDispatchBeat(cleared.level, cleared);
+      this.spawnPoliceMission(nextLvl);
+      this.phase = 'story-choice';
+      this.keysHeld.clear();
+      this.justPressed.clear();
+      this.onPhaseChange('story-choice');
+      this.emitHud();
+      return;
+    }
+
+    this.spawnPoliceMission(nextLvl);
+    this.stuntBanner = `LVL ${cleared.level} CLEARED +₵${rewardCash.toLocaleString()}! NEXT: LVL ${nextLvl}`;
+    this.stuntBannerTimer = 3.2;
     this.emitHud();
   }
 
@@ -1526,11 +1802,6 @@ export class GhanaWorldEngine {
     this.audio.playPickup();
 
     this.story.pendingBeat = null;
-    this.story.chapterIndex += 1;
-    const cfg = LIFE_PATHS[this.story.lifePathId];
-    if (this.story.chapterIndex >= cfg.chapters.length) {
-      this.story.completed = true;
-    }
     this.syncWaypointBeaconPosition();
 
     this.phase = 'playing';
@@ -1688,6 +1959,8 @@ export class GhanaWorldEngine {
         respawnTimer: 0,
       });
     });
+
+    this.spawnPoliceMission(1);
   }
 
   private spawnVehicleDriverPed(v: VehicleState) {
@@ -2157,6 +2430,16 @@ export class GhanaWorldEngine {
       shopType: b.shopType,
       stage,
       robbed: false,
+      vaultOpen: false,
+      guardAlive: Boolean(stage.guardRig),
+      guardHp: 120,
+      guardX: 4.5,
+      guardZ: -4.0,
+      guardHeading: 0,
+      guardFireCooldown: 0.75,
+      guardHostile: false,
+      activeActivity: 'none',
+      activityProgress: 0,
       exitWorldX: b.doorX ?? (b.minX + b.maxX) * 0.5,
       exitWorldZ: b.doorZ ?? b.maxZ + 3.2,
     };
@@ -2171,8 +2454,13 @@ export class GhanaWorldEngine {
     this.camState.yaw = Math.PI;
     this.snapCameraBehindPlayer();
     this.audio.playDoorEnter();
-    this.stuntBanner = `ENTERED: ${(b.label ?? 'BUILDING').toUpperCase()}`;
-    this.stuntBannerTimer = 2.4;
+    this.stuntBanner =
+      b.shopType === 'bank'
+        ? `${(b.label ?? 'BANK').toUpperCase()} — FIGHT GUARD & CRACK VAULT!`
+        : b.shopType === 'chopbar'
+          ? `${(b.label ?? 'RESTAURANT').toUpperCase()} — WALK TO TABLE OR LOUNGE!`
+          : `ENTERED: ${(b.label ?? 'BUILDING').toUpperCase()}`;
+    this.stuntBannerTimer = 2.8;
     this.emitHud();
   }
 
@@ -2201,24 +2489,60 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
-  public interactInterior(action: 'heal' | 'armor' | 'ammo' | 'weapons' | 'rob' | 'clearheat' | 'exit') {
+  public interactInterior(
+    action: 'heal' | 'armor' | 'ammo' | 'weapons' | 'rob' | 'crack' | 'eat' | 'relax' | 'clearheat' | 'exit',
+  ) {
     if (!this.activeInterior) return;
     if (action === 'exit') {
       this.exitCurrentInterior(true);
       return;
     }
 
-    const shop = this.activeInterior.shopType;
-    if (action === 'heal') {
+    const interior = this.activeInterior;
+    const shop = interior.shopType;
+    if (action === 'crack' || action === 'rob') {
+      if (shop !== 'bank') return;
+      if (interior.vaultOpen) {
+        this.stuntBanner = 'VAULT OPEN — WALK INSIDE TO COLLECT GOLD STACKS!';
+      } else if (interior.activeActivity === 'cracking') {
+        this.stuntBanner = 'DRILLING STEEL VAULT DOOR...';
+      } else {
+        interior.activeActivity = 'cracking';
+        interior.activityProgress = 0;
+        interior.guardHostile = true;
+        this.stuntBanner = 'CRACKING BANK VAULT — HOLD POSITION!';
+        this.audio.playDoorSlam();
+      }
+    } else if (action === 'eat' || (action === 'heal' && shop === 'chopbar')) {
+      if (interior.activeActivity === 'eating') return;
+      const cost = 120;
+      if (this.player.cash < cost) {
+        this.stuntBanner = `NEED ₵${cost} FOR RESTAURANT MEAL`;
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      this.player.cash -= cost;
+      interior.activeActivity = 'eating';
+      interior.activityProgress = 0;
+      this.stuntBanner = 'ENJOYING JOLLOF & GRILLED TILAPIA...';
+      this.audio.playPickup();
+    } else if (action === 'relax') {
+      if (interior.activeActivity === 'relaxing') return;
+      interior.activeActivity = 'relaxing';
+      interior.activityProgress = 0;
+      this.stuntBanner = 'RELAXING IN LOUNGE...';
+      this.audio.playPickup();
+    } else if (action === 'heal') {
       if (shop === 'safehouse') {
         this.player.health = this.player.maxHealth;
         this.player.armor = Math.max(this.player.armor, 80);
         this.player.wantedHeat = Math.max(0, this.player.wantedHeat - 25);
         this.stuntBanner = 'SAFEHOUSE: RESTED, HEALED & SAVED!';
       } else {
-        const cost = shop === 'chopbar' ? 120 : 150;
+        const cost = 150;
         if (this.player.cash < cost) {
-          this.stuntBanner = `NEED ₵${cost} FOR MEAL & HEAL`;
+          this.stuntBanner = `NEED ₵${cost} FOR VIP REFRESHMENT`;
           this.stuntBannerTimer = 1.8;
           this.emitHud();
           return;
@@ -2226,7 +2550,7 @@ export class GhanaWorldEngine {
         this.player.cash -= cost;
         this.player.health = this.player.maxHealth;
         this.player.stamina = 100;
-        this.stuntBanner = shop === 'chopbar' ? 'JOLLOF & WAAKYE FEAST — FULL HEALTH!' : 'VIP REFRESHMENT — FULL HEALTH!';
+        this.stuntBanner = 'VIP REFRESHMENT — FULL HEALTH!';
       }
       this.audio.playPickup();
     } else if (action === 'armor') {
@@ -2285,20 +2609,6 @@ export class GhanaWorldEngine {
       this.player.wantedLevel = 0;
       this.stuntBanner = 'WANTED HEAT CLEARED!';
       this.audio.playPickup();
-    } else if (action === 'rob') {
-      if (this.activeInterior.robbed) {
-        this.stuntBanner = 'VAULT ALREADY EMPTIED!';
-      } else {
-        this.activeInterior.robbed = true;
-        const mult = this.characterId === 'abena' ? 1.25 : 1;
-        const payout = Math.round((shop === 'bank' ? 18000 : 4500) * mult);
-        this.player.cash += payout;
-        this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 60);
-        const w = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, true, 0);
-        this.player.wantedLevel = w.wantedLevel;
-        this.stuntBanner = `VAULT HEIST +₵${payout.toLocaleString()} — ESCAPE!`;
-        this.audio.playPickup();
-      }
     }
 
     this.stuntBannerTimer = 2.6;
@@ -2369,11 +2679,36 @@ export class GhanaWorldEngine {
         this.exitCurrentInterior(true);
         return;
       }
+      if (
+        stage.vaultZoneX !== undefined &&
+        stage.vaultZoneZ !== undefined &&
+        Math.hypot(this.player.x - stage.vaultZoneX, this.player.z - stage.vaultZoneZ) < 2.8
+      ) {
+        this.interactInterior('crack');
+        return;
+      }
+      if (
+        stage.eatSpotX !== undefined &&
+        stage.eatSpotZ !== undefined &&
+        Math.hypot(this.player.x - stage.eatSpotX, this.player.z - stage.eatSpotZ) < 2.8
+      ) {
+        this.interactInterior('eat');
+        return;
+      }
+      if (
+        stage.relaxSpotX !== undefined &&
+        stage.relaxSpotZ !== undefined &&
+        Math.hypot(this.player.x - stage.relaxSpotX, this.player.z - stage.relaxSpotZ) < 2.8
+      ) {
+        this.interactInterior('relax');
+        return;
+      }
       const distCounter = Math.hypot(this.player.x - stage.counterX, this.player.z - stage.counterZ);
       if (distCounter < 3.6) {
         const s = this.activeInterior.shopType;
-        if (s === 'bank') this.interactInterior('rob');
+        if (s === 'bank') this.interactInterior('clearheat');
         else if (s === 'armory') this.interactInterior('ammo');
+        else if (s === 'chopbar') this.interactInterior('eat');
         else this.interactInterior('heal');
       }
       return;
@@ -2703,10 +3038,25 @@ export class GhanaWorldEngine {
       const s = this.activeInterior.stage;
       let outX = THREE.MathUtils.clamp(x, -s.halfW, s.halfW);
       let outZ = THREE.MathUtils.clamp(z, -s.halfD, s.halfD);
-      // Counter box collision ([-4.4..4.4] x [-6.0..-4.4])
-      if (outX > -4.6 && outX < 4.6 && outZ > -6.2 && outZ < -4.2) {
-        if (Math.abs(outZ - -4.2) < Math.abs(outZ - -6.2)) outZ = -4.2;
-        else outZ = -6.2;
+
+      if (this.activeInterior.shopType === 'bank') {
+        // Bank teller counter on left side (X: -7.2..0.4, Z: -3.7..-1.9)
+        if (outX > -7.2 && outX < 0.4 && outZ > -3.7 && outZ < -1.9) {
+          if (Math.abs(outZ - -1.9) < Math.abs(outZ - -3.7)) outZ = -1.9;
+          else outZ = -3.7;
+        }
+        // Vault steel partition walls at Z = -8.8 (-9.25..-8.35); central doorway (-2.05..2.05) opens once vaultOpen=true
+        const inDoorGap = Math.abs(outX) <= 2.05;
+        if (outZ > -9.25 && outZ < -8.35 && (!inDoorGap || !this.activeInterior.vaultOpen)) {
+          if (Math.abs(outZ - -8.35) < Math.abs(outZ - -9.25)) outZ = -8.35;
+          else outZ = -9.25;
+        }
+      } else {
+        // Standard counter box collision ([-4.4..4.4] x [-6.0..-4.4])
+        if (outX > -4.6 && outX < 4.6 && outZ > -6.2 && outZ < -4.2) {
+          if (Math.abs(outZ - -4.2) < Math.abs(outZ - -6.2)) outZ = -4.2;
+          else outZ = -6.2;
+        }
       }
       return { x: outX, z: outZ, hit: outX !== x || outZ !== z };
     }
@@ -2997,6 +3347,7 @@ export class GhanaWorldEngine {
     }
 
     if (this.activeInterior) {
+      this.stepActiveInterior(dt);
       // Keep audio quiet indoors (no street sirens/engine)
       this.audio.updateContinuous(false, 0, false, 0, false, this.elapsedSec);
       return;
@@ -3200,29 +3551,6 @@ export class GhanaWorldEngine {
       this.audio.playPickup();
     }
 
-    // Story Waypoint Arrival
-    const activeChapter = this.getCurrentChapter();
-    if (activeChapter && !this.story.pendingBeat) {
-      const distToObjective = Math.hypot(
-        this.player.x - activeChapter.targetX,
-        this.player.z - activeChapter.targetZ,
-      );
-      if (distToObjective < 10.0) {
-        if (activeDriven) {
-          activeDriven.speed = 0;
-          activeDriven.lateralVel = 0;
-        }
-        this.story.pendingBeat = activeChapter;
-        this.phase = 'story-choice';
-        this.keysHeld.clear();
-        this.justPressed.clear();
-        this.audio.playPickup();
-        this.onPhaseChange('story-choice');
-        this.emitHud();
-        return;
-      }
-    }
-
     const speedRatio = activeDriven
       ? Math.min(1, Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed)
       : 0;
@@ -3311,12 +3639,35 @@ export class GhanaWorldEngine {
     this.recoilKick = spec.isMelee ? 0.6 : 1.0;
 
     if (this.activeInterior) {
-      this.player.heading = this.camState.yaw;
+      const interior = this.activeInterior;
+      let aimYaw = this.camState.yaw;
+      if (interior.shopType === 'bank' && interior.guardAlive) {
+        const dxG = interior.guardX - this.player.x;
+        const dzG = interior.guardZ - this.player.z;
+        const distG = Math.hypot(dxG, dzG);
+        const camFwdX = Math.sin(this.camState.yaw);
+        const camFwdZ = Math.cos(this.camState.yaw);
+        const dotG = distG > 0.1 ? (dxG * camFwdX + dzG * camFwdZ) / distG : 0;
+        if (distG <= spec.range + 0.5 && dotG > (spec.isMelee ? 0.25 : 0.78)) {
+          aimYaw = Math.atan2(dxG, dzG);
+          const hitDmg = Math.round(spec.damage * (spec.pellets > 1 ? 2.4 : 1.0) * dmgMult);
+          interior.guardHp -= hitDmg;
+          interior.guardHostile = true;
+          this.spawnParticle(interior.guardX, 1.3, interior.guardZ, (Math.random() - 0.5) * 3, 2, (Math.random() - 0.5) * 3, 0xef4444, 0.3, 0.45);
+          if (spec.isMelee) this.audio.playMeleeHit(true);
+          if (interior.guardHp <= 0) {
+            interior.guardAlive = false;
+            this.kills += 1;
+            this.player.cash += 350;
+            this.stuntBanner = 'BANK GUARD DOWN +₵350 — CRACK THE VAULT DOOR [E]!';
+            this.stuntBannerTimer = 2.8;
+            this.audio.playPickup();
+          }
+        }
+      }
+      this.player.heading = aimYaw;
       this.audio.playWeaponFire(wId);
       if (!spec.isMelee) this.ammo[wId] = Math.max(0, this.ammo[wId] - 1);
-      if (this.activeInterior.shopType === 'bank' && !this.activeInterior.robbed) {
-        this.interactInterior('rob');
-      }
       return;
     }
 
@@ -3402,12 +3753,25 @@ export class GhanaWorldEngine {
       );
     }
 
-    this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 4);
+    const missionTargetsNearby = this.peds.some(
+      (p) => p.alive && p.missionLevel !== undefined && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 65,
+    );
+    if (!missionTargetsNearby) {
+      this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 4);
+    }
     for (const ped of this.peds) {
       if (!ped.alive || ped.hostile) continue;
       const d = Math.hypot(ped.x - this.player.x, ped.z - this.player.z);
-      if (d < 42) {
-        if (ped.personality === 'armed' || ped.personality === 'police' || ped.personality === 'enforcer') {
+      if (d < 46) {
+        if (ped.personality === 'police') {
+          if (this.player.wantedLevel > 0 || !missionTargetsNearby) {
+            ped.hostile = true;
+            ped.fleeing = false;
+            ped.rig.setWeapon(ped.weapon === 'fists' ? 'pistol' : ped.weapon);
+            ped.fireCooldown = 0.45 + Math.random() * 0.45;
+            ped.burstLeft = 2 + (ped.id % 2);
+          }
+        } else if (ped.personality === 'armed' || ped.personality === 'enforcer') {
           ped.hostile = true;
           ped.fleeing = false;
           ped.rig.setWeapon(ped.weapon === 'fists' ? 'pistol' : ped.weapon);
@@ -3449,11 +3813,12 @@ export class GhanaWorldEngine {
       ped.alive = false;
       ped.hostile = false;
       ped.fleeing = false;
-      ped.respawnTimer = ped.linkedVehicleId ? 9999 : 14;
+      ped.respawnTimer = ped.linkedVehicleId || ped.missionLevel !== undefined ? 99999 : 14;
       this.kills += 1;
       this.comboCount += 1;
       this.comboResetTimer = 5.5;
-      const reward = ped.personality === 'enforcer' ? 280 : ped.personality === 'police' ? 240 : 150;
+      const isMissionTarget = ped.missionLevel !== undefined;
+      const reward = ped.isBoss ? 1200 : isMissionTarget ? 350 : ped.personality === 'enforcer' ? 280 : ped.personality === 'police' ? 240 : 150;
       this.player.cash += reward;
       const refillId: WeaponId = this.currentWeapon === 'fists' ? 'pistol' : this.currentWeapon;
       this.ammo[refillId] += 12;
@@ -3466,6 +3831,14 @@ export class GhanaWorldEngine {
         } else {
           this.stuntBanner = `ELIMINATED +₵${reward}`;
         }
+      } else if (isMissionTarget) {
+        this.story.reputation += ped.isBoss ? 30 : 10;
+        const aliveRemaining = this.peds.filter(
+          (p) => p.alive && p.missionLevel === this.missionState.levelNumber,
+        ).length;
+        this.stuntBanner = ped.isBoss
+          ? `CRIME LORD NEUTRALIZED +₵${reward}! (${aliveRemaining} LEFT)`
+          : `SUSPECT DOWN +₵${reward} (${aliveRemaining} LEFT)`;
       } else {
         this.stuntBanner =
           this.comboCount > 1
@@ -3473,13 +3846,25 @@ export class GhanaWorldEngine {
             : `ELIMINATED +₵${reward}`;
       }
       this.stuntBannerTimer = 2.4;
-      this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (ped.personality === 'police' ? 22 : 12));
+
+      if (!isMissionTarget) {
+        this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (ped.personality === 'police' ? 22 : 12));
+      }
       this.audio.playPickup();
 
       const roll = Math.random();
       if (roll < 0.34) this.spawnCombatDrop(ped.x, ped.z, 'medkit');
       else if (roll < 0.64) this.spawnCombatDrop(ped.x, ped.z, 'armor');
       else this.spawnCombatDrop(ped.x, ped.z, 'ammo');
+
+      if (isMissionTarget) {
+        const remainingForLvl = this.peds.filter(
+          (p) => p.alive && p.missionLevel === this.missionState.levelNumber,
+        ).length;
+        if (remainingForLvl === 0) {
+          this.completeCurrentPoliceMission();
+        }
+      }
       return;
     }
 
@@ -3497,6 +3882,9 @@ export class GhanaWorldEngine {
     for (const other of this.peds) {
       if (!other.alive || other.id === ped.id || other.hostile) continue;
       if (Math.hypot(other.x - ped.x, other.z - ped.z) < 36) {
+        if (other.personality === 'police' && ped.missionLevel !== undefined && this.player.wantedLevel === 0) {
+          continue;
+        }
         if (other.personality === 'armed' || other.personality === 'police' || other.personality === 'enforcer') {
           other.hostile = true;
           other.fleeing = false;
@@ -3869,14 +4257,179 @@ export class GhanaWorldEngine {
     }
   }
 
+  private stepActiveInterior(dt: number) {
+    const interior = this.activeInterior;
+    if (!interior) return;
+    const stage = interior.stage;
+
+    // 1. Timed Physical Activities (Safe Cracking / Restaurant Eating / Lounge Relaxation)
+    if (interior.activeActivity === 'cracking') {
+      const distVault =
+        stage.vaultZoneX !== undefined && stage.vaultZoneZ !== undefined
+          ? Math.hypot(this.player.x - stage.vaultZoneX, this.player.z - stage.vaultZoneZ)
+          : 0;
+      if (distVault > 4.8) {
+        interior.activeActivity = 'none';
+        interior.activityProgress = 0;
+        this.stuntBanner = 'MOVED TOO FAR FROM VAULT DOOR!';
+        this.stuntBannerTimer = 1.6;
+      } else {
+        interior.activityProgress = Math.min(1, interior.activityProgress + dt / 2.6);
+        if (Math.random() < 0.35 && stage.vaultZoneX !== undefined && stage.vaultZoneZ !== undefined) {
+          this.spawnParticle(stage.vaultZoneX, 1.5, -8.3, (Math.random() - 0.5) * 4, 2.5, 2, 0xfbbf24, 0.22, 0.35);
+        }
+        if (interior.activityProgress >= 1) {
+          interior.activeActivity = 'none';
+          interior.activityProgress = 0;
+          interior.vaultOpen = true;
+          this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 55);
+          const w = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, true, 0);
+          this.player.wantedLevel = w.wantedLevel;
+          this.audio.playDoorSlam();
+          this.audio.playExplosion();
+          this.camState.trauma = Math.min(1, this.camState.trauma + 0.32);
+          this.stuntBanner = 'VAULT BREACHED! WALK INSIDE TO COLLECT GOLD STACKS!';
+          this.stuntBannerTimer = 3.2;
+        }
+      }
+    } else if (interior.activeActivity === 'eating') {
+      interior.activityProgress = Math.min(1, interior.activityProgress + dt / 2.0);
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + dt * 45);
+      this.player.stamina = Math.min(100, this.player.stamina + dt * 50);
+      if (interior.activityProgress >= 1) {
+        interior.activeActivity = 'none';
+        interior.activityProgress = 0;
+        this.player.health = this.player.maxHealth;
+        this.player.stamina = 100;
+        this.audio.playPickup();
+        this.stuntBanner = 'JOLLOF & TILAPIA FINISHED — FULL HP & STAMINA!';
+        this.stuntBannerTimer = 2.6;
+      }
+    } else if (interior.activeActivity === 'relaxing') {
+      interior.activityProgress = Math.min(1, interior.activityProgress + dt / 2.2);
+      this.player.stamina = Math.min(100, this.player.stamina + dt * 60);
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + dt * 20);
+      this.player.wantedHeat = Math.max(0, this.player.wantedHeat - dt * 14);
+      const w = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, false, 0);
+      this.player.wantedLevel = w.wantedLevel;
+      if (interior.activityProgress >= 1) {
+        interior.activeActivity = 'none';
+        interior.activityProgress = 0;
+        this.audio.playPickup();
+        this.stuntBanner = 'RELAXED & REFRESHED — STAMINA FULL & HEAT COOLED!';
+        this.stuntBannerTimer = 2.6;
+      }
+    }
+
+    // 2. Physical Gold & Cash Stack Pickups Inside Open Bank Vault
+    if (interior.shopType === 'bank' && interior.vaultOpen) {
+      for (const item of stage.vaultLoot) {
+        if (item.collected) continue;
+        if (Math.hypot(this.player.x - item.x, this.player.z - item.z) < 1.85) {
+          item.collected = true;
+          item.mesh.visible = false;
+          const mult = this.characterId === 'abena' ? 1.25 : 1;
+          const gain = Math.round(item.value * mult);
+          this.player.cash += gain;
+          this.audio.playPickup();
+          for (let k = 0; k < 10; k++) {
+            this.spawnParticle(
+              item.x, 1.0, item.z,
+              (Math.random() - 0.5) * 5, 3 + Math.random() * 3, (Math.random() - 0.5) * 5,
+              0xfacc15, 0.3, 0.6,
+            );
+          }
+          const left = stage.vaultLoot.filter((l) => !l.collected).length;
+          if (left === 0) {
+            interior.robbed = true;
+            this.stuntBanner = `ALL VAULT GOLD COLLECTED! ESCAPE OUTSIDE!`;
+          } else {
+            this.stuntBanner = `GRABBED GOLD & CASH +₵${gain.toLocaleString()} (${left} LEFT)`;
+          }
+          this.stuntBannerTimer = 2.6;
+        }
+      }
+    }
+
+    // 3. Armed Bank Security Guard AI
+    if (interior.shopType === 'bank' && interior.guardAlive && stage.guardRig) {
+      const dx = this.player.x - interior.guardX;
+      const dz = this.player.z - interior.guardZ;
+      const dist = Math.hypot(dx, dz);
+      if (this.player.z < 1.2 || interior.vaultOpen || interior.activeActivity === 'cracking') {
+        interior.guardHostile = true;
+      }
+      if (interior.guardHostile) {
+        interior.guardHeading = dampAngle(interior.guardHeading, Math.atan2(dx, dz), 10, dt);
+        if (dist > 4.2 && dist < 18) {
+          const spd = 2.6;
+          interior.guardX = THREE.MathUtils.clamp(interior.guardX + Math.sin(interior.guardHeading) * spd * dt, -9, 9);
+          interior.guardZ = THREE.MathUtils.clamp(interior.guardZ + Math.cos(interior.guardHeading) * spd * dt, -7.8, 9);
+        }
+        interior.guardFireCooldown -= dt;
+        if (interior.guardFireCooldown <= 0 && dist < 18) {
+          interior.guardFireCooldown = 1.05;
+          this.audio.playWeaponFire('pistol');
+          this.spawnParticle(
+            interior.guardX + Math.sin(interior.guardHeading) * 0.6,
+            1.35,
+            interior.guardZ + Math.cos(interior.guardHeading) * 0.6,
+            Math.sin(interior.guardHeading) * 14,
+            0.2,
+            Math.cos(interior.guardHeading) * 14,
+            0xff2244,
+            0.28,
+            0.25,
+          );
+          if (this.player.dodgeTimer <= 0 && Math.random() < 0.72) {
+            this.applyPlayerDamage(9);
+          }
+        }
+      }
+    }
+  }
+
   private updateSceneVisuals(dt: number) {
     this.riverShaderUniforms.uTime.value = this.elapsedSec;
     if (!this.activeInterior) {
       this.updateShadowFrustumCenter();
     } else {
-      // Animate interior disco floor lights & clerk idle bob
-      const stage = this.activeInterior.stage;
+      // Animate interior disco floor lights, bank vault door swing, alarm light, guard & clerk
+      const interior = this.activeInterior;
+      const stage = interior.stage;
       stage.clerkRig.hips.position.y = 0.92 + Math.sin(this.elapsedSec * 2.2) * 0.015;
+      if (stage.vaultDoorPivot) {
+        const targetRot = interior.vaultOpen ? -Math.PI * 0.58 : 0;
+        stage.vaultDoorPivot.rotation.y = THREE.MathUtils.damp(stage.vaultDoorPivot.rotation.y, targetRot, 6, dt);
+      }
+      if (stage.alarmLight) {
+        const mat = stage.alarmLight.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = interior.vaultOpen || interior.activeActivity === 'cracking'
+          ? 0.4 + 2.6 * Math.abs(Math.sin(this.elapsedSec * 9))
+          : 0.2;
+      }
+      if (stage.guardRig) {
+        stage.guardRig.group.position.set(interior.guardX, 0, interior.guardZ);
+        stage.guardRig.group.rotation.y = interior.guardHeading;
+        if (!interior.guardAlive) {
+          stage.guardRig.group.position.y = 0.16;
+          stage.guardRig.group.rotation.x = THREE.MathUtils.damp(stage.guardRig.group.rotation.x, -Math.PI / 2, 12, dt);
+        } else {
+          stage.guardRig.group.rotation.x = 0;
+          this.animateCharacterRig(
+            stage.guardRig,
+            this.elapsedSec * 3.0,
+            interior.guardHostile ? 2.4 : 0,
+            interior.guardHostile,
+            0,
+            false,
+            1,
+            false,
+            true,
+            dt,
+          );
+        }
+      }
       for (let i = 0; i < stage.discoLights.length; i++) {
         const mat = stage.discoLights[i].material as THREE.MeshStandardMaterial;
         mat.emissiveIntensity = 0.8 + 0.9 * Math.sin(this.elapsedSec * 6 + i * 1.4);
@@ -4183,7 +4736,6 @@ export class GhanaWorldEngine {
 
     const charProfile = CHARACTER_PROFILES[this.characterId];
     const lifeCfg = LIFE_PATHS[this.story.lifePathId];
-    const ch = this.getCurrentChapter();
     const wp = this.getActiveWaypoint();
     const nav = wp
       ? computeWaypointNav(this.player.x, this.player.z, this.player.heading, wp.x, wp.z)
@@ -4192,15 +4744,53 @@ export class GhanaWorldEngine {
     let interiorHud: ActiveInteriorState | null = null;
     if (this.activeInterior) {
       const s = this.activeInterior.stage;
+      const atExitDoor = Math.hypot(this.player.x - s.exitX, this.player.z - s.exitZ) < 2.6;
+      const nearVault =
+        s.vaultZoneX !== undefined &&
+        s.vaultZoneZ !== undefined &&
+        Math.hypot(this.player.x - s.vaultZoneX, this.player.z - s.vaultZoneZ) < 2.8;
+      const nearEat =
+        s.eatSpotX !== undefined &&
+        s.eatSpotZ !== undefined &&
+        Math.hypot(this.player.x - s.eatSpotX, this.player.z - s.eatSpotZ) < 2.8;
+      const nearRelax =
+        s.relaxSpotX !== undefined &&
+        s.relaxSpotZ !== undefined &&
+        Math.hypot(this.player.x - s.relaxSpotX, this.player.z - s.relaxSpotZ) < 2.8;
+      const canInteractCounter = Math.hypot(this.player.x - s.counterX, this.player.z - s.counterZ) < 3.6;
+
+      const nearZone: ActiveInteriorState['nearZone'] = atExitDoor
+        ? 'exit'
+        : nearVault
+          ? 'vault'
+          : nearEat
+            ? 'eat'
+            : nearRelax
+              ? 'relax'
+              : canInteractCounter
+                ? 'counter'
+                : 'none';
+
       interiorHud = {
         buildingId: this.activeInterior.building.id,
         label: this.activeInterior.building.label ?? 'Interior',
         shopType: this.activeInterior.shopType,
         robbed: this.activeInterior.robbed,
-        canInteractCounter: Math.hypot(this.player.x - s.counterX, this.player.z - s.counterZ) < 3.6,
-        atExitDoor: Math.hypot(this.player.x - s.exitX, this.player.z - s.exitZ) < 2.6,
+        vaultOpen: this.activeInterior.vaultOpen,
+        vaultLootRemaining: s.vaultLoot.filter((l) => !l.collected).length,
+        guardAlive: this.activeInterior.guardAlive,
+        activeActivity: this.activeInterior.activeActivity,
+        activityProgress: Number(this.activeInterior.activityProgress.toFixed(2)),
+        nearZone,
+        canInteractCounter,
+        atExitDoor,
       };
     }
+
+    const mission = this.missionState.current;
+    const enemiesRemaining = this.peds.filter(
+      (p) => p.alive && p.missionLevel === this.missionState.levelNumber,
+    ).length;
 
     const worldPlayerX = this.activeInterior ? this.activeInterior.exitWorldX : this.player.x;
     const worldPlayerZ = this.activeInterior ? this.activeInterior.exitWorldZ : this.player.z;
@@ -4255,19 +4845,23 @@ export class GhanaWorldEngine {
       story: {
         lifePathId: this.story.lifePathId,
         lifeTitle: lifeCfg.title,
-        chapterIndex: this.story.chapterIndex,
-        chaptersTotal: lifeCfg.chapters.length,
-        completed: this.story.completed,
+        levelNumber: this.missionState.levelNumber,
+        totalLevelsCompleted: this.missionState.totalCompleted,
+        rankTitle: getPoliceRank(this.missionState.levelNumber),
+        missionType: mission.type,
+        enemiesRemaining,
+        enemiesTotal: mission.enemyCount,
+        chapterIndex: this.missionState.levelNumber - 1,
+        chaptersTotal: TOTAL_POLICE_CAMPAIGN_LEVELS,
+        completed: false,
         reputation: this.story.reputation,
-        chapterTitle: ch ? ch.title : this.story.completed && lifeCfg.chapters.length > 0 ? 'Story Complete' : 'Ghana Free Roam',
+        chapterTitle: mission.title,
         objective: this.customWaypoint
           ? `Follow GPS pin to ${getDistrictName(this.customWaypoint.x, this.customWaypoint.z)}`
-          : ch
-            ? ch.objective
-            : 'Explore Accra, Kumasi, Tamale, Takoradi, Tema & Aburi',
-        locationName: ch ? ch.locationName : 'Ghana',
-        targetX: wp ? wp.x : 0,
-        targetZ: wp ? wp.z : 0,
+          : mission.objective,
+        locationName: mission.locationName,
+        targetX: wp ? wp.x : mission.targetX,
+        targetZ: wp ? wp.z : mission.targetZ,
         distanceMeters: nav.distanceMeters,
         bearingDeg: nav.bearingDeg,
         pendingBeat: this.story.pendingBeat,
