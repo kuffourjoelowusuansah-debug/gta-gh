@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSpatialIndex,
   computeCameraRelativeMoveAngle,
   computeJoystickVector,
   createInitialCollectibles,
@@ -9,7 +10,9 @@ import {
   createWorldProps,
   dampAngle,
   getDistrictName,
+  GHANA_CITIES,
   groundHeightAt,
+  isInVoltaWater,
   isOnRoad,
   resolveCircleRectCollisions,
   resolveCircleVsVehicleOBB,
@@ -22,7 +25,13 @@ import {
   WEAPON_ORDER,
   WEAPON_SPECS,
 } from './worldLogic';
-import { applyStoryChoiceOutcome, computeWaypointNav, LIFE_PATHS } from './storyData';
+import {
+  applyStoryChoiceOutcome,
+  CHARACTER_ORDER,
+  CHARACTER_PROFILES,
+  computeWaypointNav,
+  LIFE_PATHS,
+} from './storyData';
 
 test('computeJoystickVector applies deadzone, clamps radius, and inverts screen Y', () => {
   const inside = computeJoystickVector(3, -3, 44, 0.14);
@@ -39,59 +48,78 @@ test('computeJoystickVector applies deadzone, clamps radius, and inverts screen 
   assert.equal(right.y, 0);
 });
 
-test('world spawn area on Paloma Boulevard is an open road with clear ground height', () => {
+test('Accra spawn roads, Volta River, Adomi Arch Bridge, Aburi Highlands, and stunt ramps have accurate elevations', () => {
   assert.equal(isOnRoad(0, 0), true);
   assert.equal(groundHeightAt(0, 0), 0);
-  assert.equal(groundHeightAt(-10, 18), 0.14); // Sidewalk height off Emerald Bay Causeway
-  assert.ok(groundHeightAt(80, 0) > 1.5); // Emerald Bay Causeway bridge rises over bay
-  assert.ok(groundHeightAt(90, 80) < -0.5); // Open ocean away from causeway
-  assert.ok(groundHeightAt(-68, -280) > 2.5); // Elevated Pinecrest Highlands terrain
+  assert.equal(groundHeightAt(12, 12), 0.14); // Sidewalk / plaza height off Independence Highway
+  assert.ok(groundHeightAt(245, -80) > 2.5); // Adomi Arch Bridge deck over Volta River
+  assert.equal(isInVoltaWater(245, -80), false);
+  assert.ok(groundHeightAt(245, 0) < -0.5); // Volta River channel away from bridges
+  assert.equal(isInVoltaWater(245, 0), true);
+  assert.ok(groundHeightAt(420, -280) > 2.5); // Elevated Aburi Highlands terrain
+  assert.ok(groundHeightAt(45, -40) > 1.0); // Stunt ramp ramp-accra mid-slope
 });
 
-test('districts map accurately across all Solara Coast biomes and cities', () => {
-  assert.equal(getDistrictName(0, 10), 'Paloma Boulevard');
-  assert.equal(getDistrictName(40, 20), 'Golden Sands');
-  assert.equal(getDistrictName(-100, 10), 'Solara Downtown');
-  assert.equal(getDistrictName(175, 0), 'Emerald Bay Island');
-  assert.equal(getDistrictName(85, 42), 'Solara Marina');
-  assert.equal(getDistrictName(-270, -100), 'Redrock Canyon');
-  assert.equal(getDistrictName(-80, -260), 'Pinecrest Highlands');
-  assert.equal(getDistrictName(-60, 250), 'Port Aurelia');
-  assert.equal(getDistrictName(110, 260), 'Point Aurelia');
+test('districts and 6 Ghanaian cities map accurately across the full open world', () => {
+  assert.equal(GHANA_CITIES.length, 6);
+  assert.equal(getDistrictName(0, 10), 'Osu Oxford St · Accra');
+  assert.equal(getDistrictName(-60, 80), 'Makola Market · Accra');
+  assert.equal(getDistrictName(110, 0), 'Independence Sq · Accra');
+  assert.equal(getDistrictName(-155, 0), 'Circle Central · Accra');
+  assert.equal(getDistrictName(-320, 0), 'Adum · Kumasi');
+  assert.equal(getDistrictName(-410, 0), 'Kejetia · Kumasi');
+  assert.equal(getDistrictName(-460, -130), 'Manhyia · Kumasi');
+  assert.equal(getDistrictName(0, -450), 'Tamale Central');
+  assert.equal(getDistrictName(-420, 350), 'Takoradi Market Circle');
+  assert.equal(getDistrictName(400, 290), 'Tema Industrial City');
+  assert.equal(getDistrictName(400, -260), 'Aburi Highlands');
+  assert.equal(getDistrictName(245, -80), 'Adomi Bridge · Volta');
 });
 
-test('AABB circle collision pushes actors cleanly out of buildings and prop trunks', () => {
+test('SpatialIndex and AABB circle collision push actors cleanly out of enterable buildings and market props', () => {
   const buildings = createWorldBuildings();
   const props = createWorldProps();
-  const deco = buildings.find((b) => b.id === 'artdeco-2')!;
-  const centerX = (deco.minX + deco.maxX) / 2;
-  const centerZ = (deco.minZ + deco.maxZ) / 2;
-  const resolved = resolveCircleRectCollisions(centerX, centerZ, 1.0, buildings, props);
+  const spatial = buildSpatialIndex(buildings, props);
+
+  const armory = buildings.find((b) => b.id === 'osu-armory')!;
+  assert.equal(armory.enterable, true);
+  assert.equal(armory.shopType, 'armory');
+
+  const centerX = (armory.minX + armory.maxX) / 2;
+  const centerZ = (armory.minZ + armory.maxZ) / 2;
+  const resolved = resolveCircleRectCollisions(centerX, centerZ, 1.0, buildings, props, spatial);
   assert.equal(resolved.hit, true);
   assert.ok(
-    resolved.x <= deco.minX - 0.99 ||
-      resolved.x >= deco.maxX + 0.99 ||
-      resolved.z <= deco.minZ - 0.99 ||
-      resolved.z >= deco.maxZ + 0.99,
+    resolved.x <= armory.minX - 0.99 ||
+      resolved.x >= armory.maxX + 0.99 ||
+      resolved.z <= armory.minZ - 0.99 ||
+      resolved.z >= armory.maxZ + 0.99,
   );
+
+  // Market stalls and MoMo kiosks collide cleanly
+  const stall = props.find((p) => p.kind === 'stall')!;
+  const stallPush = resolveCircleRectCollisions(stall.x + 0.1, stall.z, 0.5, buildings, props, spatial);
+  assert.equal(stallPush.hit, true);
 });
 
 test('vehicle OBB collision stops vehicles from passing through buildings or each other', () => {
   const buildings = createWorldBuildings();
   const props = createWorldProps();
-  const deco = buildings.find((b) => b.id === 'artdeco-2')!;
+  const spatial = buildSpatialIndex(buildings, props);
+  const bank = buildings.find((b) => b.id === 'accra-bank')!;
   const obbRes = resolveVehicleOBBvsBuildings(
-    (deco.minX + deco.maxX) * 0.5,
-    (deco.minZ + deco.maxZ) * 0.5,
+    (bank.minX + bank.maxX) * 0.5,
+    (bank.minZ + bank.maxZ) * 0.5,
     0.4,
     1.0,
     2.25,
     buildings,
     props,
+    spatial,
   );
   assert.equal(obbRes.hit, true);
 
-  // Two vehicles overlapping head-on at bumper should separate cleanly and exchange momentum
+  // Two vehicles overlapping head-on should separate cleanly and exchange momentum
   const vehicles = createInitialVehicles();
   const v1 = { ...vehicles[0], x: 0, z: 0, heading: 0, speed: 22, lateralVel: 0, angularVel: 0 };
   const v2 = { ...vehicles[2], x: 0.2, z: 3.8, heading: Math.PI, speed: 12, lateralVel: 0, angularVel: 0 };
@@ -109,19 +137,21 @@ test('vehicle OBB collision stops vehicles from passing through buildings or eac
 
 test('vehicle physics accelerates, steers, drifts, and converts to MPH', () => {
   const buildings = createWorldBuildings();
+  const props = createWorldProps();
+  const spatial = buildSpatialIndex(buildings, props);
   const vehicles = createInitialVehicles();
-  const banshee = { ...vehicles[0], spec: VEHICLE_SPECS.banshee };
+  const banshee = { ...vehicles[0], x: 0, z: 0, heading: 0, spec: VEHICLE_SPECS.banshee };
 
   let mph = 0;
   for (let i = 0; i < 60; i++) {
-    const res = stepVehiclePhysics(banshee, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, buildings);
+    const res = stepVehiclePhysics(banshee, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, buildings, props, spatial);
     mph = res.speedMph;
   }
   assert.ok(mph > 40, `Expected speed > 40 MPH after 1s acceleration, got ${mph}`);
-  assert.ok(banshee.z > 16, 'Expected car to travel forward along +Z');
+  assert.ok(banshee.z > 10, 'Expected car to travel forward along +Z');
 
   // Steer + handbrake initiates drift
-  stepVehiclePhysics(banshee, { throttle: 1, steer: 1, handbrake: true }, 1 / 60, buildings);
+  stepVehiclePhysics(banshee, { throttle: 1, steer: 1, handbrake: true }, 1 / 60, buildings, props, spatial);
   assert.equal(banshee.drifting, true);
   assert.equal(speedToGear(mph, false), '3');
   assert.equal(speedToGear(10, true), 'R');
@@ -137,11 +167,24 @@ test('wanted system escalates stars and cools down when police are out of sight'
   assert.equal(cooled.wantedLevel, 0);
 });
 
-test('initial collectibles and vehicles are populated across Solara Coast', () => {
+test('Ghana collectibles, vehicles (including taxis, trotros, and occupied traffic), and 5 playable characters are populated', () => {
   const collectibles = createInitialCollectibles();
   const vehicles = createInitialVehicles();
   assert.ok(collectibles.length >= 12);
-  assert.ok(vehicles.length >= 12);
+  assert.ok(vehicles.length >= 20);
+
+  assert.ok(vehicles.some((v) => v.spec.kind === 'taxi'));
+  assert.ok(vehicles.some((v) => v.spec.kind === 'trotro'));
+
+  const trafficCars = vehicles.filter((v) => v.isNpcTraffic);
+  assert.ok(trafficCars.length >= 10);
+  assert.ok(trafficCars.every((v) => v.hasDriver && !v.driverEliminated));
+
+  assert.equal(CHARACTER_ORDER.length, 5);
+  for (const id of CHARACTER_ORDER) {
+    assert.ok(CHARACTER_PROFILES[id].name.length > 0);
+    assert.ok(LIFE_PATHS[CHARACTER_PROFILES[id].lifePathId]);
+  }
 });
 
 test('story navigation computes distance and bearing accurately and choices update state', () => {
@@ -154,13 +197,13 @@ test('story navigation computes distance and bearing accurately and choices upda
   assert.equal(navRight.bearingDeg, 90);
 
   const choice = LIFE_PATHS.racer.chapters[0].choices[0];
-  const updated = applyStoryChoiceOutcome({ cash: 3500, reputation: 10, wantedHeat: 5 }, choice);
-  assert.equal(updated.cash, 8000);
+  const updated = applyStoryChoiceOutcome({ cash: 4500, reputation: 10, wantedHeat: 5 }, choice);
+  assert.equal(updated.cash, 10000);
   assert.equal(updated.reputation, 40);
   assert.equal(updated.wantedHeat, 29);
 });
 
-test('camera-relative movement remains invariant, pier ramps slope smoothly, and 5 weapons are configured', () => {
+test('camera-relative movement remains invariant and 5 weapons are configured', () => {
   const camYaw = 0;
   assert.equal(Math.round(computeCameraRelativeMoveAngle(camYaw, 1, 0) * 100) / 100, 0);
   assert.equal(Math.round(computeCameraRelativeMoveAngle(camYaw, 0, 1) * 100) / 100, -1.57);
@@ -169,12 +212,8 @@ test('camera-relative movement remains invariant, pier ramps slope smoothly, and
   const damped = dampAngle(Math.PI - 0.1, -Math.PI + 0.1, 10, 0.05);
   assert.ok(Math.abs(damped) > 2.8, 'Angle damping should wrap across +-PI smoothly');
 
-  const rampMid = groundHeightAt(52, 42);
-  assert.ok(rampMid > 0.25 && rampMid < 0.7);
-  assert.equal(groundHeightAt(65, 42), 0.75);
-
   assert.equal(WEAPON_ORDER.length, 5);
   assert.equal(WEAPON_SPECS.shotgun.pellets, 6);
-  assert.equal(WEAPON_SPECS.rifle.range, 112);
+  assert.equal(WEAPON_SPECS.rifle.range, 118);
   assert.equal(WEAPON_SPECS.pistol.isMelee, false);
 });

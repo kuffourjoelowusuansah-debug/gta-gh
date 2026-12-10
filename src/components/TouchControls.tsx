@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Car, Crosshair, DoorOpen, Volume2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Car, Crosshair, DoorOpen, ShoppingBag, Volume2 } from 'lucide-react';
 import type { WeaponId } from '../game/types';
 import { computeJoystickVector } from '../game/worldLogic';
 
@@ -8,6 +8,9 @@ type TouchAction = 'steerLeft' | 'steerRight' | 'gas' | 'brake' | 'handbrake' | 
 interface TouchControlsProps {
   mode: 'onfoot' | 'driving';
   nearbyVehicleName: string | null;
+  nearbyVehicleNeedsKill: boolean;
+  canInteract: boolean;
+  interactLabel: string;
   weaponId: WeaponId;
   weaponName: string;
   ammo: number;
@@ -16,6 +19,7 @@ interface TouchControlsProps {
   onFire: (pressed: boolean) => void;
   onCycleWeapon: () => void;
   onEnterExitVehicle: () => void;
+  onInteract: () => void;
   onHorn: () => void;
 }
 
@@ -27,13 +31,16 @@ function tryCapturePointer(el: Element, pointerId: number) {
       el.setPointerCapture(pointerId);
     }
   } catch {
-    // Synthetic or already-ended pointers throw NotFoundError; fall back to window listeners
+    // ignore pointer capture issues
   }
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
   mode,
   nearbyVehicleName,
+  nearbyVehicleNeedsKill,
+  canInteract,
+  interactLabel,
   weaponId,
   weaponName,
   ammo,
@@ -42,6 +49,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onFire,
   onCycleWeapon,
   onEnterExitVehicle,
+  onInteract,
   onHorn,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
@@ -53,9 +61,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const [firing, setFiring] = useState(false);
 
   const setBtn = (key: TouchAction, down: boolean) => {
-    if (!down) {
-      activeBtnPointers.current.delete(key);
-    }
+    if (!down) activeBtnPointers.current.delete(key);
     setActiveBtns((prev) => (prev[key] === down ? prev : { ...prev, [key]: down }));
     onAction(key, down);
   };
@@ -90,16 +96,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       }
     };
     const handleGlobalUp = (e: PointerEvent) => {
-      if (stickPointerId.current === e.pointerId) {
-        releaseStick();
-      }
-      if (firePointerId.current === e.pointerId) {
-        setFireState(false);
-      }
+      if (stickPointerId.current === e.pointerId) releaseStick();
+      if (firePointerId.current === e.pointerId) setFireState(false);
       for (const [action, pid] of activeBtnPointers.current.entries()) {
-        if (pid === e.pointerId) {
-          setBtn(action, false);
-        }
+        if (pid === e.pointerId) setBtn(action, false);
       }
     };
     window.addEventListener('pointermove', handleGlobalMove);
@@ -114,7 +114,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   }, []);
 
   useEffect(() => {
-    // Clear held inputs when switching between onfoot and driving
     releaseStick();
     setFireState(false);
     for (const action of Array.from(activeBtnPointers.current.keys())) {
@@ -160,7 +159,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       className="fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-4 pb-5 sm:px-6 sm:pb-6 pointer-events-none select-none"
       data-testid="touch-controls"
     >
-      {/* Left Thumb Zone: Analog Joystick (On-Foot) OR Steer Left/Right (Driving) */}
+      {/* Left Thumb Zone */}
       <div className="pointer-events-auto">
         {mode === 'onfoot' ? (
           <div
@@ -195,10 +194,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           >
             <div className="w-20 h-20 rounded-full border border-white/10 pointer-events-none" />
             <div
-              className="absolute w-12 h-12 rounded-full bg-white/90 border-2 border-cyan-300 shadow-md pointer-events-none"
-              style={{
-                transform: `translate(${puckOffset.x}px, ${puckOffset.y}px)`,
-              }}
+              className="absolute w-12 h-12 rounded-full bg-white/90 border-2 border-amber-300 shadow-md pointer-events-none"
+              style={{ transform: `translate(${puckOffset.x}px, ${puckOffset.y}px)` }}
             />
           </div>
         ) : (
@@ -209,7 +206,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               {...holdProps('steerLeft')}
               className={`w-16 h-16 rounded-2xl flex items-center justify-center border-2 transition-transform touch-none cursor-pointer ${
                 activeBtns.steerLeft
-                  ? 'bg-cyan-500 border-white text-slate-950 scale-95'
+                  ? 'bg-amber-400 border-white text-slate-950 scale-95'
                   : 'bg-[#0b1220]/78 border-white/25 text-white'
               }`}
             >
@@ -221,7 +218,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               {...holdProps('steerRight')}
               className={`w-16 h-16 rounded-2xl flex items-center justify-center border-2 transition-transform touch-none cursor-pointer ${
                 activeBtns.steerRight
-                  ? 'bg-cyan-500 border-white text-slate-950 scale-95'
+                  ? 'bg-amber-400 border-white text-slate-950 scale-95'
                   : 'bg-[#0b1220]/78 border-white/25 text-white'
               }`}
             >
@@ -231,11 +228,25 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         )}
       </div>
 
-      {/* Right Thumb Zone: Action & Pedal Clusters */}
+      {/* Right Thumb Zone */}
       <div className="pointer-events-auto flex flex-col items-end gap-2.5 touch-none">
         {mode === 'onfoot' ? (
           <>
             <div className="flex items-center gap-2">
+              {canInteract && (
+                <button
+                  type="button"
+                  aria-label={interactLabel}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onInteract();
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg border border-emerald-200 touch-none cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>{interactLabel}</span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Cycle weapon"
@@ -246,7 +257,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                 className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0b1220]/84 active:bg-slate-800 border border-white/25 text-white font-semibold text-xs flex items-center gap-1.5 shadow-lg touch-none cursor-pointer"
               >
                 <Crosshair className="w-4 h-4 text-amber-300 shrink-0" />
-                <span className="truncate max-w-[100px]">{weaponName.split(' ').pop()}</span>
+                <span className="truncate max-w-[90px]">{weaponName.split(' ').pop()}</span>
                 {weaponId !== 'fists' && (
                   <span className="font-mono-tabular text-amber-300 font-bold">{ammo}</span>
                 )}
@@ -259,10 +270,14 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     e.stopPropagation();
                     onEnterExitVehicle();
                   }}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 active:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg border border-amber-200 touch-none cursor-pointer"
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-lg border touch-none cursor-pointer ${
+                    nearbyVehicleNeedsKill
+                      ? 'bg-rose-500 active:bg-rose-400 text-white border-rose-200'
+                      : 'bg-amber-400 active:bg-amber-300 text-slate-950 border-amber-200'
+                  }`}
                 >
                   <Car className="w-4 h-4" />
-                  <span>Drive</span>
+                  <span>{nearbyVehicleNeedsKill ? 'Hijack' : 'Drive'}</span>
                 </button>
               )}
             </div>

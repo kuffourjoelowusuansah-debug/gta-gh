@@ -18,6 +18,7 @@ export interface WorldTextureSet {
   redrockMap: THREE.CanvasTexture;
   containerMap: THREE.CanvasTexture;
   pineBarkMap: THREE.CanvasTexture;
+  kenteMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -346,6 +347,30 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const pineBarkMap = configureTex(new THREE.CanvasTexture(pnC), true, maxAniso, 1, 3);
 
+  // 14. Ghanaian Kente Cloth Pattern (gold, crimson, emerald, ebony geometric stripes)
+  const [ktC, ktCtx] = makeCanvas(256, 256);
+  ktCtx.fillStyle = '#d97706';
+  ktCtx.fillRect(0, 0, 256, 256);
+  const kenteColors = ['#facc15', '#dc2626', '#15803d', '#111827', '#f59e0b'];
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 8; col++) {
+      const c1 = kenteColors[(row + col) % kenteColors.length];
+      const c2 = kenteColors[(row * 2 + col + 2) % kenteColors.length];
+      const x0 = col * 32;
+      const y0 = row * 32;
+      ktCtx.fillStyle = c1;
+      ktCtx.fillRect(x0, y0, 32, 32);
+      ktCtx.fillStyle = c2;
+      for (let s = 0; s < 32; s += 8) {
+        if ((row + col) % 2 === 0) ktCtx.fillRect(x0 + s, y0, 4, 32);
+        else ktCtx.fillRect(x0, y0 + s, 32, 4);
+      }
+      ktCtx.fillStyle = 'rgba(17, 24, 39, 0.35)';
+      ktCtx.strokeRect(x0 + 1, y0 + 1, 30, 30);
+    }
+  }
+  const kenteMap = configureTex(new THREE.CanvasTexture(ktC), true, maxAniso, 2, 2);
+
   return {
     asphaltMap,
     asphaltBump,
@@ -364,6 +389,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
     redrockMap,
     containerMap,
     pineBarkMap,
+    kenteMap,
     dispose: () => {
       asphaltMap.dispose();
       asphaltBump.dispose();
@@ -382,6 +408,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
       redrockMap.dispose();
       containerMap.dispose();
       pineBarkMap.dispose();
+      kenteMap.dispose();
     },
   };
 }

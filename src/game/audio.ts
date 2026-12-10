@@ -1,9 +1,49 @@
 import type { WeaponId } from './types';
 
-export class SolaraAudioEngine {
+interface RadioStationSpec {
+  name: string;
+  tempoMs: number;
+  bass: number[];
+  lead: number[];
+  percAccent: number;
+}
+
+const GHANA_STATIONS: RadioStationSpec[] = [
+  {
+    name: 'Joy 99.7 Accra FM',
+    tempoMs: 215,
+    bass: [110, 110, 146.83, 130.81, 98, 110, 164.81, 146.83],
+    lead: [440, 523.25, 659.25, 587.33, 523.25, 440, 587.33, 659.25],
+    percAccent: 240,
+  },
+  {
+    name: 'YFM 107.9 Afrobeats',
+    tempoMs: 185,
+    bass: [98, 98, 130.81, 110, 146.83, 130.81, 98, 123.47],
+    lead: [587.33, 659.25, 783.99, 659.25, 523.25, 587.33, 659.25, 493.88],
+    percAccent: 320,
+  },
+  {
+    name: 'Luv 99.5 Highlife',
+    tempoMs: 245,
+    bass: [130.81, 164.81, 196, 164.81, 146.83, 174.61, 196, 146.83],
+    lead: [523.25, 659.25, 783.99, 880, 783.99, 659.25, 587.33, 523.25],
+    percAccent: 195,
+  },
+  {
+    name: 'Savanna 94.3 Tamale',
+    tempoMs: 205,
+    bass: [110, 130.81, 110, 146.83, 164.81, 146.83, 130.81, 98],
+    lead: [440, 493.88, 587.33, 659.25, 739.99, 659.25, 587.33, 493.88],
+    percAccent: 275,
+  },
+];
+
+export class GhanaAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private engineOsc: OscillatorNode | null = null;
+  private engineSubOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
   private screechNoise: AudioBufferSourceNode | null = null;
   private screechGain: GainNode | null = null;
@@ -11,19 +51,22 @@ export class SolaraAudioEngine {
   private sirenGain: GainNode | null = null;
   private radioTimer: number | null = null;
   private radioStep = 0;
+  private stationIdx = 0;
 
   public muted = false;
   public radioOn = false;
-  public radioStation = 'Wave 104.2 Solara FM';
+  public radioStation = GHANA_STATIONS[0].name;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.35;
+      this.masterGain.gain.value = this.muted ? 0 : 0.36;
       this.masterGain.connect(this.ctx.destination);
       this.initContinuousNodes();
     }
@@ -36,21 +79,29 @@ export class SolaraAudioEngine {
   private initContinuousNodes() {
     if (!this.ctx || !this.masterGain) return;
 
-    // Engine hum (sawtooth through lowpass)
+    // Dual-oscillator car engine (fundamental sawtooth + sub triangle rumble)
     const engineFilter = this.ctx.createBiquadFilter();
     engineFilter.type = 'lowpass';
-    engineFilter.frequency.value = 260;
+    engineFilter.frequency.value = 285;
     this.engineGain = this.ctx.createGain();
     this.engineGain.gain.value = 0;
+
     this.engineOsc = this.ctx.createOscillator();
     this.engineOsc.type = 'sawtooth';
-    this.engineOsc.frequency.value = 55;
+    this.engineOsc.frequency.value = 54;
     this.engineOsc.connect(engineFilter);
+
+    this.engineSubOsc = this.ctx.createOscillator();
+    this.engineSubOsc.type = 'triangle';
+    this.engineSubOsc.frequency.value = 27;
+    this.engineSubOsc.connect(engineFilter);
+
     engineFilter.connect(this.engineGain);
     this.engineGain.connect(this.masterGain);
     this.engineOsc.start();
+    this.engineSubOsc.start();
 
-    // Tire drift screech (bandpass white noise)
+    // Tire drift screech
     const bufferSize = this.ctx.sampleRate * 2;
     const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -60,8 +111,8 @@ export class SolaraAudioEngine {
     this.screechNoise.loop = true;
     const bandpass = this.ctx.createBiquadFilter();
     bandpass.type = 'bandpass';
-    bandpass.frequency.value = 1450;
-    bandpass.Q.value = 4.5;
+    bandpass.frequency.value = 1480;
+    bandpass.Q.value = 4.6;
     this.screechGain = this.ctx.createGain();
     this.screechGain.gain.value = 0;
     this.screechNoise.connect(bandpass);
@@ -69,7 +120,7 @@ export class SolaraAudioEngine {
     this.screechGain.connect(this.masterGain);
     this.screechNoise.start();
 
-    // Police siren
+    // Ghana Police Service siren
     this.sirenGain = this.ctx.createGain();
     this.sirenGain.gain.value = 0;
     this.sirenOsc = this.ctx.createOscillator();
@@ -87,57 +138,87 @@ export class SolaraAudioEngine {
   public setMuted(m: boolean) {
     this.muted = m;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.35, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.36, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  public cycleStation() {
+    this.stationIdx = (this.stationIdx + 1) % GHANA_STATIONS.length;
+    this.radioStation = GHANA_STATIONS[this.stationIdx].name;
+    this.radioStep = 0;
+    if (this.radioOn) {
+      this.setRadio(false);
+      this.setRadio(true);
+    } else {
+      this.setRadio(true);
     }
   }
 
   public setRadio(on: boolean) {
     this.radioOn = on;
-    if (on) {
-      this.ensureContext();
-      if (this.radioTimer === null) {
-        const bassNotes = [110, 110, 130.81, 146.83, 98, 98, 130.81, 164.81];
-        const leadNotes = [440, 523.25, 659.25, 587.33, 440, 392, 523.25, 659.25];
-        this.radioTimer = window.setInterval(() => {
-          if (!this.radioOn || this.muted || !this.ctx || !this.masterGain) return;
-          if (this.ctx.state !== 'running') return;
-          const now = this.ctx.currentTime;
-          const idx = this.radioStep % bassNotes.length;
-
-          const bOsc = this.ctx.createOscillator();
-          const bGain = this.ctx.createGain();
-          const bFilter = this.ctx.createBiquadFilter();
-          bFilter.type = 'lowpass';
-          bFilter.frequency.value = 480;
-          bOsc.type = 'sawtooth';
-          bOsc.frequency.setValueAtTime(bassNotes[idx], now);
-          bGain.gain.setValueAtTime(0.08, now);
-          bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-          bOsc.connect(bFilter);
-          bFilter.connect(bGain);
-          bGain.connect(this.masterGain);
-          bOsc.start(now);
-          bOsc.stop(now + 0.25);
-
-          if (this.radioStep % 2 === 0) {
-            const lOsc = this.ctx.createOscillator();
-            const lGain = this.ctx.createGain();
-            lOsc.type = 'triangle';
-            lOsc.frequency.setValueAtTime(leadNotes[idx], now);
-            lGain.gain.setValueAtTime(0.045, now);
-            lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-            lOsc.connect(lGain);
-            lGain.connect(this.masterGain);
-            lOsc.start(now);
-            lOsc.stop(now + 0.4);
-          }
-
-          this.radioStep++;
-        }, 260);
-      }
-    } else if (this.radioTimer !== null) {
+    if (this.radioTimer !== null) {
       window.clearInterval(this.radioTimer);
       this.radioTimer = null;
+    }
+    if (on) {
+      this.ensureContext();
+      const station = GHANA_STATIONS[this.stationIdx];
+      this.radioStation = station.name;
+      this.radioTimer = window.setInterval(() => {
+        if (!this.radioOn || this.muted || !this.ctx || !this.masterGain) return;
+        if (this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const idx = this.radioStep % station.bass.length;
+
+        // Warm Afrobeats / Highlife bassline
+        const bOsc = this.ctx.createOscillator();
+        const bGain = this.ctx.createGain();
+        const bFilter = this.ctx.createBiquadFilter();
+        bFilter.type = 'lowpass';
+        bFilter.frequency.value = 520;
+        bOsc.type = 'sawtooth';
+        bOsc.frequency.setValueAtTime(station.bass[idx], now);
+        bGain.gain.setValueAtTime(0.085, now);
+        bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+        bOsc.connect(bFilter);
+        bFilter.connect(bGain);
+        bGain.connect(this.masterGain);
+        bOsc.start(now);
+        bOsc.stop(now + 0.21);
+
+        // Syncopated Highlife guitar/synth pluck on off-beats
+        if (this.radioStep % 2 === 0 || this.radioStep % 8 === 3) {
+          const lOsc = this.ctx.createOscillator();
+          const lGain = this.ctx.createGain();
+          lOsc.type = 'triangle';
+          lOsc.frequency.setValueAtTime(station.lead[idx], now);
+          lGain.gain.setValueAtTime(0.052, now);
+          lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          lOsc.connect(lGain);
+          lGain.connect(this.masterGain);
+          lOsc.start(now);
+          lOsc.stop(now + 0.3);
+        }
+
+        // Talking-drum / shaker percussive hit on steps 0, 3, 6
+        const stepMod = this.radioStep % 8;
+        if (stepMod === 0 || stepMod === 3 || stepMod === 6) {
+          const dOsc = this.ctx.createOscillator();
+          const dGain = this.ctx.createGain();
+          dOsc.type = 'sine';
+          const pitch = stepMod === 0 ? 115 : station.percAccent;
+          dOsc.frequency.setValueAtTime(pitch, now);
+          dOsc.frequency.exponentialRampToValueAtTime(52, now + 0.08);
+          dGain.gain.setValueAtTime(stepMod === 0 ? 0.12 : 0.06, now);
+          dGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          dOsc.connect(dGain);
+          dGain.connect(this.masterGain);
+          dOsc.start(now);
+          dOsc.stop(now + 0.1);
+        }
+
+        this.radioStep++;
+      }, station.tempoMs);
     }
   }
 
@@ -149,7 +230,15 @@ export class SolaraAudioEngine {
     paused: boolean,
     timeSec: number,
   ) {
-    if (!this.ctx || !this.engineOsc || !this.engineGain || !this.screechGain || !this.sirenOsc || !this.sirenGain) {
+    if (
+      !this.ctx ||
+      !this.engineOsc ||
+      !this.engineSubOsc ||
+      !this.engineGain ||
+      !this.screechGain ||
+      !this.sirenOsc ||
+      !this.sirenGain
+    ) {
       return;
     }
     const now = this.ctx.currentTime;
@@ -161,19 +250,21 @@ export class SolaraAudioEngine {
     }
 
     if (driving) {
-      const freq = 48 + speedRatio * 145;
+      const gearWave = (speedRatio * 4.5) % 1;
+      const freq = 46 + speedRatio * 125 + gearWave * 24;
       this.engineOsc.frequency.setTargetAtTime(freq, now, 0.05);
-      this.engineGain.gain.setTargetAtTime(0.11 + speedRatio * 0.09, now, 0.08);
-      this.screechGain.gain.setTargetAtTime(drifting ? 0.09 : 0, now, 0.04);
+      this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.05);
+      this.engineGain.gain.setTargetAtTime(0.11 + speedRatio * 0.09, now, 0.07);
+      this.screechGain.gain.setTargetAtTime(drifting ? 0.095 : 0, now, 0.04);
     } else {
       this.engineGain.gain.setTargetAtTime(0, now, 0.08);
       this.screechGain.gain.setTargetAtTime(0, now, 0.05);
     }
 
     if (wantedLevel > 0) {
-      const wail = 620 + Math.sin(timeSec * 4.5) * 240;
+      const wail = 640 + Math.sin(timeSec * 5.0) * 245;
       this.sirenOsc.frequency.setTargetAtTime(wail, now, 0.04);
-      this.sirenGain.gain.setTargetAtTime(0.045, now, 0.08);
+      this.sirenGain.gain.setTargetAtTime(0.042, now, 0.08);
     } else {
       this.sirenGain.gain.setTargetAtTime(0, now, 0.08);
     }
@@ -188,9 +279,9 @@ export class SolaraAudioEngine {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(175, now);
-      osc.frequency.exponentialRampToValueAtTime(55, now + 0.09);
-      gain.gain.setValueAtTime(0.18, now);
+      osc.frequency.setValueAtTime(185, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+      gain.gain.setValueAtTime(0.19, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -199,12 +290,11 @@ export class SolaraAudioEngine {
       return;
     }
 
-    // Gunfire noise burst + low punch
-    const dur = weapon === 'shotgun' ? 0.25 : weapon === 'rifle' ? 0.16 : weapon === 'pistol' ? 0.14 : 0.09;
+    const dur = weapon === 'shotgun' ? 0.28 : weapon === 'rifle' ? 0.17 : weapon === 'pistol' ? 0.14 : 0.095;
     const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < ch.length; i++) {
-      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.28));
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.27));
     }
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -212,10 +302,10 @@ export class SolaraAudioEngine {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value =
-      weapon === 'shotgun' ? 1200 : weapon === 'rifle' ? 2150 : weapon === 'smg' ? 2450 : 1850;
+      weapon === 'shotgun' ? 1280 : weapon === 'rifle' ? 2300 : weapon === 'smg' ? 2600 : 1900;
 
     const g = ctx.createGain();
-    g.gain.setValueAtTime(weapon === 'shotgun' ? 0.34 : weapon === 'rifle' ? 0.26 : 0.22, now);
+    g.gain.setValueAtTime(weapon === 'shotgun' ? 0.36 : weapon === 'rifle' ? 0.28 : 0.24, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     src.connect(filter);
@@ -231,21 +321,21 @@ export class SolaraAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(heavy ? 140 : 190, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 0.12);
-    gain.gain.setValueAtTime(heavy ? 0.32 : 0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.frequency.setValueAtTime(heavy ? 150 : 200, now);
+    osc.frequency.exponentialRampToValueAtTime(40, now + 0.13);
+    gain.gain.setValueAtTime(heavy ? 0.34 : 0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + 0.14);
+    osc.stop(now + 0.15);
   }
 
   public playExplosion() {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;
-    const dur = 0.65;
+    const dur = 0.68;
     const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < ch.length; i++) {
@@ -255,10 +345,10 @@ export class SolaraAudioEngine {
     src.buffer = buf;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(650, now);
-    filter.frequency.exponentialRampToValueAtTime(110, now + dur);
+    filter.frequency.setValueAtTime(680, now);
+    filter.frequency.exponentialRampToValueAtTime(100, now + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.42, now);
+    g.gain.setValueAtTime(0.44, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(filter);
     filter.connect(g);
@@ -273,9 +363,9 @@ export class SolaraAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(50, now + 0.14);
-    gain.gain.setValueAtTime(0.2, now);
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.15);
+    gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.connect(gain);
     gain.connect(this.masterGain);
@@ -292,7 +382,7 @@ export class SolaraAudioEngine {
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.setValueAtTime(0.095, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -308,14 +398,32 @@ export class SolaraAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 0.12);
-    gain.gain.setValueAtTime(0.22, now);
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(40, now + 0.12);
+    gain.gain.setValueAtTime(0.24, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.15);
+  }
+
+  public playDoorEnter() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.07);
+      gain.gain.setValueAtTime(0.14, now + i * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.22);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(now + i * 0.07);
+      osc.stop(now + i * 0.07 + 0.24);
+    });
   }
 
   public playPickup() {
@@ -343,9 +451,9 @@ export class SolaraAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(110, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.22);
-    gain.gain.setValueAtTime(0.24, now);
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(30, now + 0.22);
+    gain.gain.setValueAtTime(0.25, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain);
     gain.connect(this.masterGain);
@@ -374,6 +482,7 @@ export class SolaraAudioEngine {
     this.setRadio(false);
     try {
       this.engineOsc?.stop();
+      this.engineSubOsc?.stop();
       this.screechNoise?.stop();
       this.sirenOsc?.stop();
       this.ctx?.close();

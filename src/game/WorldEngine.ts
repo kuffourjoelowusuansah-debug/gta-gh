@@ -2,36 +2,47 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SolaraAudioEngine } from './audio';
+import { GhanaAudioEngine } from './audio';
 import {
   CharacterRig,
   createBuildingGroup,
   createCharacterMesh,
   createCollectibleMesh,
+  createInteriorStage,
   createPickupDropMesh,
   createStuntRampMesh,
   createVehicleMesh,
   createWaypointBeacon,
-  createYachtMesh,
+  InteriorStage,
   VehicleRig,
 } from './models';
 import { createWorldTextures, WorldTextureSet } from './textures';
 import type {
+  ActiveInteriorState,
   BuildingCollider,
   CameraMode,
+  CharacterId,
   CollectibleItem,
   GamePhase,
+  GraphicsQuality,
   HudSnapshot,
   LifePathId,
   PropCollider,
+  ShopType,
   StoryChapter,
   TimeOfDay,
   VehicleState,
   WeaponId,
 } from './types';
-import { applyStoryChoiceOutcome, computeWaypointNav, LIFE_PATHS } from './storyData';
+import {
+  applyStoryChoiceOutcome,
+  CHARACTER_PROFILES,
+  computeWaypointNav,
+  LIFE_PATHS,
+} from './storyData';
 import {
   baseTerrainHeightAt,
+  buildSpatialIndex,
   computeCameraRelativeMoveAngle,
   createInitialCollectibles,
   createInitialVehicles,
@@ -39,17 +50,20 @@ import {
   createWorldProps,
   dampAngle,
   getDistrictName,
+  GHANA_CITIES,
   groundHeightAt,
   resolveCircleRectCollisions,
   resolveCircleVsVehicleOBB,
   resolveVehicleOBBvsOBB,
   ROAD_SEGMENTS,
+  SpatialIndex,
   speedToGear,
   stepVehiclePhysics,
   stepWantedSystem,
   STUNT_RAMPS,
   WEAPON_ORDER,
   WEAPON_SPECS,
+  WORLD_BOUNDS,
 } from './worldLogic';
 
 interface ParticleSlot {
@@ -91,7 +105,10 @@ interface PedActor {
   walkCycle: number;
   waypointIdx: number;
   route: Array<[number, number]>;
-  personality: 'civilian' | 'armed' | 'police' | 'enforcer';
+  personality: 'civilian' | 'armed' | 'police' | 'enforcer' | 'trader';
+  traderName?: string;
+  traderKind?: 'food' | 'gear' | 'momo';
+  linkedVehicleId?: string;
   weapon: WeaponId;
   hp: number;
   maxHp: number;
@@ -117,6 +134,15 @@ interface CombatDrop {
   mesh: THREE.Group;
 }
 
+interface ActiveInteriorRuntime {
+  building: BuildingCollider;
+  shopType: Exclude<ShopType, 'garage'>;
+  stage: InteriorStage;
+  robbed: boolean;
+  exitWorldX: number;
+  exitWorldZ: number;
+}
+
 const TIME_PRESETS: Record<
   TimeOfDay,
   {
@@ -136,47 +162,47 @@ const TIME_PRESETS: Record<
   }
 > = {
   golden: {
-    elevation: 8.5,
-    azimuth: 115,
-    turbidity: 6.5,
-    rayleigh: 2.6,
-    sunColor: 0xffb470,
-    sunIntensity: 2.4,
+    elevation: 10.5,
+    azimuth: 118,
+    turbidity: 6.2,
+    rayleigh: 2.4,
+    sunColor: 0xffba73,
+    sunIntensity: 2.45,
     hemiSky: 0x7dd3fc,
-    hemiGround: 0x6b4c3b,
-    hemiIntensity: 0.95,
-    fogColor: 0xf7b28b,
-    fogDensity: 0.0016,
+    hemiGround: 0x7c5338,
+    hemiIntensity: 1.0,
+    fogColor: 0xf7b98f,
+    fogDensity: 0.00125,
     exposure: 1.05,
     nightLights: false,
   },
   noon: {
-    elevation: 54,
+    elevation: 58,
     azimuth: 145,
-    turbidity: 2.8,
-    rayleigh: 1.1,
+    turbidity: 2.6,
+    rayleigh: 1.0,
     sunColor: 0xfff8e7,
-    sunIntensity: 2.6,
+    sunIntensity: 2.65,
     hemiSky: 0xbae6fd,
-    hemiGround: 0x8d7b68,
-    hemiIntensity: 1.1,
-    fogColor: 0xbfe7ff,
-    fogDensity: 0.0012,
+    hemiGround: 0x947a5e,
+    hemiIntensity: 1.15,
+    fogColor: 0xcbeafe,
+    fogDensity: 0.00095,
     exposure: 1.02,
     nightLights: false,
   },
   dawn: {
-    elevation: 5,
-    azimuth: 78,
+    elevation: 6.0,
+    azimuth: 76,
     turbidity: 4.5,
-    rayleigh: 2.2,
-    sunColor: 0xff9eb5,
-    sunIntensity: 1.9,
+    rayleigh: 2.1,
+    sunColor: 0xffa8b8,
+    sunIntensity: 1.95,
     hemiSky: 0xa5b4fc,
-    hemiGround: 0x4b4252,
-    hemiIntensity: 0.85,
-    fogColor: 0xd8b4ce,
-    fogDensity: 0.0018,
+    hemiGround: 0x52454c,
+    hemiIntensity: 0.9,
+    fogColor: 0xd9b8cb,
+    fogDensity: 0.0014,
     exposure: 1.0,
     nightLights: true,
   },
@@ -186,27 +212,54 @@ const TIME_PRESETS: Record<
     turbidity: 10,
     rayleigh: 0.4,
     sunColor: 0x60a5fa,
-    sunIntensity: 0.7,
+    sunIntensity: 0.78,
     hemiSky: 0x1e293b,
     hemiGround: 0x0f172a,
-    hemiIntensity: 0.6,
+    hemiIntensity: 0.68,
     fogColor: 0x0b1326,
-    fogDensity: 0.0022,
-    exposure: 0.95,
+    fogDensity: 0.0018,
+    exposure: 0.98,
     nightLights: true,
   },
 };
 
-const TRAFFIC_WAYPOINTS: Array<[number, number]> = [
-  [3.5, -145],
-  [3.5, 145],
-  [-64.5, 145],
-  [-64.5, -145],
-  [-134.5, -145],
-  [-134.5, 145],
-  [-265, -220],
-  [-34, 245],
+// Multi-city highway traffic routes linking Accra, Kumasi, Tamale, Takoradi, Tema, Aburi & Adomi Bridge
+const TRAFFIC_ROUTES: Array<Array<[number, number]>> = [
+  // 0: Accra Ring Loop
+  [[3.5, -145], [3.5, 145], [-76.5, 145], [-76.5, -145]],
+  // 1: Accra Osu - Circle Loop
+  [[-76.5, -145], [-76.5, 145], [-151.5, 145], [-151.5, -145]],
+  // 2: Accra - Makola - Black Star Loop
+  [[3.5, -76], [86, -76], [86, 156], [-3.5, 156]],
+  // 3: Accra - Circle - Independence Loop
+  [[-151.5, -76], [-3.5, -76], [-3.5, 76], [-151.5, 76]],
+  // 4: Accra <-> Kumasi Trans-Highway East-West
+  [[-3.5, 3.5], [-495, 3.5], [-495, -3.5], [-3.5, -3.5]],
+  // 5: Kumasi <-> Accra Return
+  [[-495, -3.5], [-3.5, -3.5], [-3.5, 3.5], [-495, 3.5]],
+  // 6: Kumasi Adum - Kejetia Grid
+  [[-316.5, -145], [-316.5, 165], [-406.5, 165], [-406.5, -145]],
+  // 7: Kumasi Kejetia - Manhyia Loop
+  [[-406.5, -86], [-496.5, -86], [-496.5, 86], [-406.5, 86]],
+  // 8: Kumasi - Takoradi Western Express
+  [[-323.5, -80], [-323.5, 435], [-316.5, 435], [-316.5, -80]],
+  // 9: Tamale Northern Savanna Loop
+  [[3.5, -340], [106, -340], [106, -516], [-106, -516], [-106, -340]],
+  // 10: Tamale Central - Independence Hwy
+  [[3.5, -515], [3.5, -160], [-3.5, -160], [-3.5, -515]],
+  // 11: Takoradi Market Circle - Southern Corridor
+  [[-426, 344], [-244, 344], [-244, 436], [-426, 436]],
+  // 12: Takoradi - Tema Southern Highway
+  [[-420, 443.5], [475, 443.5], [475, 436.5], [-420, 436.5]],
+  // 13: Tema Industrial - Motorway Loop
+  [[363.5, 163.5], [476.5, 163.5], [476.5, 436.5], [363.5, 436.5]],
+  // 14: Accra - Tema Motorway Shuttle
+  [[-3.5, 163.5], [476, 163.5], [476, 156.5], [-3.5, 156.5]],
+  // 15: Adomi Bridge - Aburi Highlands Loop
+  [[86, -83.5], [476, -83.5], [476, -246], [363.5, -246], [363.5, -76.5], [86, -76.5]],
 ];
+
+const RESPRAY_COLORS = [0xf59e0b, 0x10b981, 0xe11d48, 0x06b6d4, 0xf8fafc, 0x8b5cf6];
 
 // Pre-allocated scratch math objects (Zero GC in render loop)
 const _v3A = new THREE.Vector3();
@@ -223,36 +276,47 @@ const _projEnemyColor = new THREE.Color(0xff2244);
 
 const FIXED_DT = 1 / 60;
 
-export class SolaraWorldEngine {
+export class GhanaWorldEngine {
   private container: HTMLElement;
   private onHudUpdate: (snap: HudSnapshot) => void;
   private onPhaseChange: (phase: GamePhase) => void;
 
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
+  private worldGroup = new THREE.Group();
+  private interiorGroup = new THREE.Group();
   private camera!: THREE.PerspectiveCamera;
   private sky!: Sky;
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private textures!: WorldTextureSet;
   private envRT: THREE.WebGLRenderTarget | null = null;
-  private oceanShaderUniforms = { uTime: { value: 0 } };
+  private riverShaderUniforms = { uTime: { value: 0 } };
   private isSoftwareGl = false;
+  private graphicsQuality: GraphicsQuality = 'balanced';
 
-  private audio = new SolaraAudioEngine();
+  private audio = new GhanaAudioEngine();
   private phase: GamePhase = 'title';
   private timeOfDay: TimeOfDay = 'golden';
   private cameraMode: CameraMode = 'chase-far';
+  private characterId: CharacterId = 'kwame';
 
   private buildings: BuildingCollider[] = [];
   private props: PropCollider[] = [];
+  private spatialIndex!: SpatialIndex;
   private vehicles: VehicleState[] = [];
   private vehicleRigs = new Map<string, VehicleRig>();
   private collectibles: CollectibleItem[] = [];
   private collectibleMeshes = new Map<string, THREE.Group>();
+  private enterableMinimapCache: Array<{ x: number; z: number; shopType: ShopType; label: string }> = [];
   private peds: PedActor[] = [];
+  private nextPedId = 100;
   private drops: CombatDrop[] = [];
   private nextDropId = 1;
+  private garageCooldowns = new Map<string, number>();
+
+  private activeInterior: ActiveInteriorRuntime | null = null;
+  private customWaypoint: { x: number; z: number } | null = null;
 
   private playerRig!: CharacterRig;
   private waypointBeacon!: THREE.Group;
@@ -267,16 +331,16 @@ export class SolaraWorldEngine {
   private player = {
     x: 8.5,
     y: 0.14,
-    z: 6.2,
+    z: 6.5,
     vy: 0,
-    heading: -0.45,
+    heading: -0.4,
     speed: 0,
     grounded: true,
     health: 150,
     maxHealth: 150,
     armor: 50,
     stamina: 100,
-    cash: 3500,
+    cash: 4500,
     wantedLevel: 0,
     wantedHeat: 0,
     wantedCooldown: 0,
@@ -294,7 +358,7 @@ export class SolaraWorldEngine {
   private camState = {
     pos: new THREE.Vector3(24, 10, 26),
     look: new THREE.Vector3(0, 2, 0),
-    yaw: -0.45,
+    yaw: -0.4,
     driveYawOffset: 0,
     pitchOffset: 0.22,
     trauma: 0,
@@ -376,6 +440,7 @@ export class SolaraWorldEngine {
     this.buildActors();
     this.buildParticles();
     this.buildProjectiles();
+    this.applyGraphicsQuality(this.isSoftwareGl ? 'fast' : 'balanced');
     this.applyTimeOfDay(this.timeOfDay);
     this.bindEvents();
 
@@ -432,8 +497,7 @@ export class SolaraWorldEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(w, h);
-    // Cap pixel ratio at 1.5 for rock-solid smooth frame pacing on high-DPI displays
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.35));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -446,9 +510,12 @@ export class SolaraWorldEngine {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0xf7b28b, 0.0016);
+    this.scene.fog = new THREE.FogExp2(0xf7b98f, 0.00125);
+    this.scene.add(this.worldGroup);
+    this.interiorGroup.visible = false;
+    this.scene.add(this.interiorGroup);
 
-    this.camera = new THREE.PerspectiveCamera(60, w / h, 0.25, 1100);
+    this.camera = new THREE.PerspectiveCamera(60, w / h, 0.25, 980);
     this.camera.position.copy(this.camState.pos);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -460,20 +527,48 @@ export class SolaraWorldEngine {
     this.textures = createWorldTextures(maxAniso);
   }
 
+  public setGraphicsQuality(quality: GraphicsQuality) {
+    this.applyGraphicsQuality(quality);
+    this.emitHud();
+  }
+
+  private applyGraphicsQuality(quality: GraphicsQuality) {
+    this.graphicsQuality = quality;
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+    if (quality === 'fast') {
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+      this.sunLight.castShadow = false;
+      this.camera.far = 760;
+    } else if (quality === 'balanced') {
+      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.25));
+      this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+      this.sunLight.castShadow = !this.isSoftwareGl;
+      this.camera.far = 980;
+    } else {
+      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.6));
+      this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+      this.sunLight.castShadow = !this.isSoftwareGl;
+      this.camera.far = 1280;
+    }
+    this.camera.updateProjectionMatrix();
+    this.applyTimeOfDay(this.timeOfDay);
+  }
+
   private buildEnvironment() {
     this.sky = new Sky();
     this.sky.scale.setScalar(5000);
     this.scene.add(this.sky);
 
-    this.hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x6b4c3b, 0.95);
+    this.hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x7c5338, 1.0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffb470, 2.4);
+    this.sunLight = new THREE.DirectionalLight(0xffba73, 2.45);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 280;
-    const d = 92;
+    this.sunLight.shadow.camera.far = 260;
+    const d = 88;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -487,71 +582,69 @@ export class SolaraWorldEngine {
   private buildWorldGeometry() {
     this.buildings = createWorldBuildings();
     this.props = createWorldProps();
+    this.spatialIndex = buildSpatialIndex(this.buildings, this.props);
 
-    // 1. Unified Multi-Biome Landscape Terrain (City, Redrock Desert, Pinecrest Highlands, Port, Beach)
-    // Covers X: -440..+80 (center -180, width 520), Z: -420..+380 (center -20, depth 800)
-    const tWidth = 520;
-    const tDepth = 800;
-    const tCx = -180;
-    const tCz = -20;
-    const segX = 110;
-    const segZ = 140;
+    this.enterableMinimapCache = this.buildings
+      .filter((b) => b.enterable || b.shopType === 'garage')
+      .map((b) => ({
+        x: b.doorX ?? (b.minX + b.maxX) * 0.5,
+        z: b.doorZ ?? (b.minZ + b.maxZ) * 0.5,
+        shopType: b.shopType ?? 'safehouse',
+        label: b.label ?? 'Building',
+      }));
+
+    // 1. Unified 6-City Ghanaian Landscape Terrain (1280m x 1280m)
+    const tWidth = 1280;
+    const tDepth = 1280;
+    const tCx = -10;
+    const tCz = -10;
+    const segX = 112;
+    const segZ = 112;
     const terrainGeo = new THREE.PlaneGeometry(tWidth, tDepth, segX, segZ);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const posAttr = terrainGeo.attributes.position;
     const colors = new Float32Array(posAttr.count * 3);
-    const colCity = new THREE.Color(0xc8c2b8);
-    const colSand = new THREE.Color(0xe6cea0);
-    const colDesert = new THREE.Color(0xc96d38);
-    const colAlpine = new THREE.Color(0x3a6b35);
-    const colPort = new THREE.Color(0x64748b);
+    const colCity = new THREE.Color(0xc2bbb0);
+    const colSavanna = new THREE.Color(0xc46b38);
+    const colHighland = new THREE.Color(0x2f6b35);
+    const colIndustrial = new THREE.Color(0x5b6978);
+    const colRiverbank = new THREE.Color(0xc8ad79);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
       const wx = posAttr.getX(i) + tCx;
       const wz = posAttr.getZ(i) + tCz;
 
-      let wy = 0.14;
-      if (wx > 24) {
-        const t = Math.min(1.15, (wx - 24) / 48);
-        wy = 0.14 * (1 - t) - 0.85 * Math.pow(Math.max(0, t), 1.4);
-        if (wz < -185) {
-          const nBlend = Math.min(1, (-185 - wz) / 60);
-          wy += nBlend * 2.2 * (1 - Math.min(1, t));
-        }
-        if (wz >= 228 && wz <= 292 && wx <= 138) {
-          const penBlend = Math.min(1, (wx - 24) / 94);
-          wy = 0.14 + penBlend * 1.45;
-        }
-      } else {
-        wy = baseTerrainHeightAt(wx, wz);
-        if (wz >= 188) wy = 0.24;
-      }
+      const wy = groundHeightAt(wx, wz);
       posAttr.setY(i, wy);
 
-      // Smooth vertex biome tinting
       tmpCol.copy(colCity);
-      if (wx > 24) {
-        const sandMix = Math.min(1, (wx - 22) / 14);
-        tmpCol.lerp(colSand, sandMix);
-        if (wz >= 228 && wz <= 292 && wx > 65) {
-          tmpCol.lerp(colAlpine, 0.55);
-        }
-      } else {
-        if (wx < -188) {
-          const desertMix = Math.min(1, (-188 - wx) / 38);
-          tmpCol.lerp(colDesert, desertMix);
-        }
-        if (wz < -182) {
-          const alpineMix = Math.min(1, (-182 - wz) / 40);
-          tmpCol.lerp(colAlpine, alpineMix);
-        }
-        if (wz > 184) {
-          const portMix = Math.min(1, (wz - 184) / 20);
-          tmpCol.lerp(colPort, portMix);
-        }
+      // Tamale Northern Savanna red-earth plains
+      if (wz < -210) {
+        const savMix = Math.min(1, (-210 - wz) / 70);
+        tmpCol.lerp(colSavanna, savMix);
       }
+      // Aburi Highlands lush emerald hills
+      if (wx > 275 && wz < 100) {
+        const highMix = Math.min(1, (wx - 275) / 55) * Math.min(1, (100 - wz) / 70);
+        tmpCol.lerp(colHighland, highMix);
+      }
+      // Tema Industrial slate & Takoradi Rail yard
+      if ((wx > 280 && wz >= 140) || (wx < -200 && wz > 230)) {
+        tmpCol.lerp(colIndustrial, 0.72);
+      }
+      // Rural Ghana corridor greenery between Accra & Kumasi
+      if (wx < -185 && wx > -245 && wz > -220 && wz < 250) {
+        tmpCol.lerp(colHighland, 0.55);
+      }
+      // Sandy Volta Riverbanks
+      const riverCenterX = 245 + Math.sin(wz * 0.012) * 16;
+      const distRiver = Math.abs(wx - riverCenterX);
+      if (distRiver < 38) {
+        tmpCol.lerp(colRiverbank, Math.min(1, (38 - distRiver) / 14));
+      }
+
       colors[i * 3] = tmpCol.r;
       colors[i * 3 + 1] = tmpCol.g;
       colors[i * 3 + 2] = tmpCol.b;
@@ -569,59 +662,44 @@ export class SolaraWorldEngine {
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.position.set(tCx, 0, tCz);
     terrainMesh.receiveShadow = true;
-    this.scene.add(terrainMesh);
+    this.worldGroup.add(terrainMesh);
 
-    // 2. Lighthouse Peninsula Scenic Turf Overlay (extending past X=80 to X=142)
-    const penGeo = new THREE.CylinderGeometry(36, 44, 2.2, 24);
-    penGeo.scale(1.65, 1, 0.85);
-    const penMesh = new THREE.Mesh(
-      penGeo,
-      new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.88 }),
-    );
-    penMesh.position.set(96, 0.35, 260);
-    penMesh.receiveShadow = true;
-    this.scene.add(penMesh);
-
-    // 3. Animated Tropical Ocean (x from 48 to 800, z from -550 to 550)
-    const oceanGeo = new THREE.PlaneGeometry(760, 1200, 48, 56);
-    oceanGeo.rotateX(-Math.PI / 2);
-    const oceanMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0891b2,
+    // 2. Winding Volta River Water Surface (X ~ 245, Z: -630..+630)
+    const riverGeo = new THREE.PlaneGeometry(88, 1280, 12, 64);
+    riverGeo.rotateX(-Math.PI / 2);
+    const rPos = riverGeo.attributes.position;
+    for (let i = 0; i < rPos.count; i++) {
+      const rz = rPos.getZ(i);
+      const centerShift = Math.sin(rz * 0.012) * 16;
+      rPos.setX(i, rPos.getX(i) + centerShift);
+    }
+    riverGeo.computeVertexNormals();
+    const riverMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0e7490,
       emissive: 0x064e63,
       emissiveIntensity: 0.35,
-      roughness: 0.14,
-      metalness: 0.12,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      roughness: 0.16,
+      metalness: 0.1,
+      clearcoat: 0.9,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.92,
     });
-    oceanMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = this.oceanShaderUniforms.uTime;
+    riverMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.riverShaderUniforms.uTime;
       shader.vertexShader =
         `uniform float uTime;\n` +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-           float wave1 = sin(position.x * 0.09 + uTime * 1.4) * 0.18;
-           float wave2 = cos(position.z * 0.07 + uTime * 1.1) * 0.14;
-           transformed.y += wave1 + wave2;`,
+           float wave = sin(position.z * 0.14 + uTime * 1.8) * 0.1 + cos(position.x * 0.22 + uTime * 1.3) * 0.08;
+           transformed.y += wave;`,
         );
     };
-    const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-    oceanMesh.position.set(428, -0.32, 0);
-    this.scene.add(oceanMesh);
+    const riverMesh = new THREE.Mesh(riverGeo, riverMat);
+    riverMesh.position.set(245, -0.38, 0);
+    this.worldGroup.add(riverMesh);
 
-    const foamGeo = new THREE.PlaneGeometry(3.5, 1100);
-    foamGeo.rotateX(-Math.PI / 2);
-    const foamMesh = new THREE.Mesh(
-      foamGeo,
-      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, depthWrite: false }),
-    );
-    foamMesh.position.set(57.5, -0.26, 0);
-    this.scene.add(foamMesh);
-
-    // 4. Terrain-Conforming Asphalt Road Network (vertices conform to groundHeightAt + 0.045!)
+    // 3. Terrain-Conforming Multi-City Asphalt Road Network
     const roadMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: this.textures.asphaltMap,
@@ -637,7 +715,7 @@ export class SolaraWorldEngine {
       const dx = seg.x2 - seg.x1;
       const dz = seg.z2 - seg.z1;
       const len = Math.hypot(dx, dz);
-      const lenSegs = Math.max(4, Math.ceil(len / 12));
+      const lenSegs = Math.max(4, Math.ceil(len / 14));
       const geo = new THREE.PlaneGeometry(seg.width, len, 2, lenSegs);
       geo.rotateX(-Math.PI / 2);
 
@@ -647,121 +725,126 @@ export class SolaraWorldEngine {
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
 
-      const rPos = geo.attributes.position;
-      const rUv = geo.attributes.uv;
-      for (let i = 0; i < rPos.count; i++) {
-        const lx = rPos.getX(i);
-        const lz = rPos.getZ(i);
+      const segPos = geo.attributes.position;
+      const segUv = geo.attributes.uv;
+      for (let i = 0; i < segPos.count; i++) {
+        const lx = segPos.getX(i);
+        const lz = segPos.getZ(i);
         const wx = cx + lx * cosY + lz * sinY;
         const wz = cz - lx * sinY + lz * cosY;
         const gh = groundHeightAt(wx, wz);
-        rPos.setXYZ(i, wx, gh + 0.055, wz);
-        rUv.setY(i, (rUv.getY(i) * len) / 28);
+        segPos.setXYZ(i, wx, gh + 0.06, wz);
+        segUv.setY(i, (segUv.getY(i) * len) / 28);
       }
       geo.computeVertexNormals();
 
       const mesh = new THREE.Mesh(geo, roadMat);
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this.worldGroup.add(mesh);
     }
 
-    // 5. Emerald Bay Arched Bridge (x = 35..135, z = 0)
-    const bridgeGeo = new THREE.BoxGeometry(102, 0.5, 14.5, 24, 1, 1);
-    const bPos = bridgeGeo.attributes.position;
-    for (let i = 0; i < bPos.count; i++) {
-      const bx = bPos.getX(i) + 51;
-      const t = Math.max(0, Math.min(1, bx / 102));
-      const arch = Math.sin(t * Math.PI) * 2.4;
-      bPos.setY(i, bPos.getY(i) + arch);
-    }
-    bridgeGeo.computeVertexNormals();
-    const bridgeMesh = new THREE.Mesh(
-      bridgeGeo,
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 }),
-    );
-    bridgeMesh.position.set(85, -0.05, 0);
-    bridgeMesh.receiveShadow = true;
-    this.scene.add(bridgeMesh);
+    // 4. Iconic White Steel Adomi Arch Bridge (Z = -80) & Lower Volta Bridges
+    this.buildVoltaBridges();
 
-    // 6. Emerald Bay Island Terrain
-    const islandGeo = new THREE.CylinderGeometry(42, 46, 1.4, 28);
-    islandGeo.scale(1, 1, 1.15);
-    const island = new THREE.Mesh(
-      islandGeo,
-      new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.88 }),
-    );
-    island.position.set(172, -0.25, 0);
-    island.receiveShadow = true;
-    this.scene.add(island);
+    // 5. Tema Port Gantry Cranes
+    this.buildTemaCranes();
 
-    // 7. Solara Marina Wooden Pier, Beach Entry Ramp & Luxury Yacht
-    const pier = new THREE.Mesh(
-      new THREE.BoxGeometry(52, 0.6, 12),
-      new THREE.MeshStandardMaterial({ map: this.textures.woodDeckMap, roughness: 0.82 }),
-    );
-    pier.position.set(80, 0.45, 42);
-    pier.receiveShadow = true;
-    this.scene.add(pier);
-
-    const pierRamp = new THREE.Mesh(
-      new THREE.BoxGeometry(6.2, 0.28, 12),
-      new THREE.MeshStandardMaterial({ map: this.textures.woodDeckMap, roughness: 0.82 }),
-    );
-    pierRamp.position.set(52, 0.36, 42);
-    pierRamp.rotation.z = Math.atan2(0.7, 6.0);
-    pierRamp.receiveShadow = true;
-    this.scene.add(pierRamp);
-
-    const yacht = createYachtMesh();
-    yacht.position.set(100, -0.2, 60);
-    yacht.rotation.y = Math.PI * 0.42;
-    this.scene.add(yacht);
-
-    // 8. Port Aurelia Gantry Cranes (iconic industrial skyline landmark)
-    this.buildPortCranes();
-
-    // 9. Buildings across all cities & landscapes
+    // 6. Buildings across all 6 Ghanaian Cities & Landscapes
     for (const b of this.buildings) {
       const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
-      this.scene.add(group);
+      this.worldGroup.add(group);
     }
 
-    // 10. Stunt Ramps & Collectibles
+    // 7. Stunt Ramps & Collectibles
     for (const r of STUNT_RAMPS) {
       const ramp = createStuntRampMesh(r.width, r.length, r.height);
       ramp.position.set(r.x, baseTerrainHeightAt(r.x, r.z), r.z);
       ramp.rotation.y = r.heading;
-      this.scene.add(ramp);
+      this.worldGroup.add(ramp);
     }
 
     this.collectibles = createInitialCollectibles();
     for (const c of this.collectibles) {
       const mesh = createCollectibleMesh();
       mesh.position.set(c.x, c.y, c.z);
-      this.scene.add(mesh);
+      this.worldGroup.add(mesh);
       this.collectibleMeshes.set(c.id, mesh);
     }
 
-    // 11. Instanced Foliage, Rocks, Cacti, Street Details
+    // 8. Instanced Market Stalls, MoMo Kiosks, Baobabs, Palms, Pines, Boulders, Street Details
     this.buildPalmTrees();
     this.buildPineTrees();
-    this.buildDesertCactiAndBoulders();
-    this.buildBeachUmbrellas();
+    this.buildBaobabsAndBoulders();
+    this.buildMarketStallsAndKiosks();
     this.buildStreetLamps();
     this.buildStreetDetails();
 
     this.waypointBeacon = createWaypointBeacon();
-    this.scene.add(this.waypointBeacon);
+    this.worldGroup.add(this.waypointBeacon);
     this.syncWaypointBeaconPosition();
   }
 
-  private buildPortCranes() {
+  private buildVoltaBridges() {
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.65 });
+
+    // Bridge decks at Adomi (-80), Lower Volta (+160), and Southern Volta (+440)
+    const bridges: Array<{ z: number; rise: number; hasArch: boolean }> = [
+      { z: -80, rise: 3.4, hasArch: true },
+      { z: 160, rise: 2.1, hasArch: false },
+      { z: 440, rise: 2.1, hasArch: false },
+    ];
+
+    for (const br of bridges) {
+      const bridgeGeo = new THREE.BoxGeometry(82, 0.55, 15.5, 22, 1, 1);
+      const bPos = bridgeGeo.attributes.position;
+      for (let i = 0; i < bPos.count; i++) {
+        const bx = bPos.getX(i) + 41;
+        const t = Math.max(0, Math.min(1, bx / 82));
+        bPos.setY(i, bPos.getY(i) + Math.sin(t * Math.PI) * br.rise);
+      }
+      bridgeGeo.computeVertexNormals();
+      const mesh = new THREE.Mesh(bridgeGeo, deckMat);
+      mesh.position.set(245, -0.05, br.z);
+      mesh.receiveShadow = true;
+      this.worldGroup.add(mesh);
+
+      if (br.hasArch) {
+        // Adomi Arch Bridge iconic parabolic white steel arches & cables
+        for (const sideZ of [-7.4, 7.4]) {
+          for (let s = 0; s < 14; s++) {
+            const t1 = s / 14;
+            const t2 = (s + 1) / 14;
+            const x1 = 206 + t1 * 78;
+            const x2 = 206 + t2 * 78;
+            const y1 = 0.5 + Math.sin(t1 * Math.PI) * 18;
+            const y2 = 0.5 + Math.sin(t2 * Math.PI) * 18;
+            const segLen = Math.hypot(x2 - x1, y2 - y1);
+            const archBeam = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.35, 0.9, 0.9), steelMat);
+            archBeam.position.set((x1 + x2) * 0.5, (y1 + y2) * 0.5, br.z + sideZ);
+            archBeam.rotation.z = Math.atan2(y2 - y1, x2 - x1);
+            this.worldGroup.add(archBeam);
+
+            if (s > 1 && s < 13 && s % 2 === 0) {
+              const deckY = 0.25 + Math.sin(t1 * Math.PI) * br.rise;
+              const cableH = y1 - deckY;
+              const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, cableH, 6), steelMat);
+              cable.position.set(x1, deckY + cableH * 0.5, br.z + sideZ);
+              this.worldGroup.add(cable);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private buildTemaCranes() {
     const craneMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.45, metalness: 0.55 });
-    const legGeo = new THREE.BoxGeometry(0.9, 22, 0.9);
+    const legGeo = new THREE.BoxGeometry(0.95, 22, 0.95);
     const boomGeo = new THREE.BoxGeometry(28, 1.4, 2.2);
-    for (const cz of [272, 294]) {
+    for (const cz of [215, 345]) {
       const g = new THREE.Group();
-      g.position.set(-148, 0.24, cz);
+      g.position.set(492, 0.2, cz);
       for (const lx of [-4, 4]) {
         for (const lz of [-3, 3]) {
           const leg = new THREE.Mesh(legGeo, craneMat);
@@ -770,9 +853,9 @@ export class SolaraWorldEngine {
         }
       }
       const boom = new THREE.Mesh(boomGeo, craneMat);
-      boom.position.set(6, 22.5, 0);
+      boom.position.set(-5, 22.5, 0);
       g.add(boom);
-      this.scene.add(g);
+      this.worldGroup.add(g);
     }
   }
 
@@ -781,7 +864,7 @@ export class SolaraWorldEngine {
     if (palms.length === 0) return;
 
     const count = palms.length;
-    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 6.8, 8);
+    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 6.8, 7);
     trunkGeo.translate(0, 3.4, 0);
     const trunkMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -792,13 +875,13 @@ export class SolaraWorldEngine {
     trunkInst.castShadow = !this.isSoftwareGl;
 
     const frondBlades: THREE.BufferGeometry[] = [];
-    for (let f = 0; f < 7; f++) {
-      const ang = (f / 7) * Math.PI * 2;
-      const blade = new THREE.BoxGeometry(0.65, 0.08, 3.2, 1, 1, 5);
+    for (let f = 0; f < 6; f++) {
+      const ang = (f / 6) * Math.PI * 2;
+      const blade = new THREE.BoxGeometry(0.65, 0.08, 3.1, 1, 1, 4);
       const bPos = blade.attributes.position;
       for (let vi = 0; vi < bPos.count; vi++) {
-        const bz = bPos.getZ(vi) + 1.6;
-        const t = bz / 3.2;
+        const bz = bPos.getZ(vi) + 1.55;
+        const t = bz / 3.1;
         const archY = Math.sin(t * Math.PI * 0.78) * 0.65 - t * t * 1.15;
         const taperW = 1 - t * 0.75;
         bPos.setX(vi, bPos.getX(vi) * taperW);
@@ -847,24 +930,23 @@ export class SolaraWorldEngine {
     if (frondInst.instanceColor) frondInst.instanceColor.needsUpdate = true;
     trunkInst.computeBoundingSphere();
     frondInst.computeBoundingSphere();
-    this.scene.add(trunkInst, frondInst);
+    this.worldGroup.add(trunkInst, frondInst);
   }
 
   private buildPineTrees() {
     const pines = this.props.filter((p) => p.kind === 'pine');
     if (pines.length === 0) return;
 
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 3.6, 8);
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 3.6, 7);
     trunkGeo.translate(0, 1.8, 0);
     const trunkMat = new THREE.MeshStandardMaterial({ map: this.textures.pineBarkMap, roughness: 0.92 });
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, pines.length);
-    trunkInst.castShadow = !this.isSoftwareGl;
 
-    const c1 = new THREE.ConeGeometry(2.6, 4.2, 8);
+    const c1 = new THREE.ConeGeometry(2.6, 4.2, 7);
     c1.translate(0, 4.4, 0);
-    const c2 = new THREE.ConeGeometry(2.0, 3.8, 8);
+    const c2 = new THREE.ConeGeometry(2.0, 3.8, 7);
     c2.translate(0, 6.4, 0);
-    const c3 = new THREE.ConeGeometry(1.3, 3.0, 8);
+    const c3 = new THREE.ConeGeometry(1.3, 3.0, 7);
     c3.translate(0, 8.2, 0);
     const canopyGeo = mergeGeometries([c1, c2, c3])!;
     c1.dispose();
@@ -873,7 +955,6 @@ export class SolaraWorldEngine {
 
     const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
     const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, pines.length);
-    canopyInst.castShadow = !this.isSoftwareGl;
 
     const dummy = new THREE.Object3D();
     const tint = new THREE.Color();
@@ -888,7 +969,7 @@ export class SolaraWorldEngine {
       trunkInst.setMatrixAt(i, dummy.matrix);
       canopyInst.setMatrixAt(i, dummy.matrix);
 
-      tint.setHSL(0.35 + (i % 4) * 0.015, 0.45, 0.22 + (i % 3) * 0.04);
+      tint.setHSL(0.35 + (i % 4) * 0.015, 0.45, 0.24 + (i % 3) * 0.04);
       canopyInst.setColorAt(i, tint);
     });
 
@@ -897,40 +978,50 @@ export class SolaraWorldEngine {
     if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
     trunkInst.computeBoundingSphere();
     canopyInst.computeBoundingSphere();
-    this.scene.add(trunkInst, canopyInst);
+    this.worldGroup.add(trunkInst, canopyInst);
   }
 
-  private buildDesertCactiAndBoulders() {
-    const cacti = this.props.filter((p) => p.kind === 'cactus');
-    if (cacti.length > 0) {
-      const stem = new THREE.CylinderGeometry(0.24, 0.28, 3.2, 8);
-      stem.translate(0, 1.6, 0);
-      const armL = new THREE.CylinderGeometry(0.16, 0.18, 1.3, 7);
-      armL.rotateZ(Math.PI * 0.25);
-      armL.translate(-0.45, 1.9, 0);
-      const armR = new THREE.CylinderGeometry(0.16, 0.18, 1.1, 7);
-      armR.rotateZ(-Math.PI * 0.25);
-      armR.translate(0.42, 2.2, 0);
-      const cactusGeo = mergeGeometries([stem, armL, armR])!;
-      stem.dispose();
-      armL.dispose();
-      armR.dispose();
+  private buildBaobabsAndBoulders() {
+    const baobabs = this.props.filter((p) => p.kind === 'baobab');
+    if (baobabs.length > 0) {
+      const trunkGeo = new THREE.CylinderGeometry(0.62, 1.15, 5.2, 8);
+      trunkGeo.translate(0, 2.6, 0);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x785a40, roughness: 0.95 });
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, baobabs.length);
 
-      const cactusMat = new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.78 });
-      const inst = new THREE.InstancedMesh(cactusGeo, cactusMat, cacti.length);
-      inst.castShadow = !this.isSoftwareGl;
+      const c1 = new THREE.SphereGeometry(2.6, 8, 6);
+      c1.scale(1.35, 0.58, 1.35);
+      c1.translate(0, 5.8, 0);
+      const c2 = new THREE.SphereGeometry(1.7, 7, 5);
+      c2.scale(1.2, 0.55, 1.2);
+      c2.translate(1.2, 6.4, 0.6);
+      const canopyGeo = mergeGeometries([c1, c2])!;
+      c1.dispose();
+      c2.dispose();
+      const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+      const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, baobabs.length);
+
       const dummy = new THREE.Object3D();
-      cacti.forEach((c, i) => {
-        const y = groundHeightAt(c.x, c.z);
-        dummy.position.set(c.x, y, c.z);
-        dummy.rotation.set(0, i * 1.3, 0);
-        dummy.scale.setScalar(0.9 + (i % 3) * 0.14);
+      const tint = new THREE.Color();
+      baobabs.forEach((b, i) => {
+        const sc = 0.85 + (i % 4) * 0.14;
+        const y = groundHeightAt(b.x, b.z);
+        dummy.position.set(b.x, y, b.z);
+        dummy.rotation.set(0, i * 1.1, 0);
+        dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
+        trunkInst.setMatrixAt(i, dummy.matrix);
+        canopyInst.setMatrixAt(i, dummy.matrix);
+
+        tint.setHSL(0.24 + (i % 3) * 0.02, 0.42, 0.28 + (i % 3) * 0.03);
+        canopyInst.setColorAt(i, tint);
       });
-      inst.instanceMatrix.needsUpdate = true;
-      inst.computeBoundingSphere();
-      this.scene.add(inst);
+      trunkInst.instanceMatrix.needsUpdate = true;
+      canopyInst.instanceMatrix.needsUpdate = true;
+      if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      canopyInst.computeBoundingSphere();
+      this.worldGroup.add(trunkInst, canopyInst);
     }
 
     const boulders = this.props.filter((p) => p.kind === 'boulder');
@@ -942,7 +1033,6 @@ export class SolaraWorldEngine {
         roughness: 0.92,
       });
       const inst = new THREE.InstancedMesh(rockGeo, rockMat, boulders.length);
-      inst.castShadow = !this.isSoftwareGl;
       inst.receiveShadow = true;
       const dummy = new THREE.Object3D();
       boulders.forEach((b, i) => {
@@ -955,60 +1045,99 @@ export class SolaraWorldEngine {
       });
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
-      this.scene.add(inst);
+      this.worldGroup.add(inst);
     }
   }
 
-  private buildBeachUmbrellas() {
-    const spots: Array<[number, number]> = [
-      [34, -45], [36, -18], [38, 18], [35, 38],
-      [40, 72], [37, 108], [34, -95], [38, -125],
-    ];
-    const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.4, 8);
-    poleGeo.translate(0, 1.2, 0);
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.3 });
-    const canopyGeo = new THREE.ConeGeometry(1.7, 0.65, 8);
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+  private buildMarketStallsAndKiosks() {
+    const stalls = this.props.filter((p) => p.kind === 'stall');
+    if (stalls.length > 0) {
+      const tableGeo = new THREE.BoxGeometry(2.5, 0.9, 1.4);
+      tableGeo.translate(0, 0.45, 0);
+      const tableMat = new THREE.MeshStandardMaterial({ map: this.textures.woodDeckMap, roughness: 0.8 });
+      const tables = new THREE.InstancedMesh(tableGeo, tableMat, stalls.length);
 
-    const poles = new THREE.InstancedMesh(poleGeo, poleMat, spots.length);
-    const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, spots.length);
-    const palette = [0xff4d6d, 0x06b6d4, 0xfbbf24, 0xf97316];
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
+      const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.5, 7);
+      poleGeo.translate(0, 1.25, 0);
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5 });
+      const poles = new THREE.InstancedMesh(poleGeo, poleMat, stalls.length);
 
-    spots.forEach(([x, z], i) => {
-      const y = groundHeightAt(x, z);
-      dummy.position.set(x, y, z);
-      dummy.rotation.set(0, i * 0.8, 0.08);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      poles.setMatrixAt(i, dummy.matrix);
+      const canopyGeo = new THREE.ConeGeometry(2.05, 0.8, 6);
+      const canopyMat = new THREE.MeshStandardMaterial({ map: this.textures.kenteMap, roughness: 0.55 });
+      const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, stalls.length);
 
-      dummy.position.set(x - 0.1, y + 2.35, z);
-      dummy.updateMatrix();
-      canopies.setMatrixAt(i, dummy.matrix);
-      color.setHex(palette[i % palette.length]);
-      canopies.setColorAt(i, color);
-    });
-    poles.instanceMatrix.needsUpdate = true;
-    canopies.instanceMatrix.needsUpdate = true;
-    if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
-    poles.computeBoundingSphere();
-    canopies.computeBoundingSphere();
-    this.scene.add(poles, canopies);
+      const dummy = new THREE.Object3D();
+      stalls.forEach((s, i) => {
+        const y = groundHeightAt(s.x, s.z);
+        dummy.position.set(s.x, y, s.z);
+        dummy.rotation.set(0, (i % 4) * (Math.PI * 0.5), 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        tables.setMatrixAt(i, dummy.matrix);
+        poles.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(s.x, y + 2.55, s.z);
+        dummy.updateMatrix();
+        canopies.setMatrixAt(i, dummy.matrix);
+      });
+      tables.instanceMatrix.needsUpdate = true;
+      poles.instanceMatrix.needsUpdate = true;
+      canopies.instanceMatrix.needsUpdate = true;
+      tables.computeBoundingSphere();
+      poles.computeBoundingSphere();
+      canopies.computeBoundingSphere();
+      this.worldGroup.add(tables, poles, canopies);
+    }
+
+    const kiosks = this.props.filter((p) => p.kind === 'kiosk');
+    if (kiosks.length > 0) {
+      const bodyGeo = new THREE.BoxGeometry(1.5, 2.3, 1.4);
+      bodyGeo.translate(0, 1.15, 0);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+      const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, kiosks.length);
+
+      const roofGeo = new THREE.BoxGeometry(1.85, 0.24, 1.85);
+      roofGeo.translate(0, 2.4, 0);
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
+      const roofs = new THREE.InstancedMesh(roofGeo, roofMat, kiosks.length);
+
+      const dummy = new THREE.Object3D();
+      kiosks.forEach((k, i) => {
+        const y = groundHeightAt(k.x, k.z);
+        dummy.position.set(k.x, y, k.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        bodies.setMatrixAt(i, dummy.matrix);
+        roofs.setMatrixAt(i, dummy.matrix);
+      });
+      bodies.instanceMatrix.needsUpdate = true;
+      roofs.instanceMatrix.needsUpdate = true;
+      bodies.computeBoundingSphere();
+      roofs.computeBoundingSphere();
+      this.worldGroup.add(bodies, roofs);
+    }
   }
 
   private buildStreetLamps() {
     const spots: Array<[number, number]> = [];
-    for (let z = -156; z <= 156; z += 36) {
-      if (Math.abs(z) > 10) {
-        spots.push([8.2, z], [-8.2, z], [-60, z]);
-      }
+    // Accra, Kumasi, Tamale, Takoradi, Tema streetlamps
+    for (let z = -156; z <= 156; z += 44) {
+      if (Math.abs(z) > 12) spots.push([9, z], [-9, z], [-311, z]);
     }
-    const postGeo = new THREE.CylinderGeometry(0.08, 0.13, 5.4, 8);
+    for (let x = -150; x <= 140; x += 48) {
+      if (Math.abs(x) > 14) spots.push([x, -432], [x, -348]);
+    }
+    for (const [x, z] of [
+      [-350, 332], [-420, 332], [352, 220], [352, 340], [352, -210], [352, -310],
+    ]) {
+      spots.push([x, z]);
+    }
+
+    const postGeo = new THREE.CylinderGeometry(0.08, 0.13, 5.4, 7);
     postGeo.translate(0, 2.7, 0);
     const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
-    const bulbGeo = new THREE.SphereGeometry(0.24, 8, 8);
+    const bulbGeo = new THREE.SphereGeometry(0.24, 7, 7);
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: 0xfde047,
@@ -1035,11 +1164,11 @@ export class SolaraWorldEngine {
     bulbs.instanceMatrix.needsUpdate = true;
     posts.computeBoundingSphere();
     bulbs.computeBoundingSphere();
-    this.scene.add(posts, bulbs);
+    this.worldGroup.add(posts, bulbs);
   }
 
   private buildStreetDetails() {
-    const cwGeo = new THREE.PlaneGeometry(11.6, 3.4);
+    const cwGeo = new THREE.PlaneGeometry(11.8, 3.4);
     cwGeo.rotateX(-Math.PI / 2);
     const cwMat = new THREE.MeshBasicMaterial({
       map: this.textures.crosswalkMap,
@@ -1051,15 +1180,18 @@ export class SolaraWorldEngine {
       polygonOffsetUnits: -3,
     });
     const cwSpots: Array<[number, number, number]> = [];
-    for (const rx of [0, -68, -138]) {
-      for (const rz of [-120, -60, 0, 60, 120]) {
-        cwSpots.push([rx, rz - 9.2, 0], [rx, rz + 9.2, 0]);
+    for (const rx of [0, -80, -320, -410, 360]) {
+      for (const rz of [-80, 0, 80, 160]) {
+        if (rx === 360 && rz === 80) continue;
+        cwSpots.push([rx, rz - 9.5, 0], [rx, rz + 9.5, 0]);
       }
     }
+    cwSpots.push([0, -430, 0], [0, -350, 0], [-320, 330, 0], [-320, 430, 0]);
+
     const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, cwSpots.length);
     const dummy = new THREE.Object3D();
     cwSpots.forEach(([x, z, rot], i) => {
-      dummy.position.set(x, groundHeightAt(x, z) + 0.08, z);
+      dummy.position.set(x, groundHeightAt(x, z) + 0.085, z);
       dummy.rotation.set(0, rot, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
@@ -1067,40 +1199,20 @@ export class SolaraWorldEngine {
     });
     cwInst.instanceMatrix.needsUpdate = true;
     cwInst.computeBoundingSphere();
-    this.scene.add(cwInst);
-
-    const benchSpots: number[] = [-105, -75, -45, -15, 16, 44, 75, 105];
-    const benchGeo = new THREE.BoxGeometry(0.75, 0.55, 2.2);
-    benchGeo.translate(0, 0.275, 0);
-    const benchMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: this.textures.woodDeckMap,
-      roughness: 0.78,
-    });
-    const benchInst = new THREE.InstancedMesh(benchGeo, benchMat, benchSpots.length);
-    benchSpots.forEach((bz, i) => {
-      dummy.position.set(17.5, groundHeightAt(17.5, bz), bz);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      benchInst.setMatrixAt(i, dummy.matrix);
-    });
-    benchInst.instanceMatrix.needsUpdate = true;
-    benchInst.computeBoundingSphere();
-    this.scene.add(benchInst);
+    this.worldGroup.add(cwInst);
 
     const sigSpots: Array<[number, number]> = [
-      [8.2, -9.5], [-8.2, 9.5], [-59.5, -9.5],
-      [-76.5, 9.5], [-129.5, -9.5], [-146.5, 9.5],
+      [8.5, -9.5], [-8.5, 9.5], [-71.5, -9.5], [-88.5, 9.5],
+      [-311.5, -9.5], [-328.5, 9.5], [8.5, -431], [-311.5, 331], [351.5, 169],
     ];
-    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.8, 8);
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.8, 7);
     poleGeo.translate(0, 2.9, 0);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.75, roughness: 0.35 });
     const headGeo = new THREE.BoxGeometry(0.45, 1.15, 0.45);
     const headMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       emissive: 0x22c55e,
-      emissiveIntensity: 0.65,
+      emissiveIntensity: 0.75,
       roughness: 0.3,
     });
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, sigSpots.length);
@@ -1121,7 +1233,7 @@ export class SolaraWorldEngine {
     heads.instanceMatrix.needsUpdate = true;
     poles.computeBoundingSphere();
     heads.computeBoundingSphere();
-    this.scene.add(poles, heads);
+    this.worldGroup.add(poles, heads);
   }
 
   private getCurrentChapter(): StoryChapter | null {
@@ -1130,24 +1242,109 @@ export class SolaraWorldEngine {
     return cfg.chapters[this.story.chapterIndex] ?? null;
   }
 
+  private getActiveWaypoint(): { x: number; z: number } | null {
+    if (this.customWaypoint) return this.customWaypoint;
+    const ch = this.getCurrentChapter();
+    return ch ? { x: ch.targetX, z: ch.targetZ } : null;
+  }
+
   private syncWaypointBeaconPosition() {
     if (!this.waypointBeacon) return;
-    const ch = this.getCurrentChapter();
-    if (!ch) {
+    const wp = this.getActiveWaypoint();
+    if (!wp) {
       this.waypointBeacon.visible = false;
       return;
     }
     this.waypointBeacon.visible = true;
-    this.waypointBeacon.position.set(ch.targetX, groundHeightAt(ch.targetX, ch.targetZ), ch.targetZ);
+    this.waypointBeacon.position.set(wp.x, groundHeightAt(wp.x, wp.z), wp.z);
   }
 
-  public startLifePath(lifeId: LifePathId) {
+  public setCustomWaypoint(x: number, z: number) {
+    this.customWaypoint = {
+      x: THREE.MathUtils.clamp(x, WORLD_BOUNDS.minX + 10, WORLD_BOUNDS.maxX - 10),
+      z: THREE.MathUtils.clamp(z, WORLD_BOUNDS.minZ + 10, WORLD_BOUNDS.maxZ - 10),
+    };
+    this.syncWaypointBeaconPosition();
+    this.stuntBanner = `GPS SET: ${getDistrictName(this.customWaypoint.x, this.customWaypoint.z).toUpperCase()}`;
+    this.stuntBannerTimer = 2.2;
+    this.emitHud();
+  }
+
+  public fastTravelToCity(cityId: string) {
+    const city = GHANA_CITIES.find((c) => c.id === cityId);
+    if (!city) return;
+    if (this.activeInterior) {
+      this.exitCurrentInterior(false);
+    }
+    const gy = groundHeightAt(city.x, city.z);
+    if (this.player.drivenVehicleId) {
+      const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+      if (v) {
+        v.x = city.x;
+        v.z = city.z;
+        v.y = gy;
+        v.speed = 0;
+        v.lateralVel = 0;
+        v.angularVel = 0;
+      }
+    }
+    this.player.x = city.x;
+    this.player.z = city.z;
+    this.player.y = gy;
+    this.player.vy = 0;
+    this.mapOpen = false;
+    this.phase = 'playing';
+    this.onPhaseChange('playing');
+    this.snapCameraBehindPlayer();
+    this.stuntBanner = `ARRIVED IN ${city.name.toUpperCase()}`;
+    this.stuntBannerTimer = 2.4;
+    this.audio.playPickup();
+    this.emitHud();
+  }
+
+  private applyCharacterAppearance(charId: CharacterId) {
+    const profile = CHARACTER_PROFILES[charId];
+    this.characterId = charId;
+    this.playerRig.shirtMat.color.setHex(profile.shirtColor);
+    this.playerRig.pantsMat.color.setHex(profile.pantsColor);
+    this.playerRig.accentMat.color.setHex(profile.accentColor);
+    this.playerRig.skinMat.color.setHex(profile.skinColor);
+    this.playerRig.hairMat.color.setHex(profile.hairColor);
+    this.playerRig.shadesMesh.visible = profile.hasSunglasses;
+  }
+
+  public selectCharacter(charId: CharacterId, restartStory = true) {
+    const profile = CHARACTER_PROFILES[charId];
+    this.characterId = charId;
+    this.applyCharacterAppearance(charId);
+    if (restartStory) {
+      this.startLifePath(profile.lifePathId, charId);
+      return;
+    }
+    this.player.maxHealth = profile.maxHealth;
+    this.player.health = Math.min(this.player.maxHealth, Math.max(this.player.health, profile.maxHealth));
+    this.stuntBanner = `NOW PLAYING: ${profile.name.toUpperCase()}`;
+    this.stuntBannerTimer = 2.4;
+    this.emitHud();
+  }
+
+  public startLifePath(lifeId: LifePathId, charOverride?: CharacterId) {
+    if (this.activeInterior) {
+      this.exitCurrentInterior(false);
+    }
+    const matchingChar =
+      charOverride ??
+      (Object.values(CHARACTER_PROFILES).find((c) => c.lifePathId === lifeId)?.id ?? this.characterId);
+    const charProfile = CHARACTER_PROFILES[matchingChar];
+    this.applyCharacterAppearance(matchingChar);
+
     const cfg = LIFE_PATHS[lifeId];
     this.story.lifePathId = lifeId;
     this.story.chapterIndex = 0;
     this.story.completed = cfg.chapters.length === 0;
     this.story.reputation = 0;
     this.story.pendingBeat = null;
+    this.customWaypoint = null;
 
     if (this.player.drivenVehicleId) {
       const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
@@ -1156,18 +1353,16 @@ export class SolaraWorldEngine {
       this.playerRig.group.visible = true;
     }
 
-    this.playerRig.shirtMat.color.setHex(cfg.shirtColor);
-    this.playerRig.pantsMat.color.setHex(cfg.pantsColor);
     this.player.x = cfg.spawnX;
     this.player.z = cfg.spawnZ;
     this.player.y = groundHeightAt(cfg.spawnX, cfg.spawnZ);
     this.player.vy = 0;
     this.player.heading = cfg.spawnHeading;
-    this.player.health = 150;
-    this.player.maxHealth = 150;
-    this.player.armor = 50;
+    this.player.maxHealth = charProfile.maxHealth;
+    this.player.health = charProfile.maxHealth;
+    this.player.armor = charProfile.startingArmor;
     this.player.stamina = 100;
-    this.player.cash = cfg.startingCash;
+    this.player.cash = Math.max(cfg.startingCash, charProfile.startingCash);
     this.player.wantedHeat = 0;
     this.player.wantedLevel = 0;
     this.player.wantedCooldown = 0;
@@ -1176,39 +1371,50 @@ export class SolaraWorldEngine {
     this.comboCount = 0;
     this.damageFlash = 0;
     this.ammo = { fists: 999, pistol: 96, smg: 210, shotgun: 40, rifle: 180 };
-    this.selectWeapon('pistol', true);
+    this.selectWeapon(charProfile.starterWeapon, true);
     this.camState.yaw = cfg.spawnHeading;
     this.camState.driveYawOffset = 0;
 
-    // Clear active drops & reset vehicles/peds
-    for (const d of this.drops) this.scene.remove(d.mesh);
+    for (const d of this.drops) this.worldGroup.remove(d.mesh);
     this.drops = [];
 
     for (const v of this.vehicles) {
-      v.health = 120;
+      v.health = 130;
       v.destroyed = false;
+      v.driverEliminated = !v.hasDriver;
+      v.driverHp = v.driverPersonality === 'police' ? 140 : v.driverPersonality === 'armed' ? 120 : 90;
       const rig = this.vehicleRigs.get(v.id);
       if (rig) rig.paintMat.color.setHex(v.spec.bodyColor);
     }
 
-    for (const ped of this.peds) {
-      ped.alive = true;
-      ped.hp = ped.maxHp;
-      ped.hostile = false;
-      ped.fleeing = false;
-      ped.burstLeft = 0;
-      ped.staggerTimer = 0;
-      ped.x = ped.spawnX;
-      ped.z = ped.spawnZ;
-      ped.rig.setWeapon('fists');
-      ped.rig.group.rotation.x = 0;
+    // Remove temporary yanked-driver peds & reset permanent peds
+    for (let i = this.peds.length - 1; i >= 0; i--) {
+      const ped = this.peds[i];
+      if (ped.linkedVehicleId) {
+        this.worldGroup.remove(ped.rig.group);
+        this.peds.splice(i, 1);
+      } else {
+        ped.alive = true;
+        ped.hp = ped.maxHp;
+        ped.hostile = false;
+        ped.fleeing = false;
+        ped.burstLeft = 0;
+        ped.staggerTimer = 0;
+        ped.x = ped.spawnX;
+        ped.z = ped.spawnZ;
+        ped.rig.setWeapon('fists');
+        ped.rig.group.rotation.x = 0;
+      }
     }
 
     this.applyTimeOfDay(cfg.startingTime);
     this.syncWaypointBeaconPosition();
 
-    this.stuntBanner = lifeId === 'freeroam' ? 'FREE ROAM — SOLARA COAST' : `${cfg.title.toUpperCase()} — CH. 1`;
-    this.stuntBannerTimer = 2.6;
+    this.stuntBanner =
+      lifeId === 'freeroam'
+        ? `GHANA OPEN WORLD · ${charProfile.alias.toUpperCase()}`
+        : `${charProfile.name.toUpperCase()} — ${cfg.title.toUpperCase()}`;
+    this.stuntBannerTimer = 2.8;
 
     this.phase = 'playing';
     this.audio.unlock();
@@ -1223,13 +1429,19 @@ export class SolaraWorldEngine {
     const option = beat.choices[choiceIndex];
     if (!option) return;
 
+    const bonusMult = this.characterId === 'abena' && option.cashDelta > 0 ? 1.25 : 1;
+    const adjustedOption = {
+      ...option,
+      cashDelta: Math.round(option.cashDelta * bonusMult),
+    };
+
     const nextStats = applyStoryChoiceOutcome(
       {
         cash: this.player.cash,
         reputation: this.story.reputation,
         wantedHeat: this.player.wantedHeat,
       },
-      option,
+      adjustedOption,
     );
     this.player.cash = nextStats.cash;
     this.story.reputation = nextStats.reputation;
@@ -1258,13 +1470,15 @@ export class SolaraWorldEngine {
   }
 
   private buildActors() {
+    const profile = CHARACTER_PROFILES[this.characterId];
     this.playerRig = createCharacterMesh(
       this.textures.contactShadowMap,
-      0xf43f5e,
-      0x1e293b,
-      0xd69e72,
-      0x271911,
-      true,
+      profile.shirtColor,
+      profile.pantsColor,
+      profile.skinColor,
+      profile.hairColor,
+      profile.hasSunglasses,
+      profile.accentColor,
     );
     this.playerRig.setWeapon(this.currentWeapon);
     this.playerRig.armorVest.visible = this.player.armor > 0;
@@ -1277,49 +1491,73 @@ export class SolaraWorldEngine {
       const rig = createVehicleMesh(v.spec, this.textures.contactShadowMap, this.isSoftwareGl);
       rig.group.position.set(v.x, v.y, v.z);
       rig.group.rotation.y = v.heading;
-      this.scene.add(rig.group);
+      rig.driverHead.visible = v.hasDriver && !v.driverEliminated;
+      this.worldGroup.add(rig.group);
       this.vehicleRigs.set(v.id, rig);
     }
 
-    // Populated Citizens, Armed Enforcers & SCPD Patrols across every City & Landscape
+    // Populated Ghanaian Citizens, Street Traders, Armed Crews & GPS Police across all 6 Cities!
     const pedConfigs: Array<{
       x: number;
       z: number;
       shirt: number;
       pants: number;
-      personality: 'civilian' | 'armed' | 'police' | 'enforcer';
+      personality: PedActor['personality'];
       weapon: WeaponId;
       route: Array<[number, number]>;
+      traderName?: string;
+      traderKind?: PedActor['traderKind'];
     }> = [
-      // Paloma Boulevard & Golden Sands
-      { x: 10.5, z: -6, shirt: 0x38bdf8, pants: 0xfef3c7, personality: 'armed', weapon: 'pistol', route: [[10.5, -60], [10.5, 45]] },
-      { x: 12.2, z: 22, shirt: 0xfbbf24, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[12.2, 95], [12.2, -35]] },
-      { x: -9.5, z: -12, shirt: 0xa855f7, pants: 0x0f172a, personality: 'armed', weapon: 'smg', route: [[-9.5, -90], [-9.5, 70]] },
-      { x: -10.5, z: 36, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-10.5, -50], [-10.5, 90]] },
-      { x: 26, z: 14, shirt: 0x14b8a6, pants: 0xf1f5f9, personality: 'civilian', weapon: 'fists', route: [[26, -70], [26, 95]] },
-      { x: 28, z: -48, shirt: 0xf43f5e, pants: 0x334155, personality: 'armed', weapon: 'pistol', route: [[28, -110], [28, 10]] },
-      // Miramar & Downtown Solara
-      { x: -62, z: -18, shirt: 0xf97316, pants: 0x334155, personality: 'enforcer', weapon: 'smg', route: [[-62, -110], [-62, 105]] },
-      { x: -75, z: 28, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-75, -90], [-75, 110]] },
-      { x: -130, z: -24, shirt: 0x22c55e, pants: 0x1e293b, personality: 'enforcer', weapon: 'rifle', route: [[-130, -100], [-130, 80]] },
-      { x: -145, z: 54, shirt: 0xec4899, pants: 0xf8fafc, personality: 'civilian', weapon: 'fists', route: [[-145, -80], [-145, 120]] },
-      { x: -102, z: -30, shirt: 0x475569, pants: 0x0f172a, personality: 'enforcer', weapon: 'shotgun', route: [[-112, -45], [-92, -15]] },
-      // Solara Marina & Emerald Bay Island
-      { x: 68, z: 42, shirt: 0xeab308, pants: 0x0f172a, personality: 'armed', weapon: 'smg', route: [[60, 42], [96, 42]] },
-      { x: 148, z: 8, shirt: 0x6366f1, pants: 0xf1f5f9, personality: 'enforcer', weapon: 'rifle', route: [[142, -24], [156, 26]] },
-      { x: 162, z: -14, shirt: 0x1e293b, pants: 0x0f172a, personality: 'enforcer', weapon: 'smg', route: [[154, -22], [166, 20]] },
-      // Redrock Canyon Outpost
-      { x: -272, z: -128, shirt: 0xb45309, pants: 0x1c1917, personality: 'enforcer', weapon: 'rifle', route: [[-276, -150], [-256, -110]] },
-      { x: -258, z: -92, shirt: 0xd97706, pants: 0x292524, personality: 'armed', weapon: 'shotgun', route: [[-262, -115], [-254, -68]] },
-      { x: -274, z: -40, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-274, -80], [-274, 20]] },
-      // Pinecrest Highlands
-      { x: -75, z: -265, shirt: 0x15803d, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-80, -280], [-60, -250]] },
-      { x: -60, z: -275, shirt: 0x047857, pants: 0x0f172a, personality: 'armed', weapon: 'rifle', route: [[-75, -278], [-45, -278]] },
-      // Port Aurelia Shipyard & Point Aurelia
-      { x: -130, z: 245, shirt: 0x334155, pants: 0x0f172a, personality: 'enforcer', weapon: 'smg', route: [[-140, 236], [-95, 256]] },
-      { x: -75, z: 254, shirt: 0xdc2626, pants: 0x1e293b, personality: 'enforcer', weapon: 'shotgun', route: [[-90, 260], [-55, 260]] },
-      { x: -10, z: 248, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-25, 240], [15, 252]] },
-      { x: 96, z: 256, shirt: 0x0284c7, pants: 0xf8fafc, personality: 'armed', weapon: 'pistol', route: [[84, 242], [110, 268]] },
+      // --- Accra (Osu, Makola, Circle, Black Star Sq) ---
+      { x: 11, z: -8, shirt: 0xe11d48, pants: 0x111827, personality: 'armed', weapon: 'pistol', route: [[11, -56], [11, 48]] },
+      { x: -11, z: 24, shirt: 0xfacc15, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-11, -40], [-11, 90]] },
+      { x: -11, z: -20, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-11, -90], [-11, 50]] },
+      { x: -72, z: -18, shirt: 0x10b981, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-72, -100], [-72, 100]] },
+      { x: -88, z: 18, shirt: 0xf97316, pants: 0x334155, personality: 'enforcer', weapon: 'smg', route: [[-88, -80], [-88, 95]] },
+      { x: -146, z: 16, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-146, -90], [-146, 110]] },
+      { x: 102, z: -16, shirt: 0xfbbf24, pants: 0x064e3b, personality: 'civilian', weapon: 'fists', route: [[98, -60], [104, 60]] },
+      { x: 82, z: 22, shirt: 0x7c3aed, pants: 0x1e293b, personality: 'armed', weapon: 'smg', route: [[82, -55], [82, 95]] },
+      // Accra Market Traders & MoMo Vendors
+      { x: -64, z: 68.5, shirt: 0xf59e0b, pants: 0x7c2d12, personality: 'trader', weapon: 'fists', route: [[-64, 68.5]], traderName: 'Sister Akosua (Waakye & Jollof)', traderKind: 'food' },
+      { x: -96, z: 68.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-96, 68.5]], traderName: 'Kwabena MoMo & Armor', traderKind: 'momo' },
+      { x: -64, z: 91.5, shirt: 0x16a34a, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-64, 91.5]], traderName: 'Makola Kente & Gear', traderKind: 'gear' },
+      { x: -12, z: 18.2, shirt: 0xfacc15, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-12, 18.2]], traderName: 'Osu MoMo Stand', traderKind: 'momo' },
+
+      // --- Kumasi (Adum, Kejetia, Manhyia) ---
+      { x: -310, z: -20, shirt: 0xf59e0b, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-310, -110], [-310, 110]] },
+      { x: -330, z: 30, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-330, -80], [-330, 130]] },
+      { x: -400, z: -30, shirt: 0x059669, pants: 0x0f172a, personality: 'enforcer', weapon: 'smg', route: [[-400, -120], [-400, 120]] },
+      { x: -490, z: -40, shirt: 0xb45309, pants: 0x1c1917, personality: 'civilian', weapon: 'fists', route: [[-490, -125], [-490, 80]] },
+      { x: -424, z: -11.5, shirt: 0xea580c, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-424, -11.5]], traderName: 'Maame Efua (Tilapia & Banku)', traderKind: 'food' },
+      { x: -396, z: -11.5, shirt: 0xdc2626, pants: 0x0f172a, personality: 'trader', weapon: 'fists', route: [[-396, -11.5]], traderName: 'Kejetia Tactical Trader', traderKind: 'gear' },
+      { x: -333, z: 20.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-333, 20.5]], traderName: 'Adum MoMo Booth', traderKind: 'momo' },
+
+      // --- Tamale (Northern Savanna Metropolis) ---
+      { x: 10, z: -420, shirt: 0xf8fafc, pants: 0x166534, personality: 'civilian', weapon: 'fists', route: [[10, -510], [10, -345]] },
+      { x: -12, z: -460, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-12, -510], [-12, -360]] },
+      { x: 96, z: -420, shirt: 0xb45309, pants: 0x292524, personality: 'enforcer', weapon: 'rifle', route: [[96, -500], [96, -350]] },
+      { x: -96, z: -410, shirt: 0xd97706, pants: 0x1c1917, personality: 'armed', weapon: 'shotgun', route: [[-96, -490], [-96, -350]] },
+      { x: -20, z: -353.5, shirt: 0x16a34a, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-20, -353.5]], traderName: 'Alhaji Shea & Grill', traderKind: 'food' },
+      { x: 20, z: -353.5, shirt: 0xb45309, pants: 0x0f172a, personality: 'trader', weapon: 'fists', route: [[20, -353.5]], traderName: 'Tamale Leather & Gear', traderKind: 'gear' },
+      { x: -16, z: -421.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-16, -421.5]], traderName: 'Tamale MoMo Stand', traderKind: 'momo' },
+
+      // --- Takoradi (Western Hub) ---
+      { x: -315, z: 350, shirt: 0x0284c7, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-315, 290], [-315, 435]] },
+      { x: -422, z: 360, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-422, 290], [-422, 460]] },
+      { x: -250, z: 350, shirt: 0xdc2626, pants: 0x1e293b, personality: 'enforcer', weapon: 'shotgun', route: [[-250, 290], [-250, 460]] },
+      { x: -446, z: 328.5, shirt: 0xf59e0b, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-446, 328.5]], traderName: 'Takoradi Market Provisions', traderKind: 'food' },
+      { x: -346, z: 357.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-346, 357.5]], traderName: 'Takoradi MoMo Hub', traderKind: 'momo' },
+
+      // --- Tema Industrial City ---
+      { x: 370, z: 220, shirt: 0xea580c, pants: 0x1e293b, personality: 'enforcer', weapon: 'smg', route: [[370, 175], [370, 410]] },
+      { x: 470, z: 280, shirt: 0x334155, pants: 0x0f172a, personality: 'enforcer', weapon: 'rifle', route: [[470, 180], [470, 410]] },
+      { x: 350, z: 300, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[350, 190], [350, 420]] },
+      { x: 344, z: 277.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[344, 277.5]], traderName: 'Tema Port Kiosk', traderKind: 'momo' },
+
+      // --- Aburi Highlands & Adomi Bridge ---
+      { x: 370, z: -240, shirt: 0x15803d, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[370, -340], [370, -140]] },
+      { x: 420, z: -242, shirt: 0x047857, pants: 0x0f172a, personality: 'armed', weapon: 'rifle', route: [[370, -242], [470, -242]] },
+      { x: 250, z: -72, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[212, -72], [278, -72]] },
     ];
 
     pedConfigs.forEach((cfg, idx) => {
@@ -1327,25 +1565,26 @@ export class SolaraWorldEngine {
         this.textures.contactShadowMap,
         cfg.shirt,
         cfg.pants,
-        idx % 2 === 0 ? 0xe0ac82 : 0x8d5524,
-        0x1e1b18,
-        idx % 2 === 0 || cfg.personality === 'police' || cfg.personality === 'enforcer',
+        idx % 3 === 0 ? 0x845032 : idx % 3 === 1 ? 0x6f4329 : 0x56321d,
+        0x141210,
+        cfg.personality === 'police' || cfg.personality === 'enforcer' || idx % 4 === 0,
+        cfg.personality === 'trader' ? 0xfacc15 : cfg.shirt,
       );
       const isArmored = cfg.personality === 'enforcer' || cfg.personality === 'police';
       rig.armorVest.visible = isArmored;
 
       const y = groundHeightAt(cfg.x, cfg.z);
       rig.group.position.set(cfg.x, y, cfg.z);
-      this.scene.add(rig.group);
+      this.worldGroup.add(rig.group);
 
       const maxHp =
         cfg.personality === 'enforcer'
-          ? 185
+          ? 180
           : cfg.personality === 'police'
-            ? 165
+            ? 160
             : cfg.personality === 'armed'
-              ? 135
-              : 100;
+              ? 130
+              : 95;
 
       this.peds.push({
         id: idx,
@@ -1355,11 +1594,13 @@ export class SolaraWorldEngine {
         spawnX: cfg.x,
         spawnZ: cfg.z,
         heading: 0,
-        speed: 1.8 + (idx % 3) * 0.34,
+        speed: cfg.personality === 'trader' ? 0 : 1.85 + (idx % 3) * 0.34,
         walkCycle: idx * 1.4,
         waypointIdx: 0,
         route: cfg.route,
         personality: cfg.personality,
+        traderName: cfg.traderName,
+        traderKind: cfg.traderKind,
         weapon: cfg.weapon,
         hp: maxHp,
         maxHp,
@@ -1374,6 +1615,96 @@ export class SolaraWorldEngine {
         meleeTimer: 0,
         respawnTimer: 0,
       });
+    });
+  }
+
+  private spawnVehicleDriverPed(v: VehicleState) {
+    // Reuse existing dead/inactive linked ped if present, else create a new one
+    const existing = this.peds.find((p) => p.linkedVehicleId === v.id);
+    const doorX = v.x + Math.cos(v.heading) * 2.15;
+    const doorZ = v.z - Math.sin(v.heading) * 2.15;
+    const col = resolveCircleRectCollisions(doorX, doorZ, 0.44, this.buildings, this.props, this.spatialIndex);
+
+    const pers: PedActor['personality'] =
+      v.driverPersonality === 'police'
+        ? 'police'
+        : v.driverPersonality === 'armed'
+          ? 'armed'
+          : 'armed';
+    const wep: WeaponId =
+      v.driverPersonality === 'police'
+        ? 'pistol'
+        : v.driverPersonality === 'armed'
+          ? 'pistol'
+          : 'fists';
+
+    if (existing) {
+      existing.alive = true;
+      existing.hp = v.driverHp;
+      existing.maxHp = v.driverHp;
+      existing.x = col.x;
+      existing.z = col.z;
+      existing.spawnX = col.x;
+      existing.spawnZ = col.z;
+      existing.hostile = true;
+      existing.fleeing = false;
+      existing.weapon = wep;
+      existing.rig.setWeapon(wep);
+      existing.rig.group.rotation.x = 0;
+      existing.rig.group.visible = true;
+      existing.fireCooldown = 0.55;
+      return;
+    }
+
+    const shirt =
+      v.driverPersonality === 'police'
+        ? 0x1e3a8a
+        : v.spec.kind === 'taxi'
+          ? 0xfacc15
+          : v.spec.kind === 'trotro'
+            ? 0xdc2626
+            : 0x0ea5e9;
+    const rig = createCharacterMesh(
+      this.textures.contactShadowMap,
+      shirt,
+      0x111827,
+      0x6f4329,
+      0x111827,
+      v.driverPersonality === 'police',
+      0xf59e0b,
+    );
+    rig.setWeapon(wep);
+    rig.armorVest.visible = v.driverPersonality === 'police';
+    rig.group.position.set(col.x, groundHeightAt(col.x, col.z), col.z);
+    this.worldGroup.add(rig.group);
+
+    this.peds.push({
+      id: this.nextPedId++,
+      rig,
+      x: col.x,
+      z: col.z,
+      spawnX: col.x,
+      spawnZ: col.z,
+      heading: Math.atan2(this.player.x - col.x, this.player.z - col.z),
+      speed: 2.8,
+      walkCycle: 0,
+      waypointIdx: 0,
+      route: [[col.x, col.z]],
+      personality: pers,
+      linkedVehicleId: v.id,
+      weapon: wep,
+      hp: v.driverHp,
+      maxHp: v.driverHp,
+      armor: v.driverPersonality === 'police' ? 30 : 0,
+      alive: true,
+      hostile: true,
+      fleeing: false,
+      fireCooldown: 0.55,
+      burstLeft: 2,
+      staggerTimer: 0.25,
+      aimAnimTimer: 0,
+      meleeTimer: 0,
+      respawnTimer: 9999,
     });
   }
 
@@ -1483,12 +1814,12 @@ export class SolaraWorldEngine {
   private spawnCombatDrop(x: number, z: number, kind: 'medkit' | 'armor' | 'ammo') {
     if (this.drops.length >= 16) {
       const oldest = this.drops.shift();
-      if (oldest) this.scene.remove(oldest.mesh);
+      if (oldest) this.worldGroup.remove(oldest.mesh);
     }
     const y = groundHeightAt(x, z) + 0.45;
     const mesh = createPickupDropMesh(kind);
     mesh.position.set(x, y, z);
-    this.scene.add(mesh);
+    this.worldGroup.add(mesh);
     this.drops.push({ id: this.nextDropId++, kind, x, y, z, life: 32, mesh });
   }
 
@@ -1540,7 +1871,8 @@ export class SolaraWorldEngine {
 
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.setHex(p.fogColor);
-      this.scene.fog.density = p.fogDensity;
+      const qMul = this.graphicsQuality === 'fast' ? 1.4 : this.graphicsQuality === 'high' ? 0.72 : 1.0;
+      this.scene.fog.density = p.fogDensity * qMul;
     }
     this.renderer.toneMappingExposure = p.exposure;
 
@@ -1549,10 +1881,9 @@ export class SolaraWorldEngine {
     }
   }
 
-  // Texel-snapped directional shadow frustum following the player across the whole open world
   private updateShadowFrustumCenter() {
     if (!this.sunLight.castShadow) return;
-    const texelSize = (92 * 2) / 1024;
+    const texelSize = (88 * 2) / 1024;
     const snapX = Math.round(this.player.x / texelSize) * texelSize;
     const snapZ = Math.round(this.player.z / texelSize) * texelSize;
     this.sunLight.target.position.set(snapX, 0, snapZ);
@@ -1572,6 +1903,13 @@ export class SolaraWorldEngine {
 
   public toggleRadio() {
     this.audio.setRadio(!this.audio.radioOn);
+    this.emitHud();
+  }
+
+  public cycleRadioStation() {
+    this.audio.cycleStation();
+    this.stuntBanner = `RADIO: ${this.audio.radioStation.toUpperCase()}`;
+    this.stuntBannerTimer = 2.0;
     this.emitHud();
   }
 
@@ -1596,6 +1934,12 @@ export class SolaraWorldEngine {
     if (this.phase !== 'playing') return;
     this.audio.unlock();
     this.tryToggleVehicle();
+  }
+
+  public triggerInteract() {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+    this.tryContextInteract();
   }
 
   public triggerHorn() {
@@ -1642,11 +1986,20 @@ export class SolaraWorldEngine {
     this.emitHud();
   }
 
-  private findNearestEnterableBuilding(maxDist = 4.4): BuildingCollider | null {
+  private findNearestEnterableBuilding(maxDist = 5.4): BuildingCollider | null {
+    if (this.activeInterior) return null;
     let best: BuildingCollider | null = null;
     let bestDistSq = maxDist * maxDist;
     for (const b of this.buildings) {
       if (!b.enterable) continue;
+      if (b.doorX !== undefined && b.doorZ !== undefined) {
+        const d2 = (this.player.x - b.doorX) ** 2 + (this.player.z - b.doorZ) ** 2;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          best = b;
+          continue;
+        }
+      }
       const closestX = Math.max(b.minX, Math.min(this.player.x, b.maxX));
       const closestZ = Math.max(b.minZ, Math.min(this.player.z, b.maxZ));
       const d2 = (this.player.x - closestX) ** 2 + (this.player.z - closestZ) ** 2;
@@ -1658,47 +2011,289 @@ export class SolaraWorldEngine {
     return best;
   }
 
-  private tryInteractEnterableBuilding() {
-    const b = this.findNearestEnterableBuilding();
-    if (!b) return;
-    if (b.shopType === 'ammunition') {
-      this.ammo.pistol += 48;
-      this.ammo.smg += 90;
-      this.ammo.shotgun += 24;
-      this.ammo.rifle += 90;
-      this.player.armor = Math.min(100, this.player.armor + 50);
-      this.stuntBanner = 'ARMORY: AMMO & ARMOR RESTOCKED';
-      this.stuntBannerTimer = 2.8;
-      this.audio.playPickup();
-    } else if (b.shopType === 'safehouse') {
-      this.player.health = this.player.maxHealth;
-      this.player.armor = 100;
-      this.stuntBanner = 'SAFEHOUSE: FULLY HEALED & SAVED';
-      this.stuntBannerTimer = 2.8;
-      this.audio.playPickup();
-    } else {
-      this.stuntBanner = `${(b.label ?? 'BUILDING').toUpperCase()}: ENTERED`;
-      this.stuntBannerTimer = 2.6;
-      this.audio.playPickup();
+  private findNearestTrader(maxDist = 4.5): PedActor | null {
+    if (this.activeInterior) return null;
+    let best: PedActor | null = null;
+    let bestDistSq = maxDist * maxDist;
+    for (const p of this.peds) {
+      if (!p.alive || p.personality !== 'trader' || p.hostile || p.fleeing) continue;
+      const d2 = (this.player.x - p.x) ** 2 + (this.player.z - p.z) ** 2;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private enterBuildingInterior(b: BuildingCollider) {
+    if (!b.shopType || b.shopType === 'garage') return;
+    if (this.player.drivenVehicleId) return;
+
+    while (this.interiorGroup.children.length > 0) {
+      this.interiorGroup.remove(this.interiorGroup.children[0]);
+    }
+    const stage = createInteriorStage(b.shopType, this.textures, this.textures.contactShadowMap);
+    this.interiorGroup.add(stage.group);
+
+    this.activeInterior = {
+      building: b,
+      shopType: b.shopType,
+      stage,
+      robbed: false,
+      exitWorldX: b.doorX ?? (b.minX + b.maxX) * 0.5,
+      exitWorldZ: b.doorZ ?? b.maxZ + 3.2,
+    };
+
+    this.worldGroup.visible = false;
+    this.interiorGroup.visible = true;
+    this.player.x = stage.exitX;
+    this.player.z = stage.exitZ - 1.6;
+    this.player.y = 0;
+    this.player.vy = 0;
+    this.player.heading = Math.PI; // Facing into the interior room (-Z)
+    this.camState.yaw = Math.PI;
+    this.snapCameraBehindPlayer();
+    this.audio.playDoorEnter();
+    this.stuntBanner = `ENTERED: ${(b.label ?? 'BUILDING').toUpperCase()}`;
+    this.stuntBannerTimer = 2.4;
+    this.emitHud();
+  }
+
+  private exitCurrentInterior(showBanner = true) {
+    if (!this.activeInterior) return;
+    const exitX = this.activeInterior.exitWorldX;
+    const exitZ = this.activeInterior.exitWorldZ;
+    const label = this.activeInterior.building.label ?? 'BUILDING';
+
+    this.activeInterior = null;
+    this.interiorGroup.visible = false;
+    this.worldGroup.visible = true;
+
+    const col = resolveCircleRectCollisions(exitX, exitZ, 0.5, this.buildings, this.props, this.spatialIndex);
+    this.player.x = col.x;
+    this.player.z = col.z;
+    this.player.y = groundHeightAt(col.x, col.z);
+    this.player.vy = 0;
+    this.camState.yaw = this.player.heading;
+    this.snapCameraBehindPlayer();
+    this.audio.playDoorSlam();
+    if (showBanner) {
+      this.stuntBanner = `EXITED ${label.toUpperCase()}`;
+      this.stuntBannerTimer = 1.8;
     }
     this.emitHud();
   }
 
+  public interactInterior(action: 'heal' | 'armor' | 'ammo' | 'weapons' | 'rob' | 'clearheat' | 'exit') {
+    if (!this.activeInterior) return;
+    if (action === 'exit') {
+      this.exitCurrentInterior(true);
+      return;
+    }
+
+    const shop = this.activeInterior.shopType;
+    if (action === 'heal') {
+      if (shop === 'safehouse') {
+        this.player.health = this.player.maxHealth;
+        this.player.armor = Math.max(this.player.armor, 80);
+        this.player.wantedHeat = Math.max(0, this.player.wantedHeat - 25);
+        this.stuntBanner = 'SAFEHOUSE: RESTED, HEALED & SAVED!';
+      } else {
+        const cost = shop === 'chopbar' ? 120 : 150;
+        if (this.player.cash < cost) {
+          this.stuntBanner = `NEED ₵${cost} FOR MEAL & HEAL`;
+          this.stuntBannerTimer = 1.8;
+          this.emitHud();
+          return;
+        }
+        this.player.cash -= cost;
+        this.player.health = this.player.maxHealth;
+        this.player.stamina = 100;
+        this.stuntBanner = shop === 'chopbar' ? 'JOLLOF & WAAKYE FEAST — FULL HEALTH!' : 'VIP REFRESHMENT — FULL HEALTH!';
+      }
+      this.audio.playPickup();
+    } else if (action === 'armor') {
+      const cost = shop === 'safehouse' ? 0 : 400;
+      if (this.player.cash < cost) {
+        this.stuntBanner = 'NEED ₵400 FOR ARMOR VEST';
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      this.player.cash -= cost;
+      this.player.armor = 100;
+      this.stuntBanner = 'BODY ARMOR EQUIPPED (100%)';
+      this.audio.playPickup();
+    } else if (action === 'ammo') {
+      const cost = shop === 'safehouse' ? 0 : 250;
+      if (this.player.cash < cost) {
+        this.stuntBanner = 'NEED ₵250 FOR AMMO CRATE';
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      this.player.cash -= cost;
+      this.ammo.pistol += 64;
+      this.ammo.smg += 150;
+      this.ammo.shotgun += 28;
+      this.ammo.rifle += 120;
+      this.stuntBanner = 'ALL WEAPONS RESTOCKED!';
+      this.audio.playPickup();
+    } else if (action === 'weapons') {
+      const cost = 900;
+      if (this.player.cash < cost) {
+        this.stuntBanner = 'NEED ₵900 FOR FULL ARSENAL';
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      this.player.cash -= cost;
+      this.ammo.pistol += 80;
+      this.ammo.smg += 180;
+      this.ammo.shotgun += 36;
+      this.ammo.rifle += 160;
+      this.selectWeapon('rifle', true);
+      this.stuntBanner = 'FULL TACTICAL ARSENAL EQUIPPED!';
+      this.audio.playPickup();
+    } else if (action === 'clearheat') {
+      const cost = shop === 'bank' ? 1200 : 500;
+      if (this.player.cash < cost) {
+        this.stuntBanner = `NEED ₵${cost} TO CLEAR WANTED HEAT`;
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      this.player.cash -= cost;
+      this.player.wantedHeat = 0;
+      this.player.wantedLevel = 0;
+      this.stuntBanner = 'WANTED HEAT CLEARED!';
+      this.audio.playPickup();
+    } else if (action === 'rob') {
+      if (this.activeInterior.robbed) {
+        this.stuntBanner = 'VAULT ALREADY EMPTIED!';
+      } else {
+        this.activeInterior.robbed = true;
+        const mult = this.characterId === 'abena' ? 1.25 : 1;
+        const payout = Math.round((shop === 'bank' ? 18000 : 4500) * mult);
+        this.player.cash += payout;
+        this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 60);
+        const w = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, true, 0);
+        this.player.wantedLevel = w.wantedLevel;
+        this.stuntBanner = `VAULT HEIST +₵${payout.toLocaleString()} — ESCAPE!`;
+        this.audio.playPickup();
+      }
+    }
+
+    this.stuntBannerTimer = 2.6;
+    this.emitHud();
+  }
+
+  private tryTradeWithPed(trader: PedActor) {
+    if (trader.traderKind === 'food') {
+      if (this.player.health >= this.player.maxHealth) {
+        this.stuntBanner = `${trader.traderName?.split('(')[0].trim().toUpperCase()}: FULL HP ALREADY!`;
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      if (this.player.cash < 80) {
+        this.stuntBanner = 'NEED ₵80 FOR HOT WAAKYE & JOLLOF';
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      this.player.cash -= 80;
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + 55);
+      this.player.stamina = 100;
+      this.stuntBanner = 'HOT JOLLOF & WAAKYE (+55 HP) -₵80';
+      this.audio.playPickup();
+    } else if (trader.traderKind === 'momo') {
+      if (this.player.armor < 100 && this.player.cash >= 250) {
+        this.player.cash -= 250;
+        this.player.armor = Math.min(100, this.player.armor + 50);
+        this.stuntBanner = 'MOMO KEVLAR VEST (+50 ARMOR) -₵250';
+        this.audio.playPickup();
+      } else if (this.player.cash >= 150) {
+        this.player.cash -= 150;
+        this.ammo.pistol += 36;
+        this.ammo.smg += 75;
+        this.ammo.shotgun += 16;
+        this.ammo.rifle += 60;
+        this.stuntBanner = 'MOMO SUPPLY DROP (+AMMO) -₵150';
+        this.audio.playPickup();
+      } else {
+        this.stuntBanner = 'NEED ₵150 FOR SUPPLIES';
+      }
+    } else {
+      if (this.player.cash < 150) {
+        this.stuntBanner = 'NEED ₵150 FOR MARKET AMMO & GEAR';
+        this.stuntBannerTimer = 1.8;
+        this.emitHud();
+        return;
+      }
+      this.player.cash -= 150;
+      this.ammo.pistol += 40;
+      this.ammo.smg += 90;
+      this.ammo.shotgun += 18;
+      this.ammo.rifle += 70;
+      this.player.armor = Math.min(100, this.player.armor + 25);
+      this.stuntBanner = 'MARKET GEAR & AMMO BOUGHT -₵150';
+      this.audio.playPickup();
+    }
+    this.stuntBannerTimer = 2.2;
+    this.emitHud();
+  }
+
+  private tryContextInteract() {
+    if (this.activeInterior) {
+      const stage = this.activeInterior.stage;
+      const distExit = Math.hypot(this.player.x - stage.exitX, this.player.z - stage.exitZ);
+      if (distExit < 2.6) {
+        this.exitCurrentInterior(true);
+        return;
+      }
+      const distCounter = Math.hypot(this.player.x - stage.counterX, this.player.z - stage.counterZ);
+      if (distCounter < 3.6) {
+        const s = this.activeInterior.shopType;
+        if (s === 'bank') this.interactInterior('rob');
+        else if (s === 'armory') this.interactInterior('ammo');
+        else this.interactInterior('heal');
+      }
+      return;
+    }
+
+    const nearBuilding = this.findNearestEnterableBuilding();
+    if (nearBuilding) {
+      this.enterBuildingInterior(nearBuilding);
+      return;
+    }
+
+    const trader = this.findNearestTrader();
+    if (trader) {
+      this.tryTradeWithPed(trader);
+    }
+  }
+
   public respawnAtBeach() {
+    if (this.activeInterior) {
+      this.exitCurrentInterior(false);
+    }
     if (this.player.drivenVehicleId) {
       const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
       if (v) v.isPlayerDriven = false;
       this.player.drivenVehicleId = null;
       this.playerRig.group.visible = true;
     }
-    this.player.x = 9.5;
-    this.player.z = 6.0;
-    this.player.y = groundHeightAt(9.5, 6.0);
+    this.player.x = 8.5;
+    this.player.z = 6.5;
+    this.player.y = groundHeightAt(8.5, 6.5);
     this.player.vy = 0;
-    this.player.heading = -0.45;
-    this.player.health = 150;
-    this.player.maxHealth = 150;
-    this.player.armor = 50;
+    this.player.heading = -0.4;
+    const profile = CHARACTER_PROFILES[this.characterId];
+    this.player.maxHealth = profile.maxHealth;
+    this.player.health = profile.maxHealth;
+    this.player.armor = profile.startingArmor;
     this.player.wantedHeat = 0;
     this.player.wantedLevel = 0;
     this.player.staggerTimer = 0;
@@ -1707,10 +2302,12 @@ export class SolaraWorldEngine {
     this.camState.yaw = this.player.heading;
     this.camState.driveYawOffset = 0;
     for (const ped of this.peds) {
-      ped.hostile = false;
-      ped.fleeing = false;
-      ped.burstLeft = 0;
-      ped.rig.setWeapon('fists');
+      if (ped.personality !== 'trader') {
+        ped.hostile = false;
+        ped.fleeing = false;
+        ped.burstLeft = 0;
+        ped.rig.setWeapon('fists');
+      }
     }
     this.setPhase('playing');
     this.snapCameraBehindPlayer();
@@ -1777,7 +2374,7 @@ export class SolaraWorldEngine {
     if (this.phase === 'title') {
       if (code === 'Enter' || code === 'Space') {
         e.preventDefault();
-        this.startLifePath(this.story.lifePathId);
+        this.startLifePath(this.story.lifePathId, this.characterId);
       }
       return;
     }
@@ -1887,6 +2484,7 @@ export class SolaraWorldEngine {
   }
 
   private findNearestVehicle(maxDist = 5.6): VehicleState | null {
+    if (this.activeInterior) return null;
     let best: VehicleState | null = null;
     let bestDistSq = maxDist * maxDist;
     for (const v of this.vehicles) {
@@ -1903,13 +2501,18 @@ export class SolaraWorldEngine {
   }
 
   private tryToggleVehicle() {
+    if (this.activeInterior) {
+      this.tryContextInteract();
+      return;
+    }
+
     if (this.player.drivenVehicleId) {
       const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
       if (v) {
         v.isPlayerDriven = false;
         const exitX = v.x + Math.cos(v.heading) * 2.3;
         const exitZ = v.z - Math.sin(v.heading) * 2.3;
-        const col = resolveCircleRectCollisions(exitX, exitZ, 0.55, this.buildings, this.props);
+        const col = resolveCircleRectCollisions(exitX, exitZ, 0.55, this.buildings, this.props, this.spatialIndex);
         this.player.x = col.x;
         this.player.z = col.z;
         this.player.y = groundHeightAt(col.x, col.z);
@@ -1922,13 +2525,40 @@ export class SolaraWorldEngine {
       this.audio.playDoorSlam();
       this.emitHud();
     } else {
-      const nearBuilding = this.findNearestEnterableBuilding();
-      if (nearBuilding) {
-        this.tryInteractEnterableBuilding();
-        return;
-      }
       const near = this.findNearestVehicle();
       if (near) {
+        // REQUIRE KILLING / ELIMINATING THE DRIVER BEFORE STEALING AN OCCUPIED CAR!
+        if (near.hasDriver && !near.driverEliminated) {
+          const existingDriver = this.peds.find((p) => p.linkedVehicleId === near.id);
+          if (existingDriver && existingDriver.alive) {
+            // Driver is already out fighting — check distance!
+            if (Math.hypot(existingDriver.x - near.x, existingDriver.z - near.z) < 34) {
+              this.stuntBanner = `KILL THE DRIVER FIRST TO STEAL ${near.spec.name.toUpperCase()}!`;
+              this.stuntBannerTimer = 2.2;
+              this.audio.playMeleeHit(false);
+              this.emitHud();
+              return;
+            }
+            // If driver fled far away, allow taking car
+            near.driverEliminated = true;
+          } else {
+            // Yank the driver out onto the street & stop the vehicle!
+            near.isNpcTraffic = false;
+            near.isPoliceChaser = false;
+            near.speed = 0;
+            near.lateralVel = 0;
+            this.spawnVehicleDriverPed(near);
+            this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (near.spec.isPolice ? 25 : 12));
+            this.audio.playDoorSlam();
+            this.audio.playMeleeHit(true);
+            this.camState.trauma = Math.min(1, this.camState.trauma + 0.16);
+            this.stuntBanner = `DRIVER YANKED! ELIMINATE DRIVER TO STEAL CAR`;
+            this.stuntBannerTimer = 2.6;
+            this.emitHud();
+            return;
+          }
+        }
+
         if (near.isNpcTraffic || near.spec.isPolice) {
           this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (near.spec.isPolice ? 28 : 14));
         }
@@ -1940,6 +2570,9 @@ export class SolaraWorldEngine {
         this.camState.driveYawOffset = 0;
         this.audio.playDoorSlam();
         this.emitHud();
+      } else {
+        const nearBldg = this.findNearestEnterableBuilding();
+        if (nearBldg) this.enterBuildingInterior(nearBldg);
       }
     }
   }
@@ -1949,8 +2582,21 @@ export class SolaraWorldEngine {
     z: number,
     radius: number,
   ): { x: number; z: number; hit: boolean } {
-    let col = resolveCircleRectCollisions(x, z, radius, this.buildings, this.props);
+    if (this.activeInterior) {
+      const s = this.activeInterior.stage;
+      let outX = THREE.MathUtils.clamp(x, -s.halfW, s.halfW);
+      let outZ = THREE.MathUtils.clamp(z, -s.halfD, s.halfD);
+      // Counter box collision ([-4.4..4.4] x [-6.0..-4.4])
+      if (outX > -4.6 && outX < 4.6 && outZ > -6.2 && outZ < -4.2) {
+        if (Math.abs(outZ - -4.2) < Math.abs(outZ - -6.2)) outZ = -4.2;
+        else outZ = -6.2;
+      }
+      return { x: outX, z: outZ, hit: outX !== x || outZ !== z };
+    }
+
+    let col = resolveCircleRectCollisions(x, z, radius, this.buildings, this.props, this.spatialIndex);
     for (const v of this.vehicles) {
+      if (Math.abs(v.x - col.x) > 8 || Math.abs(v.z - col.z) > 8) continue;
       const vCol = resolveCircleVsVehicleOBB(col.x, col.z, radius, v);
       if (vCol.hit) {
         col = { x: vCol.x, z: vCol.z, hit: true };
@@ -1959,10 +2605,39 @@ export class SolaraWorldEngine {
     return col;
   }
 
+  private checkAutoResprayGarages(activeDriven: VehicleState) {
+    for (const b of this.buildings) {
+      if (b.shopType !== 'garage') continue;
+      const gx = b.doorX ?? (b.minX + b.maxX) * 0.5;
+      const gz = b.doorZ ?? (b.minZ + b.maxZ) * 0.5;
+      if (Math.hypot(activeDriven.x - gx, activeDriven.z - gz) < 11.5) {
+        const lastUsed = this.garageCooldowns.get(b.id) ?? -99;
+        if (this.elapsedSec - lastUsed < 14) continue;
+        this.garageCooldowns.set(b.id, this.elapsedSec);
+
+        const fee = Math.min(this.player.cash, 350);
+        this.player.cash -= fee;
+        activeDriven.health = 130;
+        const newColor = RESPRAY_COLORS[Math.floor(Math.random() * RESPRAY_COLORS.length)];
+        const rig = this.vehicleRigs.get(activeDriven.id);
+        if (rig) rig.paintMat.color.setHex(newColor);
+        this.player.wantedHeat = 0;
+        this.player.wantedLevel = 0;
+        this.audio.playPickup();
+        this.stuntBanner = `${(b.label ?? 'AUTO RESPRAY').toUpperCase()}: REPAIRED & HEAT CLEARED!`;
+        this.stuntBannerTimer = 2.8;
+        break;
+      }
+    }
+  }
+
   private stepSimulation(dt: number) {
     // One-shot keys
-    if (this.justPressed.has('KeyF') || this.justPressed.has('KeyE')) {
+    if (this.justPressed.has('KeyF')) {
       this.tryToggleVehicle();
+    }
+    if (this.justPressed.has('KeyE')) {
+      this.tryContextInteract();
     }
     if (this.justPressed.has('Digit1')) this.selectWeapon('fists');
     if (this.justPressed.has('Digit2')) this.selectWeapon('pistol');
@@ -1972,7 +2647,6 @@ export class SolaraWorldEngine {
     if (this.justPressed.has('KeyC')) this.cycleCameraMode();
     if (this.justPressed.has('KeyT')) this.cycleTimeOfDay();
     if (this.justPressed.has('KeyV') && !this.player.drivenVehicleId && this.player.dodgeTimer <= 0) {
-      // Combat Dodge / Dash sidestep!
       this.player.dodgeTimer = 0.24;
       const moveAng = this.player.heading + Math.PI * 0.5;
       this.player.dodgeDirX = Math.sin(moveAng);
@@ -1980,6 +2654,7 @@ export class SolaraWorldEngine {
       this.player.squashY = 0.85;
     }
     if (this.justPressed.has('KeyR')) this.toggleRadio();
+    if (this.justPressed.has('KeyN')) this.cycleRadioStation();
     if (this.justPressed.has('KeyH') && this.player.drivenVehicleId) {
       this.audio.playHorn();
     }
@@ -2009,13 +2684,15 @@ export class SolaraWorldEngine {
     }
 
     let activeDriven: VehicleState | null = null;
-    if (this.player.drivenVehicleId) {
+    if (this.player.drivenVehicleId && !this.activeInterior) {
       activeDriven = this.vehicles.find((v) => v.id === this.player.drivenVehicleId) ?? null;
       if (activeDriven && activeDriven.destroyed) {
         this.tryToggleVehicle();
         activeDriven = null;
       }
     }
+
+    const charProfile = CHARACTER_PROFILES[this.characterId];
 
     if (activeDriven) {
       const kbThrottle =
@@ -2032,7 +2709,14 @@ export class SolaraWorldEngine {
 
       const handbrake = this.keysHeld.has('Space') || this.touchInput.handbrake;
 
-      const res = stepVehiclePhysics(activeDriven, { throttle, steer, handbrake }, dt, this.buildings, this.props);
+      const res = stepVehiclePhysics(
+        activeDriven,
+        { throttle, steer, handbrake },
+        dt,
+        this.buildings,
+        this.props,
+        this.spatialIndex,
+      );
       const targetGround = groundHeightAt(activeDriven.x, activeDriven.z);
       if (activeDriven.y > targetGround + 0.15) {
         activeDriven.vy -= 19 * dt;
@@ -2042,7 +2726,7 @@ export class SolaraWorldEngine {
         if (this.player.airtime > 0.65) {
           const bonus = Math.round(this.player.airtime * 380);
           this.player.cash += bonus;
-          this.stuntBanner = `AIR STUNT +$${bonus}`;
+          this.stuntBanner = `AIR STUNT +₵${bonus}`;
           this.stuntBannerTimer = 2.6;
           this.camState.trauma = Math.min(1, this.camState.trauma + 0.35);
           this.audio.playPickup();
@@ -2086,11 +2770,13 @@ export class SolaraWorldEngine {
       this.player.y = activeDriven.y;
       this.player.z = activeDriven.z;
       this.player.heading = activeDriven.heading;
+
+      this.checkAutoResprayGarages(activeDriven);
     } else {
-      // On-Foot Movement with Dodging, Building + Prop + Vehicle Collision
+      // On-Foot Movement (Works both Outdoors AND Inside 3D Building Interiors!)
       if (this.player.dodgeTimer > 0) {
         this.player.dodgeTimer -= dt;
-        const dodgeSpeed = 13.5;
+        const dodgeSpeed = 13.8 * charProfile.speedMult;
         const col = this.resolveActorWorldAndVehicles(
           this.player.x + this.player.dodgeDirX * dodgeSpeed * dt,
           this.player.z + this.player.dodgeDirZ * dodgeSpeed * dt,
@@ -2117,11 +2803,11 @@ export class SolaraWorldEngine {
           this.touchInput.sprint ||
           analogMag > 0.82;
         const canSprint = sprinting && this.player.stamina > 4;
-        const moveSpeed = canSprint ? 10.8 : 6.0;
+        const moveSpeed = (canSprint ? 11.2 : 6.2) * charProfile.speedMult;
 
         if (Math.abs(forwardInput) > 0.05 || Math.abs(strafeInput) > 0.05) {
-          if (canSprint) this.player.stamina = Math.max(0, this.player.stamina - dt * 20);
-          else this.player.stamina = Math.min(100, this.player.stamina + dt * 15);
+          if (canSprint) this.player.stamina = Math.max(0, this.player.stamina - dt * 18);
+          else this.player.stamina = Math.min(100, this.player.stamina + dt * 16);
 
           const moveAngle = computeCameraRelativeMoveAngle(this.camState.yaw, forwardInput, strafeInput);
           const inputStrength = Math.min(1, Math.hypot(forwardInput, strafeInput));
@@ -2157,7 +2843,7 @@ export class SolaraWorldEngine {
         this.player.squashY = 1.18;
       }
 
-      const groundY = groundHeightAt(this.player.x, this.player.z);
+      const groundY = this.activeInterior ? 0 : groundHeightAt(this.player.x, this.player.z);
       if (!this.player.grounded || this.player.y > groundY) {
         this.player.vy -= 19.5 * dt;
         this.player.y += this.player.vy * dt;
@@ -2172,6 +2858,15 @@ export class SolaraWorldEngine {
       }
       this.player.squashY += (1 - this.player.squashY) * Math.min(1, 14 * dt);
 
+      // Walk onto exit door mat inside building interior -> smooth exit
+      if (this.activeInterior) {
+        const s = this.activeInterior.stage;
+        if (this.player.z > s.exitZ + 0.15 && Math.abs(this.player.x) < 1.8) {
+          this.exitCurrentInterior(true);
+          return;
+        }
+      }
+
       const wantsFire =
         this.keysHeld.has('KeyG') ||
         this.keysHeld.has('KeyJ') ||
@@ -2184,18 +2879,26 @@ export class SolaraWorldEngine {
       }
     }
 
+    if (this.activeInterior) {
+      // Keep audio quiet indoors (no street sirens/engine)
+      this.audio.updateContinuous(false, 0, false, 0, false, this.elapsedSec);
+      return;
+    }
+
     // Step Peds, Combat, Drops & Projectiles
     this.stepPedsAndCombat(dt, activeDriven);
     if (this.phase !== 'playing') return;
 
-    // Step All Vehicles (AI, Chasers, Smoke/Explosions) + Multi-Iteration OBB-OBB Anti-Penetration!
+    // Step All Vehicles (AI Traffic across 6 cities, Chasers, Smoke/Explosions)
     let policeClose = false;
     for (const v of this.vehicles) {
       if (v.destroyed) {
         v.respawnTimer -= dt;
         if (v.respawnTimer <= 0) {
           v.destroyed = false;
-          v.health = 120;
+          v.health = 130;
+          v.driverEliminated = !v.hasDriver;
+          v.driverHp = v.driverPersonality === 'police' ? 140 : v.driverPersonality === 'armed' ? 120 : 90;
           const rig = this.vehicleRigs.get(v.id);
           if (rig) rig.paintMat.color.setHex(v.spec.bodyColor);
         }
@@ -2217,49 +2920,80 @@ export class SolaraWorldEngine {
       }
 
       if (!v.isPlayerDriven) {
-        if (v.isNpcTraffic) {
-          const target = TRAFFIC_WAYPOINTS[v.npcTargetIdx ?? 0];
+        if (v.isNpcTraffic && v.hasDriver && !v.driverEliminated) {
+          const route = TRAFFIC_ROUTES[(v.npcTargetIdx ?? 0) % TRAFFIC_ROUTES.length];
+          const wpKey = `_wp_${v.id}`;
+          const wpIdx = (v as unknown as Record<string, number>)[wpKey] ?? 0;
+          const target = route[wpIdx % route.length];
           const dx = target[0] - v.x;
           const dz = target[1] - v.z;
           const dist = Math.hypot(dx, dz);
-          if (dist < 10) {
-            v.npcTargetIdx = ((v.npcTargetIdx ?? 0) + 1) % TRAFFIC_WAYPOINTS.length;
+          if (dist < 11) {
+            (v as unknown as Record<string, number>)[wpKey] = (wpIdx + 1) % route.length;
           }
           const desiredHeading = Math.atan2(dx, dz);
           let diff = desiredHeading - v.heading;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          const steer = THREE.MathUtils.clamp(diff * 1.8, -1, 1);
-          stepVehiclePhysics(v, { throttle: 0.48, steer, handbrake: false }, dt, this.buildings, this.props);
+          const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
+          stepVehiclePhysics(
+            v,
+            { throttle: 0.48, steer, handbrake: false },
+            dt,
+            this.buildings,
+            this.props,
+            this.spatialIndex,
+          );
           v.y = groundHeightAt(v.x, v.z);
-        } else if (v.spec.isPolice && this.player.wantedLevel > 0) {
+        } else if (v.spec.isPolice && this.player.wantedLevel > 0 && v.hasDriver && !v.driverEliminated) {
           v.isPoliceChaser = true;
           const dx = this.player.x - v.x;
           const dz = this.player.z - v.z;
           const dist = Math.hypot(dx, dz);
-          if (dist < 78) policeClose = true;
-          const desiredHeading = Math.atan2(dx, dz);
-          let diff = desiredHeading - v.heading;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          const steer = THREE.MathUtils.clamp(diff * 2.4, -1, 1);
-          stepVehiclePhysics(v, { throttle: dist > 8.5 ? 0.92 : 0.05, steer, handbrake: false }, dt, this.buildings, this.props);
-          v.y = groundHeightAt(v.x, v.z);
+          if (dist < 85) policeClose = true;
+          if (dist < 260) {
+            const desiredHeading = Math.atan2(dx, dz);
+            let diff = desiredHeading - v.heading;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const steer = THREE.MathUtils.clamp(diff * 2.4, -1, 1);
+            stepVehiclePhysics(
+              v,
+              { throttle: dist > 8.5 ? 0.92 : 0.05, steer, handbrake: false },
+              dt,
+              this.buildings,
+              this.props,
+              this.spatialIndex,
+            );
+            v.y = groundHeightAt(v.x, v.z);
+          }
           v.sirenPhase += dt * 10;
         } else {
           v.isPoliceChaser = false;
-          stepVehiclePhysics(v, { throttle: 0, steer: 0, handbrake: true }, dt, this.buildings, this.props);
-          v.y = groundHeightAt(v.x, v.z);
+          if (Math.abs(v.speed) > 0.1 || Math.abs(v.lateralVel) > 0.1) {
+            stepVehiclePhysics(
+              v,
+              { throttle: 0, steer: 0, handbrake: true },
+              dt,
+              this.buildings,
+              this.props,
+              this.spatialIndex,
+            );
+            v.y = groundHeightAt(v.x, v.z);
+          }
         }
       }
     }
 
-    // 2-Pass Pairwise OBB-vs-OBB Vehicle Collision Solver (Stops ALL vehicles from passing through each other!)
+    // 2-Pass Pairwise OBB-vs-OBB Vehicle Collision Solver (with broadphase distance early-out for ultra-fast FPS!)
     for (let iter = 0; iter < 2; iter++) {
       for (let i = 0; i < this.vehicles.length; i++) {
+        const a = this.vehicles[i];
+        if (a.destroyed) continue;
         for (let j = i + 1; j < this.vehicles.length; j++) {
-          const a = this.vehicles[i];
           const b = this.vehicles[j];
+          if (b.destroyed) continue;
+          if (Math.abs(a.x - b.x) > 8.5 || Math.abs(a.z - b.z) > 8.5) continue;
           const col = resolveVehicleOBBvsOBB(a, b);
           if (col.hit && iter === 0 && col.impactSpeed > 7) {
             const involvesPlayer = a.isPlayerDriven || b.isPlayerDriven;
@@ -2278,14 +3012,12 @@ export class SolaraWorldEngine {
       }
     }
 
-    // Keep player on-foot outside vehicles after vehicle moves
     if (!activeDriven) {
       const pushed = this.resolveActorWorldAndVehicles(this.player.x, this.player.z, 0.48);
       this.player.x = pushed.x;
       this.player.z = pushed.z;
     }
 
-    // Wanted System Decay
     const wanted = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, policeClose, dt);
     this.player.wantedHeat = wanted.wantedHeat;
     this.player.wantedLevel = wanted.wantedLevel;
@@ -2294,16 +3026,15 @@ export class SolaraWorldEngine {
     // Collectibles
     for (const c of this.collectibles) {
       if (c.collected) continue;
-      const dist = Math.hypot(c.x - this.player.x, c.z - this.player.z);
-      if (dist < 2.8) {
+      if (Math.hypot(c.x - this.player.x, c.z - this.player.z) < 3.0) {
         c.collected = true;
         this.player.cash += c.value;
-        this.stuntBanner = `${c.label.toUpperCase()} +$${c.value}`;
+        this.stuntBanner = `${c.label.toUpperCase()} +₵${c.value}`;
         this.stuntBannerTimer = 2.8;
         this.audio.playPickup();
         const mesh = this.collectibleMeshes.get(c.id);
         if (mesh) mesh.visible = false;
-        for (let k = 0; k < 12; k++) {
+        for (let k = 0; k < 10; k++) {
           this.spawnParticle(
             c.x, c.y, c.z,
             (Math.random() - 0.5) * 6, 3 + Math.random() * 4, (Math.random() - 0.5) * 6,
@@ -2313,19 +3044,19 @@ export class SolaraWorldEngine {
       }
     }
 
-    // Combat Drops (Medkits, Armor, Ammo)
+    // Combat Drops
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       d.life -= dt;
       if (d.life <= 0) {
-        this.scene.remove(d.mesh);
+        this.worldGroup.remove(d.mesh);
         this.drops.splice(i, 1);
         continue;
       }
-      if (Math.hypot(d.x - this.player.x, d.z - this.player.z) < 2.1) {
+      if (Math.hypot(d.x - this.player.x, d.z - this.player.z) < 2.2) {
         if (d.kind === 'medkit') {
-          this.player.health = Math.min(this.player.maxHealth, this.player.health + 38);
-          this.stuntBanner = '+38 HEALTH';
+          this.player.health = Math.min(this.player.maxHealth, this.player.health + 42);
+          this.stuntBanner = '+42 HEALTH';
         } else if (d.kind === 'armor') {
           this.player.armor = Math.min(100, this.player.armor + 40);
           this.stuntBanner = '+40 BODY ARMOR';
@@ -2338,9 +3069,18 @@ export class SolaraWorldEngine {
         }
         this.stuntBannerTimer = 1.6;
         this.audio.playPickup();
-        this.scene.remove(d.mesh);
+        this.worldGroup.remove(d.mesh);
         this.drops.splice(i, 1);
       }
+    }
+
+    // Custom GPS waypoint arrival
+    if (this.customWaypoint && Math.hypot(this.player.x - this.customWaypoint.x, this.player.z - this.customWaypoint.z) < 9.0) {
+      this.customWaypoint = null;
+      this.syncWaypointBeaconPosition();
+      this.stuntBanner = 'ARRIVED AT GPS WAYPOINT';
+      this.stuntBannerTimer = 2.0;
+      this.audio.playPickup();
     }
 
     // Story Waypoint Arrival
@@ -2350,7 +3090,7 @@ export class SolaraWorldEngine {
         this.player.x - activeChapter.targetX,
         this.player.z - activeChapter.targetZ,
       );
-      if (distToObjective < 9.5) {
+      if (distToObjective < 10.0) {
         if (activeDriven) {
           activeDriven.speed = 0;
           activeDriven.lateralVel = 0;
@@ -2366,7 +3106,6 @@ export class SolaraWorldEngine {
       }
     }
 
-    // Audio
     const speedRatio = activeDriven
       ? Math.min(1, Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed)
       : 0;
@@ -2382,6 +3121,7 @@ export class SolaraWorldEngine {
 
   private explodeVehicle(v: VehicleState) {
     v.destroyed = true;
+    v.driverEliminated = true;
     v.respawnTimer = 28;
     v.speed = 0;
     v.lateralVel = 0;
@@ -2392,7 +3132,7 @@ export class SolaraWorldEngine {
     this.camState.trauma = Math.min(1, this.camState.trauma + 0.75);
     this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 24);
 
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 20; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 3 + Math.random() * 10;
       this.spawnParticle(
@@ -2403,7 +3143,6 @@ export class SolaraWorldEngine {
       );
     }
 
-    // Blast damage to nearby peds & player
     for (const ped of this.peds) {
       if (!ped.alive) continue;
       const d = Math.hypot(ped.x - v.x, ped.z - v.z);
@@ -2449,11 +3188,21 @@ export class SolaraWorldEngine {
     }
 
     const spec = WEAPON_SPECS[wId];
+    const dmgMult = CHARACTER_PROFILES[this.characterId].damageMult;
     this.fireCooldown = spec.fireInterval;
     this.aimAnimTimer = spec.isMelee ? 0.28 : 0.55;
     this.recoilKick = spec.isMelee ? 0.6 : 1.0;
 
-    // Soft aim-assist toward nearest alive ped inside camera forward cone
+    if (this.activeInterior) {
+      this.player.heading = this.camState.yaw;
+      this.audio.playWeaponFire(wId);
+      if (!spec.isMelee) this.ammo[wId] = Math.max(0, this.ammo[wId] - 1);
+      if (this.activeInterior.shopType === 'bank' && !this.activeInterior.robbed) {
+        this.interactInterior('rob');
+      }
+      return;
+    }
+
     let aimYaw = this.camState.yaw;
     let bestScore = spec.range + 1;
     const camFwdX = Math.sin(this.camState.yaw);
@@ -2475,11 +3224,10 @@ export class SolaraWorldEngine {
     this.audio.playWeaponFire(wId);
 
     if (spec.isMelee) {
-      // 3-Hit Melee Combo with Forward Lunge!
       this.meleeStep = (this.meleeStep % 3) + 1;
       this.meleeComboTimer = 0.85;
       const isFinisher = this.meleeStep === 3;
-      const dmg = isFinisher ? 54 : this.meleeStep === 2 ? 38 : spec.damage;
+      const dmg = Math.round((isFinisher ? 54 : this.meleeStep === 2 ? 38 : spec.damage) * dmgMult);
 
       const fwdX = Math.sin(aimYaw);
       const fwdZ = Math.cos(aimYaw);
@@ -2533,11 +3281,10 @@ export class SolaraWorldEngine {
         true,
         muzzleX, muzzleY, muzzleZ,
         Math.sin(yaw) * spec.projectileSpeed, vy, Math.cos(yaw) * spec.projectileSpeed,
-        spec.damage, life,
+        Math.round(spec.damage * dmgMult), life,
       );
     }
 
-    // Gunshots alert nearby armed squads & police within wider 42m combat radius
     this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 4);
     for (const ped of this.peds) {
       if (!ped.alive || ped.hostile) continue;
@@ -2585,22 +3332,33 @@ export class SolaraWorldEngine {
       ped.alive = false;
       ped.hostile = false;
       ped.fleeing = false;
-      ped.respawnTimer = 11;
+      ped.respawnTimer = ped.linkedVehicleId ? 9999 : 14;
       this.kills += 1;
       this.comboCount += 1;
       this.comboResetTimer = 5.5;
-      const reward = ped.personality === 'enforcer' ? 260 : ped.personality === 'police' ? 220 : 140;
+      const reward = ped.personality === 'enforcer' ? 280 : ped.personality === 'police' ? 240 : 150;
       this.player.cash += reward;
       const refillId: WeaponId = this.currentWeapon === 'fists' ? 'pistol' : this.currentWeapon;
       this.ammo[refillId] += 12;
-      this.stuntBanner = this.comboCount > 1
-        ? `${this.comboCount}x COMBO ELIMINATED +$${reward}`
-        : `ELIMINATED +$${reward}`;
-      this.stuntBannerTimer = 2.0;
+
+      if (ped.linkedVehicleId) {
+        const linkedVeh = this.vehicles.find((v) => v.id === ped.linkedVehicleId);
+        if (linkedVeh) {
+          linkedVeh.driverEliminated = true;
+          this.stuntBanner = `DRIVER KILLED +₵${reward} — PRESS F TO STEAL ${linkedVeh.spec.name.toUpperCase()}!`;
+        } else {
+          this.stuntBanner = `ELIMINATED +₵${reward}`;
+        }
+      } else {
+        this.stuntBanner =
+          this.comboCount > 1
+            ? `${this.comboCount}x COMBO ELIMINATED +₵${reward}`
+            : `ELIMINATED +₵${reward}`;
+      }
+      this.stuntBannerTimer = 2.4;
       this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (ped.personality === 'police' ? 22 : 12));
       this.audio.playPickup();
 
-      // Drop Medkit / Armor / Ammo crates for sustained gunfights
       const roll = Math.random();
       if (roll < 0.34) this.spawnCombatDrop(ped.x, ped.z, 'medkit');
       else if (roll < 0.64) this.spawnCombatDrop(ped.x, ped.z, 'armor');
@@ -2619,7 +3377,6 @@ export class SolaraWorldEngine {
       ped.fleeing = true;
     }
 
-    // Witness rally across wider 36m zone for dynamic squad firefights
     for (const other of this.peds) {
       if (!other.alive || other.id === ped.id || other.hostile) continue;
       if (Math.hypot(other.x - ped.x, other.z - ped.z) < 36) {
@@ -2638,6 +3395,7 @@ export class SolaraWorldEngine {
   private stepPedsAndCombat(dt: number, activeDriven: VehicleState | null) {
     for (const ped of this.peds) {
       if (!ped.alive) {
+        if (ped.linkedVehicleId) continue;
         ped.respawnTimer -= dt;
         if (ped.respawnTimer <= 0) {
           ped.alive = true;
@@ -2663,7 +3421,9 @@ export class SolaraWorldEngine {
       const dzP = this.player.z - ped.z;
       const distP = Math.hypot(dxP, dzP);
 
-      // Police & Enforcers engage across wide range when wanted level > 0
+      // Skip far-away NPC AI when > 155m from player (saves massive CPU!)
+      if (distP > 155 && !ped.hostile) continue;
+
       if (
         (ped.personality === 'police' || (ped.personality === 'enforcer' && this.player.wantedLevel >= 2)) &&
         this.player.wantedLevel > 0 &&
@@ -2696,7 +3456,6 @@ export class SolaraWorldEngine {
           ped.z = col.z;
           ped.walkCycle += moveSpd * dt * 1.9;
         } else if (distP <= 18 && distP > 2.2) {
-          // Tactical combat strafe!
           const dirSign = Math.sin(this.elapsedSec * 0.9 + ped.id) >= 0 ? 1 : -1;
           const strafeAng = ped.heading + dirSign * Math.PI * 0.5;
           const col = this.resolveActorWorldAndVehicles(
@@ -2709,14 +3468,13 @@ export class SolaraWorldEngine {
           ped.walkCycle += 2.8 * dt * 2.0;
         }
 
-        // Melee punch if close, otherwise sustained burst gunfire!
         ped.fireCooldown -= dt;
         if (distP <= 2.4 && ped.fireCooldown <= 0 && !activeDriven) {
           ped.fireCooldown = 0.75;
           ped.meleeTimer = 0.3;
           this.applyPlayerDamage(12);
           this.audio.playMeleeHit(false);
-        } else if (ped.fireCooldown <= 0 && distP < 68 && distP > 2.0) {
+        } else if (ped.fireCooldown <= 0 && distP < 68 && distP > 2.0 && ped.weapon !== 'fists') {
           if (ped.burstLeft <= 0) {
             ped.burstLeft = ped.weapon === 'smg' || ped.weapon === 'rifle' ? 3 : 2;
           }
@@ -2736,7 +3494,7 @@ export class SolaraWorldEngine {
             1.05,
           );
           this.spawnParticle(mx, pedY, mz, Math.sin(shotYaw) * 3, 0.4, Math.cos(shotYaw) * 3, 0xff5533, 0.25, 0.12);
-          this.audio.playWeaponFire(ped.weapon === 'fists' ? 'pistol' : ped.weapon);
+          this.audio.playWeaponFire(ped.weapon);
         }
       } else if (ped.fleeing && ped.staggerTimer <= 0) {
         const awayYaw = Math.atan2(-dxP, -dzP);
@@ -2751,8 +3509,13 @@ export class SolaraWorldEngine {
         ped.z = col.z;
         ped.walkCycle += fleeSpd * dt * 2.1;
         if (distP > 55) ped.fleeing = false;
-      } else if (ped.staggerTimer <= 0) {
-        const target = ped.route[ped.waypointIdx];
+      } else if (ped.personality === 'trader') {
+        // Traders face nearby player warmly when close!
+        if (distP < 12) {
+          ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 6, dt);
+        }
+      } else if (ped.staggerTimer <= 0 && ped.route.length > 0) {
+        const target = ped.route[ped.waypointIdx % ped.route.length];
         const dx = target[0] - ped.x;
         const dz = target[1] - ped.z;
         if (Math.hypot(dx, dz) < 1.6) ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
@@ -2767,7 +3530,6 @@ export class SolaraWorldEngine {
         ped.walkCycle += ped.speed * dt * 2.1;
       }
 
-      // Vehicle impact hit on ped
       if (activeDriven && Math.abs(activeDriven.speed) > 6.5) {
         if (Math.hypot(activeDriven.x - ped.x, activeDriven.z - ped.z) < 1.85) {
           this.damagePed(ped, 140, Math.sin(activeDriven.heading), Math.cos(activeDriven.heading), true);
@@ -2776,11 +3538,12 @@ export class SolaraWorldEngine {
       }
     }
 
-    // Actor-vs-Actor Separation (Player vs Peds & Ped vs Ped so characters never pass through each other!)
+    // Actor-vs-Actor Separation (only for nearby peds within 80m)
     const minSep = 0.84;
     for (let i = 0; i < this.peds.length; i++) {
       const a = this.peds[i];
       if (!a.alive) continue;
+      if (Math.abs(this.player.x - a.x) > 85 || Math.abs(this.player.z - a.z) > 85) continue;
 
       if (!activeDriven) {
         const dx = this.player.x - a.x;
@@ -2802,6 +3565,7 @@ export class SolaraWorldEngine {
         if (!b.alive) continue;
         const dx = b.x - a.x;
         const dz = b.z - a.z;
+        if (Math.abs(dx) > minSep || Math.abs(dz) > minSep) continue;
         const dist = Math.hypot(dx, dz);
         if (dist < minSep && dist > 1e-4) {
           const push = (minSep - dist) * 0.5;
@@ -2815,7 +3579,7 @@ export class SolaraWorldEngine {
       }
     }
 
-    // Step Projectiles (Swept collision against Buildings, Props, Terrain, Vehicles, Peds, Player)
+    // Step Projectiles (Buildings, Props, Terrain, Vehicles + Driver Shoot-Out, Peds, Player)
     for (const proj of this.projectilePool) {
       if (!proj.active) continue;
       proj.life -= dt;
@@ -2833,26 +3597,43 @@ export class SolaraWorldEngine {
       const segZ = proj.z - prevZ;
       const segLenSq = segX * segX + segZ * segZ || 1e-6;
 
-      // Building, prop, or terrain hit
-      const bCol = resolveCircleRectCollisions(proj.x, proj.z, 0.12, this.buildings, this.props);
+      const bCol = resolveCircleRectCollisions(proj.x, proj.z, 0.12, this.buildings, this.props, this.spatialIndex);
       if (bCol.hit || proj.y < groundHeightAt(proj.x, proj.z)) {
         proj.active = false;
         this.spawnParticle(proj.x, proj.y, proj.z, 0, 2, 0, 0xfbbf24, 0.22, 0.25);
         continue;
       }
 
-      // Vehicle collision check for bullets (bullets hit cars and spark instead of passing through!)
       let hitVeh = false;
       for (const v of this.vehicles) {
         if (proj.fromPlayer && v.isPlayerDriven) continue;
-        if (proj.y > v.y + v.spec.height + 0.3 || proj.y < v.y - 0.1) continue;
+        if (Math.abs(v.x - proj.x) > 5.5 || Math.abs(v.z - proj.z) > 5.5) continue;
+        if (proj.y > v.y + v.spec.height + 0.35 || proj.y < v.y - 0.1) continue;
         const vCol = resolveCircleVsVehicleOBB(proj.x, proj.z, 0.16, v);
         if (vCol.hit) {
           proj.active = false;
           hitVeh = true;
           this.spawnParticle(proj.x, proj.y, proj.z, (Math.random() - 0.5) * 4, 2.5, (Math.random() - 0.5) * 4, 0xfef08a, 0.26, 0.28);
+
+          // Player shooting an occupied car's driver through windshield/cab!
+          if (proj.fromPlayer && v.hasDriver && !v.driverEliminated && proj.y >= v.y + 0.72) {
+            v.driverHp -= Math.round(proj.damage * 1.15);
+            this.spawnParticle(v.x, v.y + 1.25, v.z, (Math.random() - 0.5) * 3, 2.5, (Math.random() - 0.5) * 3, 0xef4444, 0.32, 0.4);
+            this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 8);
+            if (v.driverHp <= 0) {
+              v.driverEliminated = true;
+              v.isNpcTraffic = false;
+              v.isPoliceChaser = false;
+              this.kills += 1;
+              this.player.cash += 150;
+              this.audio.playPickup();
+              this.stuntBanner = `DRIVER ELIMINATED +₵150 — CAR READY TO STEAL!`;
+              this.stuntBannerTimer = 2.6;
+            }
+          }
+
           if (!v.destroyed) {
-            v.health = Math.max(0, v.health - Math.round(proj.damage * 0.45));
+            v.health = Math.max(0, v.health - Math.round(proj.damage * 0.42));
             if (v.health <= 0) this.explodeVehicle(v);
           }
           break;
@@ -2863,6 +3644,7 @@ export class SolaraWorldEngine {
       if (proj.fromPlayer) {
         for (const ped of this.peds) {
           if (!ped.alive) continue;
+          if (Math.abs(ped.x - proj.x) > 8 || Math.abs(ped.z - proj.z) > 8) continue;
           const t = THREE.MathUtils.clamp(
             ((ped.x - prevX) * segX + (ped.z - prevZ) * segZ) / segLenSq,
             0, 1,
@@ -2917,15 +3699,14 @@ export class SolaraWorldEngine {
     const sprinting = speed > 7.5;
     const legAmp = sprinting ? 0.85 : 0.58;
 
-    // Subtle idle breathing + hip bob while running
-    const bobY = moving ? Math.abs(Math.sin(walkCycle)) * (sprinting ? 0.08 : 0.045) : Math.sin(this.elapsedSec * 2.4) * 0.012;
+    const bobY = moving
+      ? Math.abs(Math.sin(walkCycle)) * (sprinting ? 0.08 : 0.045)
+      : Math.sin(this.elapsedSec * 2.4) * 0.012;
     rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.92 + bobY, 16, dt);
 
-    // Torso forward sprint lean & hit stagger back-lean
     const targetTorsoX = staggered ? -0.32 : sprinting ? 0.18 : aiming ? 0.06 : 0;
     rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, targetTorsoX, 14, dt);
 
-    // Legs & Knees
     const targetLLeg = !grounded ? -0.45 : stride * legAmp;
     const targetRLeg = !grounded ? 0.32 : -stride * legAmp;
     rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, targetLLeg, 16, dt);
@@ -2936,9 +3717,7 @@ export class SolaraWorldEngine {
     rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, targetLShin, 16, dt);
     rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, targetRShin, 16, dt);
 
-    // Arms, Elbows & Torso Twist for Melee Combo vs Aiming vs Running
     if (aiming && isMelee) {
-      // 3-Hit Boxing / Martial Combo!
       const twist = meleeStep === 1 ? -0.45 : meleeStep === 2 ? 0.55 : -0.85;
       rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, twist, 18, dt);
       if (meleeStep === 1) {
@@ -2952,7 +3731,6 @@ export class SolaraWorldEngine {
         rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.45, 18, dt);
         rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -1.2, 18, dt);
       } else {
-        // Heavy finisher uppercut/hook
         rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -Math.PI * 0.78, 24, dt);
         rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.45, 24, dt);
         rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -Math.PI * 0.45, 20, dt);
@@ -2975,64 +3753,129 @@ export class SolaraWorldEngine {
   }
 
   private updateSceneVisuals(dt: number) {
-    this.oceanShaderUniforms.uTime.value = this.elapsedSec;
-    this.updateShadowFrustumCenter();
-
-    // Sync Pedestrians
-    for (const ped of this.peds) {
-      if (this.phase === 'title') {
-        const target = ped.route[ped.waypointIdx];
-        const dx = target[0] - ped.x;
-        const dz = target[1] - ped.z;
-        if (Math.hypot(dx, dz) < 1.6) ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
-        ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
-        ped.x += Math.sin(ped.heading) * ped.speed * dt;
-        ped.z += Math.cos(ped.heading) * ped.speed * dt;
-        ped.walkCycle += ped.speed * dt * 2.1;
+    this.riverShaderUniforms.uTime.value = this.elapsedSec;
+    if (!this.activeInterior) {
+      this.updateShadowFrustumCenter();
+    } else {
+      // Animate interior disco floor lights & clerk idle bob
+      const stage = this.activeInterior.stage;
+      stage.clerkRig.hips.position.y = 0.92 + Math.sin(this.elapsedSec * 2.2) * 0.015;
+      for (let i = 0; i < stage.discoLights.length; i++) {
+        const mat = stage.discoLights[i].material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = 0.8 + 0.9 * Math.sin(this.elapsedSec * 6 + i * 1.4);
       }
+    }
 
-      if (!ped.alive) {
-        ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z) + 0.16, ped.z);
+    // Distance-Culled Pedestrian Visual Updates (Super fast 60 FPS across 40+ NPCs!)
+    if (!this.activeInterior) {
+      const refX = this.phase === 'title' ? 0 : this.player.x;
+      const refZ = this.phase === 'title' ? 0 : this.player.z;
+
+      for (const ped of this.peds) {
+        if (this.phase === 'title' && ped.personality !== 'trader' && ped.route.length > 0) {
+          const target = ped.route[ped.waypointIdx % ped.route.length];
+          const dx = target[0] - ped.x;
+          const dz = target[1] - ped.z;
+          if (Math.hypot(dx, dz) < 1.6) ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
+          ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
+          ped.x += Math.sin(ped.heading) * ped.speed * dt;
+          ped.z += Math.cos(ped.heading) * ped.speed * dt;
+          ped.walkCycle += ped.speed * dt * 2.1;
+        }
+
+        const distSq = (ped.x - refX) ** 2 + (ped.z - refZ) ** 2;
+        if (distSq > 145 * 145) {
+          ped.rig.group.visible = false;
+          continue;
+        }
+        ped.rig.group.visible = true;
+
+        if (!ped.alive) {
+          ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z) + 0.16, ped.z);
+          ped.rig.group.rotation.y = ped.heading;
+          ped.rig.group.rotation.x = THREE.MathUtils.damp(ped.rig.group.rotation.x, -Math.PI / 2, 12, dt);
+          continue;
+        }
+
+        ped.rig.group.rotation.x = 0;
+        ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z), ped.z);
         ped.rig.group.rotation.y = ped.heading;
-        ped.rig.group.rotation.x = THREE.MathUtils.damp(ped.rig.group.rotation.x, -Math.PI / 2, 12, dt);
-        continue;
+
+        if (distSq < 78 * 78) {
+          this.animateCharacterRig(
+            ped.rig,
+            ped.walkCycle,
+            ped.fleeing ? 5.0 : ped.speed,
+            ped.hostile || ped.aimAnimTimer > 0 || ped.meleeTimer > 0,
+            ped.aimAnimTimer > 0.25 ? 0.8 : 0,
+            ped.meleeTimer > 0,
+            1,
+            ped.staggerTimer > 0,
+            true,
+            dt,
+          );
+        }
       }
 
-      ped.rig.group.rotation.x = 0;
-      ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z), ped.z);
-      ped.rig.group.rotation.y = ped.heading;
-      this.animateCharacterRig(
-        ped.rig,
-        ped.walkCycle,
-        ped.fleeing ? 5.0 : ped.speed,
-        ped.hostile || ped.aimAnimTimer > 0 || ped.meleeTimer > 0,
-        ped.aimAnimTimer > 0.25 ? 0.8 : 0,
-        ped.meleeTimer > 0,
-        1,
-        ped.staggerTimer > 0,
-        true,
-        dt,
-      );
-    }
-
-    // Sync Collectibles & Drops
-    for (const c of this.collectibles) {
-      if (c.collected) continue;
-      const mesh = this.collectibleMeshes.get(c.id);
-      if (mesh) {
-        mesh.rotation.y = this.elapsedSec * 2.2;
-        mesh.position.y = c.y + Math.sin(this.elapsedSec * 3.0 + c.x) * 0.16;
+      for (const c of this.collectibles) {
+        if (c.collected) continue;
+        const mesh = this.collectibleMeshes.get(c.id);
+        if (mesh) {
+          mesh.rotation.y = this.elapsedSec * 2.2;
+          mesh.position.y = c.y + Math.sin(this.elapsedSec * 3.0 + c.x) * 0.16;
+        }
       }
-    }
-    for (const d of this.drops) {
-      d.mesh.rotation.y = this.elapsedSec * 2.6;
-      d.mesh.position.y = d.y + Math.sin(this.elapsedSec * 3.5 + d.id) * 0.12;
-    }
+      for (const d of this.drops) {
+        d.mesh.rotation.y = this.elapsedSec * 2.6;
+        d.mesh.position.y = d.y + Math.sin(this.elapsedSec * 3.5 + d.id) * 0.12;
+      }
 
-    if (this.waypointBeacon && this.waypointBeacon.visible) {
-      this.waypointBeacon.rotation.y = this.elapsedSec * 1.4;
-      const pulse = 1 + Math.sin(this.elapsedSec * 3.5) * 0.12;
-      this.waypointBeacon.scale.set(pulse, 1, pulse);
+      if (this.waypointBeacon && this.waypointBeacon.visible) {
+        this.waypointBeacon.rotation.y = this.elapsedSec * 1.4;
+        const pulse = 1 + Math.sin(this.elapsedSec * 3.5) * 0.12;
+        this.waypointBeacon.scale.set(pulse, 1, pulse);
+      }
+
+      for (const v of this.vehicles) {
+        const rig = this.vehicleRigs.get(v.id);
+        if (!rig) continue;
+        const d2 = (v.x - refX) ** 2 + (v.z - refZ) ** 2;
+        if (!v.isPlayerDriven && d2 > 225 * 225) {
+          rig.group.visible = false;
+          continue;
+        }
+        rig.group.visible = true;
+        rig.driverHead.visible = v.hasDriver && !v.driverEliminated && !v.isPlayerDriven && !v.destroyed;
+        rig.group.position.set(v.x, v.y, v.z);
+        rig.group.rotation.y = v.heading;
+
+        const bodyRoll = -v.steerAngle * Math.min(1, Math.abs(v.speed) / 22) * 0.11;
+        rig.chassisGroup.rotation.z = THREE.MathUtils.damp(
+          rig.chassisGroup.rotation.z,
+          bodyRoll + v.rollAngle,
+          9,
+          dt,
+        );
+        rig.chassisGroup.rotation.x = THREE.MathUtils.damp(
+          rig.chassisGroup.rotation.x,
+          v.pitchAngle,
+          10,
+          dt,
+        );
+
+        for (const pivot of rig.frontSteerPivots) {
+          pivot.rotation.y = v.steerAngle;
+        }
+        for (const w of rig.wheels) {
+          w.rotation.x = v.wheelSpin;
+        }
+        if (rig.sirenRed && rig.sirenBlue) {
+          const active = !v.destroyed && (v.isPoliceChaser || (v.isPlayerDriven && v.spec.isPolice));
+          const flash = active && Math.sin(this.elapsedSec * 16) > 0;
+          (rig.sirenRed.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? (flash ? 3.5 : 0.2) : 0.4;
+          (rig.sirenBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? (!flash ? 3.5 : 0.2) : 0.4;
+        }
+      }
     }
 
     // Sync Player Rig
@@ -3054,42 +3897,7 @@ export class SolaraWorldEngine {
       dt,
     );
 
-    // Sync Vehicle Rigs (including slope Pitch & Roll suspension!)
-    for (const v of this.vehicles) {
-      const rig = this.vehicleRigs.get(v.id);
-      if (!rig) continue;
-      rig.group.position.set(v.x, v.y, v.z);
-      rig.group.rotation.y = v.heading;
-
-      const bodyRoll = -v.steerAngle * Math.min(1, Math.abs(v.speed) / 22) * 0.11;
-      rig.chassisGroup.rotation.z = THREE.MathUtils.damp(
-        rig.chassisGroup.rotation.z,
-        bodyRoll + v.rollAngle,
-        9,
-        dt,
-      );
-      rig.chassisGroup.rotation.x = THREE.MathUtils.damp(
-        rig.chassisGroup.rotation.x,
-        v.pitchAngle,
-        10,
-        dt,
-      );
-
-      for (const pivot of rig.frontSteerPivots) {
-        pivot.rotation.y = v.steerAngle;
-      }
-      for (const w of rig.wheels) {
-        w.rotation.x = v.wheelSpin;
-      }
-      if (rig.sirenRed && rig.sirenBlue) {
-        const active = !v.destroyed && (v.isPoliceChaser || (v.isPlayerDriven && v.spec.isPolice));
-        const flash = active && Math.sin(this.elapsedSec * 16) > 0;
-        (rig.sirenRed.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? (flash ? 3.5 : 0.2) : 0.4;
-        (rig.sirenBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? (!flash ? 3.5 : 0.2) : 0.4;
-      }
-    }
-
-    // Update Pooled Particles
+    // Pooled Particles
     for (let i = 0; i < this.particlePool.length; i++) {
       const p = this.particlePool[i];
       if (!p.active) {
@@ -3120,7 +3928,7 @@ export class SolaraWorldEngine {
     this.particleInstanced.instanceMatrix.needsUpdate = true;
     if (this.particleInstanced.instanceColor) this.particleInstanced.instanceColor.needsUpdate = true;
 
-    // Update Pooled Projectiles
+    // Pooled Projectiles
     for (let i = 0; i < this.projectilePool.length; i++) {
       const pr = this.projectilePool[i];
       if (!pr.active) {
@@ -3145,17 +3953,18 @@ export class SolaraWorldEngine {
   private updateCamera(dt: number) {
     if (this.phase === 'title') {
       const t = this.elapsedSec * 0.14;
-      const camX = 36 + Math.sin(t) * 32;
+      const camX = 32 + Math.sin(t) * 44;
       const camZ = Math.cos(t * 0.7) * 95;
       const camY = 18 + Math.sin(t * 1.3) * 5;
       this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(-35, 8, camZ * 0.35 - 15);
+      this.camera.lookAt(-20, 8, camZ * 0.35 - 10);
       return;
     }
 
-    const activeDriven = this.player.drivenVehicleId
-      ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) ?? null
-      : null;
+    const activeDriven =
+      this.player.drivenVehicleId && !this.activeInterior
+        ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) ?? null
+        : null;
 
     const focus = this.getPlayerWorldFocus();
     let dist = 5.4;
@@ -3183,6 +3992,10 @@ export class SolaraWorldEngine {
       }
       const speedFov = 60 + Math.min(18, (Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed) * 18);
       this.camState.fov = THREE.MathUtils.damp(this.camState.fov, speedFov, 5, dt);
+    } else if (this.activeInterior) {
+      dist = 3.6;
+      height = 1.55 + this.camState.pitchOffset * 1.8;
+      this.camState.fov = THREE.MathUtils.damp(this.camState.fov, 64, 6, dt);
     } else {
       dist = 4.9;
       height = 2.1 + this.camState.pitchOffset * 3.5;
@@ -3198,8 +4011,13 @@ export class SolaraWorldEngine {
     let desiredZ = focus.z - Math.cos(targetYaw) * dist;
     let desiredY = focus.y + height;
 
-    if (dist > 0.5) {
-      const col = resolveCircleRectCollisions(desiredX, desiredZ, 0.85, this.buildings, []);
+    if (this.activeInterior) {
+      const s = this.activeInterior.stage;
+      desiredX = THREE.MathUtils.clamp(desiredX, -s.halfW + 0.25, s.halfW - 0.25);
+      desiredZ = THREE.MathUtils.clamp(desiredZ, -s.halfD + 0.25, s.halfD - 0.25);
+      desiredY = THREE.MathUtils.clamp(desiredY, 1.3, 5.2);
+    } else if (dist > 0.5) {
+      const col = resolveCircleRectCollisions(desiredX, desiredZ, 0.85, this.buildings, [], this.spatialIndex);
       if (col.hit) {
         desiredX = THREE.MathUtils.lerp(focus.x, col.x, 0.88);
         desiredZ = THREE.MathUtils.lerp(focus.z, col.z, 0.88);
@@ -3237,30 +4055,58 @@ export class SolaraWorldEngine {
   }
 
   private emitHud() {
-    const activeDriven = this.player.drivenVehicleId
-      ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) ?? null
-      : null;
-    const near = !activeDriven ? this.findNearestVehicle() : null;
-    const nearBldg = !activeDriven ? this.findNearestEnterableBuilding() : null;
+    const activeDriven =
+      this.player.drivenVehicleId && !this.activeInterior
+        ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) ?? null
+        : null;
+    const near = !activeDriven && !this.activeInterior ? this.findNearestVehicle() : null;
+    const nearBldg = !activeDriven && !this.activeInterior ? this.findNearestEnterableBuilding() : null;
+    const nearTrader = !activeDriven && !this.activeInterior ? this.findNearestTrader() : null;
     const speedMph = activeDriven ? Math.round(Math.abs(activeDriven.speed) * 2.237) : 0;
 
+    const charProfile = CHARACTER_PROFILES[this.characterId];
     const lifeCfg = LIFE_PATHS[this.story.lifePathId];
     const ch = this.getCurrentChapter();
-    const nav = ch
-      ? computeWaypointNav(this.player.x, this.player.z, this.player.heading, ch.targetX, ch.targetZ)
+    const wp = this.getActiveWaypoint();
+    const nav = wp
+      ? computeWaypointNav(this.player.x, this.player.z, this.player.heading, wp.x, wp.z)
       : { distanceMeters: 0, bearingDeg: 0 };
+
+    let interiorHud: ActiveInteriorState | null = null;
+    if (this.activeInterior) {
+      const s = this.activeInterior.stage;
+      interiorHud = {
+        buildingId: this.activeInterior.building.id,
+        label: this.activeInterior.building.label ?? 'Interior',
+        shopType: this.activeInterior.shopType,
+        robbed: this.activeInterior.robbed,
+        canInteractCounter: Math.hypot(this.player.x - s.counterX, this.player.z - s.counterZ) < 3.6,
+        atExitDoor: Math.hypot(this.player.x - s.exitX, this.player.z - s.exitZ) < 2.6,
+      };
+    }
+
+    const worldPlayerX = this.activeInterior ? this.activeInterior.exitWorldX : this.player.x;
+    const worldPlayerZ = this.activeInterior ? this.activeInterior.exitWorldZ : this.player.z;
 
     this.onHudUpdate({
       phase: this.phase,
       mode: activeDriven ? 'driving' : 'onfoot',
-      district: getDistrictName(this.player.x, this.player.z),
+      characterId: this.characterId,
+      characterName: charProfile.name,
+      district: this.activeInterior
+        ? `${this.activeInterior.building.label ?? 'Indoor'} · Inside`
+        : getDistrictName(this.player.x, this.player.z),
       timeOfDay: this.timeOfDay,
       cameraMode: this.cameraMode,
+      graphicsQuality: this.graphicsQuality,
       speedMph,
       gear: activeDriven ? speedToGear(speedMph, activeDriven.speed < -0.5) : 'N',
       vehicleName: activeDriven ? activeDriven.spec.name : null,
       nearbyVehicleName: near ? near.spec.name : null,
+      nearbyVehicleNeedsKill: Boolean(near && near.hasDriver && !near.driverEliminated),
       enterableBuildingName: nearBldg ? (nearBldg.label ?? 'Enterable Building') : null,
+      nearbyTraderName: nearTrader ? (nearTrader.traderName ?? 'Market Trader') : null,
+      interior: interiorHud,
       mapOpen: this.mapOpen,
       health: Math.round((this.player.health / this.player.maxHealth) * 100),
       armor: Math.round(this.player.armor),
@@ -3291,22 +4137,22 @@ export class SolaraWorldEngine {
         chaptersTotal: lifeCfg.chapters.length,
         completed: this.story.completed,
         reputation: this.story.reputation,
-        chapterTitle: ch ? ch.title : this.story.completed && lifeCfg.chapters.length > 0 ? 'Story Complete' : 'Free Roam',
-        objective: ch
-          ? ch.objective
-          : this.story.completed && lifeCfg.chapters.length > 0
-            ? 'Explore Solara Coast or switch life paths in Pause'
-            : 'Explore Downtown, Redrock Canyon, Pinecrest & Port Aurelia',
-        locationName: ch ? ch.locationName : 'Solara Coast',
-        targetX: ch ? ch.targetX : 0,
-        targetZ: ch ? ch.targetZ : 0,
+        chapterTitle: ch ? ch.title : this.story.completed && lifeCfg.chapters.length > 0 ? 'Story Complete' : 'Ghana Free Roam',
+        objective: this.customWaypoint
+          ? `Follow GPS pin to ${getDistrictName(this.customWaypoint.x, this.customWaypoint.z)}`
+          : ch
+            ? ch.objective
+            : 'Explore Accra, Kumasi, Tamale, Takoradi, Tema & Aburi',
+        locationName: ch ? ch.locationName : 'Ghana',
+        targetX: wp ? wp.x : 0,
+        targetZ: wp ? wp.z : 0,
         distanceMeters: nav.distanceMeters,
         bearingDeg: nav.bearingDeg,
         pendingBeat: this.story.pendingBeat,
       },
       minimap: {
-        playerX: this.player.x,
-        playerZ: this.player.z,
+        playerX: worldPlayerX,
+        playerZ: worldPlayerZ,
         heading: this.player.heading,
         vehicles: this.vehicles.map((v) => ({
           x: v.x,
@@ -3316,7 +4162,8 @@ export class SolaraWorldEngine {
           destroyed: v.destroyed,
         })),
         collectibles: this.collectibles.filter((c) => !c.collected).map((c) => ({ x: c.x, z: c.z })),
-        waypoint: ch ? { x: ch.targetX, z: ch.targetZ } : null,
+        enterables: this.enterableMinimapCache,
+        waypoint: wp,
       },
     });
   }
@@ -3348,7 +4195,6 @@ export class SolaraWorldEngine {
     if (this.phase !== 'paused' && this.phase !== 'story-choice' && this.phase !== 'gameover') {
       this.elapsedSec += dt;
       if (this.phase === 'playing') {
-        // Fixed-timestep physics accumulator for rock-solid smooth physics & zero tunneling
         this.simAccumSec = Math.min(this.simAccumSec + dt, FIXED_DT * 4);
         while (this.simAccumSec >= FIXED_DT) {
           this.stepSimulation(FIXED_DT);

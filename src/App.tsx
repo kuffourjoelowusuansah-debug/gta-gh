@@ -3,32 +3,38 @@ import { GameHud, TouchModePref } from './components/GameHud';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { TouchControls } from './components/TouchControls';
-import { LIFE_PATHS } from './game/storyData';
-import type { GamePhase, HudSnapshot, LifePathId, TimeOfDay } from './game/types';
-import { SolaraWorldEngine } from './game/WorldEngine';
+import { CHARACTER_PROFILES, LIFE_PATHS } from './game/storyData';
+import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay } from './game/types';
+import { GhanaWorldEngine } from './game/WorldEngine';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
   mode: 'onfoot',
-  district: 'Paloma Boulevard',
+  characterId: 'kwame',
+  characterName: CHARACTER_PROFILES.kwame.name,
+  district: 'Osu Oxford St · Accra',
   timeOfDay: 'golden',
   cameraMode: 'chase-far',
+  graphicsQuality: 'balanced',
   speedMph: 0,
   gear: 'N',
   vehicleName: null,
   nearbyVehicleName: null,
+  nearbyVehicleNeedsKill: false,
   enterableBuildingName: null,
+  nearbyTraderName: null,
+  interior: null,
   mapOpen: false,
   health: 100,
   armor: 50,
   stamina: 100,
-  cash: 3500,
+  cash: 4500,
   kills: 0,
   comboCount: 0,
   hostilesNearby: 0,
   weaponId: 'pistol',
   weaponName: '9mm Tactical Pistol',
-  ammo: 64,
+  ammo: 96,
   damageFlash: 0,
   wantedLevel: 0,
   wantedHeat: 0,
@@ -36,7 +42,7 @@ const INITIAL_HUD: HudSnapshot = {
   postcardsFound: 0,
   postcardsTotal: 12,
   radioOn: false,
-  radioStation: 'Wave 104.2 Solara FM',
+  radioStation: 'Joy 99.7 Accra FM',
   muted: false,
   stuntBanner: null,
   story: {
@@ -51,16 +57,17 @@ const INITIAL_HUD: HudSnapshot = {
     locationName: LIFE_PATHS.racer.chapters[0].locationName,
     targetX: LIFE_PATHS.racer.chapters[0].targetX,
     targetZ: LIFE_PATHS.racer.chapters[0].targetZ,
-    distanceMeters: 74,
+    distanceMeters: 104,
     bearingDeg: 0,
     pendingBeat: null,
   },
   minimap: {
     playerX: 8.5,
-    playerZ: 6.2,
-    heading: -0.45,
+    playerZ: 6.5,
+    heading: -0.4,
     vehicles: [],
     collectibles: [],
+    enterables: [],
     waypoint: {
       x: LIFE_PATHS.racer.chapters[0].targetX,
       z: LIFE_PATHS.racer.chapters[0].targetZ,
@@ -77,12 +84,12 @@ function detectPhoneOrTouchViewport(): boolean {
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<SolaraWorldEngine | null>(null);
+  const engineRef = useRef<GhanaWorldEngine | null>(null);
 
   const autostart =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1';
 
-  const [selectedLife, setSelectedLife] = useState<LifePathId>('racer');
+  const [selectedCharacter, setSelectedCharacter] = useState<CharacterId>('kwame');
   const [phase, setPhase] = useState<GamePhase>(autostart ? 'playing' : 'title');
   const [hud, setHud] = useState<HudSnapshot>({
     ...INITIAL_HUD,
@@ -99,24 +106,23 @@ export default function App() {
     return () => window.removeEventListener('resize', updateAutoTouch);
   }, []);
 
-  // Sync body dataset attributes for clean state inspection
   useEffect(() => {
     document.body.dataset.state = phase;
     document.body.dataset.mode = hud.mode;
     document.body.dataset.district = hud.district;
+    document.body.dataset.character = hud.characterId;
     document.body.dataset.life = hud.story.lifePathId;
     document.body.dataset.chapter = String(hud.story.chapterIndex + 1);
     document.body.dataset.weapon = hud.weaponId;
     document.body.dataset.kills = String(hud.kills);
     document.body.dataset.touch = showTouchControls ? 'on' : 'off';
-  }, [phase, hud.mode, hud.district, hud.story.lifePathId, hud.story.chapterIndex, hud.weaponId, hud.kills, showTouchControls]);
+  }, [phase, hud.mode, hud.district, hud.characterId, hud.story.lifePathId, hud.story.chapterIndex, hud.weaponId, hud.kills, showTouchControls]);
 
-  // Mount WebGL scene once and keep callbacks decoupled
   useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
 
-    const engine = new SolaraWorldEngine(
+    const engine = new GhanaWorldEngine(
       mount,
       (snap) => setHud(snap),
       (nextPhase) => setPhase(nextPhase),
@@ -131,9 +137,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleStartLife = (lifeId: LifePathId) => {
-    setSelectedLife(lifeId);
-    engineRef.current?.startLifePath(lifeId);
+  const handleStartCharacter = (charId: CharacterId) => {
+    setSelectedCharacter(charId);
+    engineRef.current?.selectCharacter(charId, true);
+  };
+
+  const handleSwitchCharacter = (charId: CharacterId, restartStory: boolean) => {
+    setSelectedCharacter(charId);
+    engineRef.current?.selectCharacter(charId, restartStory);
   };
 
   const handleTogglePause = () => {
@@ -144,16 +155,27 @@ export default function App() {
     engineRef.current?.cycleTimeOfDay(tod);
   };
 
+  const canInteractTouch = Boolean(
+    hud.enterableBuildingName || hud.nearbyTraderName || hud.interior,
+  );
+  const interactTouchLabel = hud.interior
+    ? hud.interior.atExitDoor
+      ? 'Exit'
+      : 'Use'
+    : hud.enterableBuildingName
+      ? 'Enter'
+      : 'Trade';
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-slate-950 touch-none">
       {/* Isolated WebGL Viewport Container */}
-      <div ref={canvasMountRef} data-testid="solara-canvas-container" className="w-full h-full touch-none" />
+      <div ref={canvasMountRef} data-testid="ghana-canvas-container" className="w-full h-full touch-none" />
 
       {phase === 'title' && (
         <TitleOverlay
-          selectedLife={selectedLife}
-          onSelectLife={setSelectedLife}
-          onStart={handleStartLife}
+          selectedCharacter={selectedCharacter}
+          onSelectCharacter={setSelectedCharacter}
+          onStart={handleStartCharacter}
         />
       )}
 
@@ -163,13 +185,18 @@ export default function App() {
           showTouchControls={showTouchControls}
           touchModePref={touchModePref}
           onChangeTouchMode={setTouchModePref}
-          onSelectLifePath={handleStartLife}
+          onSelectCharacter={handleSwitchCharacter}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onToggleMap={() => engineRef.current?.toggleMap()}
+          onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}
+          onSetWaypoint={(x, z) => engineRef.current?.setCustomWaypoint(x, z)}
+          onSetGraphicsQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
+          onInteriorAction={(act) => engineRef.current?.interactInterior(act)}
           onTogglePause={handleTogglePause}
           onCycleTime={handleCycleTime}
           onCycleCamera={() => engineRef.current?.cycleCameraMode()}
           onToggleRadio={() => engineRef.current?.toggleRadio()}
+          onCycleRadioStation={() => engineRef.current?.cycleRadioStation()}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
           onReturnTitle={() => engineRef.current?.setPhase('title')}
@@ -187,6 +214,9 @@ export default function App() {
         <TouchControls
           mode={hud.mode}
           nearbyVehicleName={hud.nearbyVehicleName}
+          nearbyVehicleNeedsKill={hud.nearbyVehicleNeedsKill}
+          canInteract={canInteractTouch}
+          interactLabel={interactTouchLabel}
           weaponId={hud.weaponId}
           weaponName={hud.weaponName}
           ammo={hud.ammo}
@@ -195,6 +225,7 @@ export default function App() {
           onFire={(pressed) => engineRef.current?.setTouchFire(pressed)}
           onCycleWeapon={() => engineRef.current?.cycleWeapon(1)}
           onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
+          onInteract={() => engineRef.current?.triggerInteract()}
           onHorn={() => engineRef.current?.triggerHorn()}
         />
       )}

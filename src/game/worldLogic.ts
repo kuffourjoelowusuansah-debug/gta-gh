@@ -11,24 +11,41 @@ import type {
   WeaponSpec,
 } from './types';
 
-// Solara Coast Coordinate System (meters):
-//   X: West (-400) to East (+320)
-//   Z: North (-380) to South (+350)
-// Regions:
-//   - Solara Downtown & Paloma Strip: X in [-195, +24], Z in [-180, +180]
-//   - Golden Sands Beach & Solara Marina: X in [+24, +106], Z in [-180, +180]
-//   - Emerald Bay Island (via Emerald Bridge at Z=0): X in [+130, +220], Z in [-55, +55]
-//   - Redrock Canyon & Mesa Outpost: X in [-400, -195], Z in [-320, +150]
-//   - Pinecrest Highlands & Alpine Village: X in [-240, +50], Z in [-380, -185]
-//   - Port Aurelia Shipyard & Point Lighthouse: X in [-220, +150], Z in [+185, +340]
+// Black Star: Ghana Open World Coordinate System (meters)
+//   X: West (-620) to East (+600)
+//   Z: North (-620) to South (+600)
+// 6 Major Cities & Landscapes:
+//   1. Accra (Osu, Makola, Circle, Black Star Sq): X in [-185, +185], Z in [-185, +185]
+//   2. Kumasi (Adum, Kejetia, Manhyia):           X in [-570, -220], Z in [-195, +195]
+//   3. Tamale (Savanna Metro & Central Mosque):   X in [-210, +210], Z in [-580, -250]
+//   4. Takoradi (Western Metro & Market Circle):  X in [-570, -210], Z in [+250, +560]
+//   5. Tema (Industrial City & Container Hub):    X in [+285, +565], Z in [+150, +540]
+//   6. Aburi Highlands & Volta Adomi Bridge:      X in [+285, +565], Z in [-520, +110]
+//   Volta River Channel: X in [218, 272], Z in [-620, +600] (crossed at Adomi Bridge Z=-80 & Lower Volta Bridge Z=+160)
 
 export const WORLD_BOUNDS = {
-  minX: -395,
-  maxX: 255,
-  minZ: -375,
-  maxZ: 335,
-  oceanShoreX: 64,
+  minX: -610,
+  maxX: 590,
+  minZ: -610,
+  maxZ: 590,
 };
+
+export interface CityTeleportTarget {
+  id: string;
+  name: string;
+  subtitle: string;
+  x: number;
+  z: number;
+}
+
+export const GHANA_CITIES: CityTeleportTarget[] = [
+  { id: 'accra', name: 'Accra Central', subtitle: 'Osu, Makola & Black Star Sq', x: 8, z: 8 },
+  { id: 'kumasi', name: 'Kumasi', subtitle: 'Adum & Kejetia Mega-Market', x: -332, z: 12 },
+  { id: 'tamale', name: 'Tamale', subtitle: 'Northern Savanna Metropolis', x: 12, z: -428 },
+  { id: 'takoradi', name: 'Takoradi', subtitle: 'Western Rail & Market Circle', x: -332, z: 352 },
+  { id: 'tema', name: 'Tema', subtitle: 'Industrial & Container City', x: 372, z: 292 },
+  { id: 'aburi', name: 'Aburi Highlands', subtitle: 'Akuapem Ridge & Adomi Bridge', x: 372, z: -252 },
+];
 
 export const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun', 'rifle'];
 
@@ -36,9 +53,9 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
   fists: {
     id: 'fists',
     name: 'Fists',
-    damage: 32,
-    fireInterval: 0.34,
-    range: 2.9,
+    damage: 34,
+    fireInterval: 0.32,
+    range: 3.0,
     pellets: 1,
     spread: 0,
     projectileSpeed: 0,
@@ -47,45 +64,45 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
   pistol: {
     id: 'pistol',
     name: '9mm Tactical Pistol',
-    damage: 34,
-    fireInterval: 0.25,
-    range: 85,
+    damage: 36,
+    fireInterval: 0.24,
+    range: 88,
     pellets: 1,
-    spread: 0.018,
-    projectileSpeed: 105,
+    spread: 0.016,
+    projectileSpeed: 108,
     isMelee: false,
   },
   smg: {
     id: 'smg',
     name: 'Vector Micro SMG',
-    damage: 19,
-    fireInterval: 0.085,
-    range: 75,
+    damage: 20,
+    fireInterval: 0.082,
+    range: 78,
     pellets: 1,
-    spread: 0.048,
-    projectileSpeed: 100,
+    spread: 0.044,
+    projectileSpeed: 104,
     isMelee: false,
   },
   shotgun: {
     id: 'shotgun',
     name: 'Breacher Shotgun',
-    damage: 22,
-    fireInterval: 0.65,
-    range: 48,
+    damage: 24,
+    fireInterval: 0.62,
+    range: 52,
     pellets: 6,
-    spread: 0.11,
-    projectileSpeed: 92,
+    spread: 0.105,
+    projectileSpeed: 94,
     isMelee: false,
   },
   rifle: {
     id: 'rifle',
     name: 'Apex Carbine Rifle',
-    damage: 28,
-    fireInterval: 0.115,
-    range: 112,
+    damage: 30,
+    fireInterval: 0.11,
+    range: 118,
     pellets: 1,
-    spread: 0.022,
-    projectileSpeed: 125,
+    spread: 0.02,
+    projectileSpeed: 128,
     isMelee: false,
   },
 };
@@ -93,55 +110,55 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
 export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   banshee: {
     kind: 'banshee',
-    name: 'Solara GT Coupe',
-    bodyColor: 0xff3d6e,
+    name: 'Osu Phantom V8',
+    bodyColor: 0xe11d48,
     accentColor: 0x181c24,
-    maxSpeed: 50, // ~112 MPH
-    accel: 26,
-    turnSpeed: 2.55,
-    grip: 7.4,
+    maxSpeed: 52, // ~116 MPH
+    accel: 27,
+    turnSpeed: 2.6,
+    grip: 7.6,
     length: 4.5,
     width: 1.98,
     height: 1.24,
-    mass: 1380,
+    mass: 1360,
   },
   cheetah: {
     kind: 'cheetah',
-    name: 'Apex Hyperion',
-    bodyColor: 0x00d2c8,
-    accentColor: 0xf4f4f5,
-    maxSpeed: 56, // ~125 MPH
-    accel: 30,
-    turnSpeed: 2.75,
-    grip: 8.2,
+    name: 'Black Star GT',
+    bodyColor: 0xf59e0b,
+    accentColor: 0x111827,
+    maxSpeed: 58, // ~130 MPH
+    accel: 31,
+    turnSpeed: 2.8,
+    grip: 8.4,
     length: 4.6,
     width: 2.04,
     height: 1.16,
-    mass: 1290,
+    mass: 1280,
   },
   cruiser: {
     kind: 'cruiser',
-    name: 'Canyon Runner 4x4',
-    bodyColor: 0xf59e0b,
-    accentColor: 0x262930,
-    maxSpeed: 40,
-    accel: 21,
-    turnSpeed: 2.2,
-    grip: 6.8,
-    length: 4.8,
+    name: 'Kantanka Omama 4x4',
+    bodyColor: 0x059669,
+    accentColor: 0x1f2937,
+    maxSpeed: 42,
+    accel: 22,
+    turnSpeed: 2.25,
+    grip: 7.0,
+    length: 4.85,
     width: 2.12,
-    height: 1.65,
-    mass: 2250,
+    height: 1.66,
+    mass: 2280,
   },
   interceptor: {
     kind: 'interceptor',
-    name: 'SCPD Interceptor',
-    bodyColor: 0xf8fafc,
-    accentColor: 0x1e293b,
-    maxSpeed: 52,
-    accel: 27,
-    turnSpeed: 2.65,
-    grip: 7.6,
+    name: 'GPS Police Patrol',
+    bodyColor: 0x1e3a8a,
+    accentColor: 0xf8fafc,
+    maxSpeed: 54,
+    accel: 28,
+    turnSpeed: 2.68,
+    grip: 7.8,
     length: 4.7,
     width: 2.0,
     height: 1.38,
@@ -150,65 +167,112 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   sedan: {
     kind: 'sedan',
-    name: 'Paloma Touring',
+    name: 'Kantanka Mensa Sedan',
     bodyColor: 0x38bdf8,
     accentColor: 0xe2e8f0,
-    maxSpeed: 37,
-    accel: 18,
-    turnSpeed: 2.3,
-    grip: 6.8,
+    maxSpeed: 39,
+    accel: 19,
+    turnSpeed: 2.35,
+    grip: 6.9,
     length: 4.5,
     width: 1.92,
     height: 1.4,
     mass: 1520,
   },
+  taxi: {
+    kind: 'taxi',
+    name: 'Accra Yellow-Black Taxi',
+    bodyColor: 0xfacc15,
+    accentColor: 0x111827,
+    maxSpeed: 41,
+    accel: 21,
+    turnSpeed: 2.5,
+    grip: 7.1,
+    length: 4.4,
+    width: 1.88,
+    height: 1.38,
+    mass: 1420,
+  },
+  trotro: {
+    kind: 'trotro',
+    name: '207 Sprinter Trotro',
+    bodyColor: 0xf8fafc,
+    accentColor: 0xdc2626,
+    maxSpeed: 35,
+    accel: 16.5,
+    turnSpeed: 2.05,
+    grip: 6.4,
+    length: 5.3,
+    width: 2.1,
+    height: 2.18,
+    mass: 2650,
+  },
 };
 
 export const ROAD_SEGMENTS: RoadSegment[] = [
-  // Central Metropolis & North/South Extensions
-  { x1: 0, z1: -320, x2: 0, z2: 300, width: 14, lanes: 2, name: 'Paloma Boulevard' },
-  { x1: -68, z1: -330, x2: -68, z2: 300, width: 14, lanes: 2, name: 'Miramar Avenue' },
-  { x1: -138, z1: -260, x2: -138, z2: 260, width: 16, lanes: 2, name: 'Metro Parkway' },
+  // 1. North-South Ghana Spine (Tamale -> Accra -> Takoradi/Tema South Corridor)
+  { x1: 0, z1: -540, x2: 0, z2: 460, width: 15, lanes: 2, name: 'Independence Highway' },
+  { x1: -80, z1: -180, x2: -80, z2: 180, width: 14, lanes: 2, name: 'Osu Oxford Street' },
+  { x1: -155, z1: -180, x2: -155, z2: 180, width: 14, lanes: 2, name: 'Ring Road Central' },
+  { x1: 90, z1: -160, x2: 90, z2: 160, width: 14, lanes: 2, name: 'Black Star Avenue' },
 
-  // Central East-West Cross Streets & Canyon / Island Connectors
-  { x1: -340, z1: -120, x2: 0, z2: -120, width: 13, lanes: 2, name: 'Redrock Canyon Highway' },
-  { x1: -180, z1: -60, x2: 0, z2: -60, width: 12, lanes: 2, name: 'Lincoln Terrace' },
-  { x1: -180, z1: 0, x2: 148, z2: 0, width: 14, lanes: 2, name: 'Emerald Bay Causeway' },
-  { x1: -180, z1: 60, x2: 0, z2: 60, width: 12, lanes: 2, name: '5th Coastal Street' },
-  { x1: -180, z1: 120, x2: 0, z2: 120, width: 12, lanes: 2, name: 'South Bay Drive' },
+  // 2. East-West Trans-Ghana Highways
+  { x1: -530, z1: 0, x2: 160, z2: 0, width: 15, lanes: 2, name: 'Accra-Kumasi Highway' },
+  { x1: -160, z1: -80, x2: 520, z2: -80, width: 14, lanes: 2, name: 'Adomi-Aburi Highway' },
+  { x1: -160, z1: 80, x2: 160, z2: 80, width: 13, lanes: 2, name: 'Makola Market Boulevard' },
+  { x1: -160, z1: 160, x2: 520, z2: 160, width: 15, lanes: 2, name: 'Accra-Tema Motorway' },
 
-  // Pinecrest Highlands & Redrock Desert Loop
-  { x1: -340, z1: -260, x2: 0, z2: -260, width: 13, lanes: 2, name: 'Alpine Ridge Road' },
-  { x1: -265, z1: -260, x2: -265, z2: 60, width: 13, lanes: 2, name: 'Mesa Frontier Loop' },
-  { x1: -340, z1: 60, x2: -138, z2: 60, width: 12, lanes: 2, name: 'Sandstone Pass' },
+  // 3. Kumasi Mega-City Grid (West: X in -540..-240, Z in -160..+180)
+  { x1: -320, z1: -160, x2: -320, z2: 480, width: 15, lanes: 2, name: 'Adum-Takoradi Express' },
+  { x1: -410, z1: -160, x2: -410, z2: 180, width: 14, lanes: 2, name: 'Kejetia Market Spine' },
+  { x1: -500, z1: -160, x2: -500, z2: 180, width: 13, lanes: 2, name: 'Manhyia Palace Avenue' },
+  { x1: -520, z1: -90, x2: -240, z2: -90, width: 13, lanes: 2, name: 'Prempeh II Street' },
+  { x1: -520, z1: 90, x2: -240, z2: 90, width: 13, lanes: 2, name: 'Bantama High Street' },
+  { x1: -520, z1: 180, x2: 0, z2: 180, width: 14, lanes: 2, name: 'Kumasi South Ring' },
 
-  // Port Aurelia Shipyard & Point Lighthouse Coastal Road
-  { x1: -180, z1: 245, x2: 118, z2: 245, width: 14, lanes: 2, name: 'Port Aurelia Expressway' },
-  { x1: -180, z1: 300, x2: 0, z2: 300, width: 13, lanes: 2, name: 'South Harbor Road' },
+  // 4. Tamale Northern Savanna Grid (North: Z in -540..-280)
+  { x1: -190, z1: -340, x2: 190, z2: -340, width: 14, lanes: 2, name: 'Tamale Ring South' },
+  { x1: -190, z1: -440, x2: 190, z2: -440, width: 14, lanes: 2, name: 'Central Mosque Avenue' },
+  { x1: -190, z1: -520, x2: 190, z2: -520, width: 13, lanes: 2, name: 'Bolga Northern Road' },
+  { x1: -110, z1: -530, x2: -110, z2: -340, width: 13, lanes: 2, name: 'Jubilee Park Drive' },
+  { x1: 110, z1: -530, x2: 110, z2: -340, width: 13, lanes: 2, name: 'Tamale Market Street' },
+
+  // 5. Takoradi Western Hub & Southern Corridor (South-West: Z in +280..+500)
+  { x1: -520, z1: 340, x2: -220, z2: 340, width: 14, lanes: 2, name: 'Takoradi Market Circle Rd' },
+  { x1: -520, z1: 440, x2: 510, z2: 440, width: 15, lanes: 2, name: 'Takoradi-Tema Corridor' },
+  { x1: -430, z1: 280, x2: -430, z2: 500, width: 14, lanes: 2, name: 'Sekondi Rail Boulevard' },
+  { x1: -240, z1: 280, x2: -240, z2: 500, width: 13, lanes: 2, name: 'Western Oil Depot Rd' },
+
+  // 6. Aburi Highlands & Tema Industrial City (East of Volta River: X in +300..+530)
+  { x1: 360, z1: -460, x2: 360, z2: 500, width: 15, lanes: 2, name: 'Eastern Volta-Tema Express' },
+  { x1: 480, z1: -280, x2: 480, z2: 480, width: 14, lanes: 2, name: 'Tema Container Parkway' },
+  { x1: 320, z1: 290, x2: 520, z2: 290, width: 14, lanes: 2, name: 'Tema Refinery Avenue' },
+  { x1: 320, z1: -250, x2: 510, z2: -250, width: 13, lanes: 2, name: 'Aburi Botanical Ridge' },
+  { x1: 320, z1: -390, x2: 500, z2: -390, width: 12, lanes: 2, name: 'Akuapem Crest Drive' },
 ];
 
 export const STUNT_RAMPS: StuntRamp[] = [
-  { id: 'ramp-beach-north', x: 38, z: -72, heading: 0, width: 5.5, length: 9, height: 2.3 },
-  { id: 'ramp-beach-south', x: 42, z: 86, heading: Math.PI, width: 5.5, length: 9, height: 2.3 },
-  { id: 'ramp-causeway', x: 64, z: 0, heading: Math.PI / 2, width: 5.0, length: 8, height: 1.9 },
-  { id: 'ramp-redrock', x: -265, z: -50, heading: 0, width: 6.2, length: 10, height: 2.8 },
-  { id: 'ramp-port', x: -34, z: 245, heading: Math.PI / 2, width: 5.5, length: 9, height: 2.4 },
+  { id: 'ramp-accra', x: 45, z: -40, heading: 0, width: 5.5, length: 9, height: 2.4 },
+  { id: 'ramp-kumasi', x: -365, z: -45, heading: Math.PI / 2, width: 5.5, length: 9, height: 2.5 },
+  { id: 'ramp-tamale', x: 55, z: -390, heading: 0, width: 6.0, length: 10, height: 2.6 },
+  { id: 'ramp-takoradi', x: -160, z: 440, heading: Math.PI / 2, width: 6.0, length: 10, height: 2.5 },
+  { id: 'ramp-tema', x: 420, z: 225, heading: Math.PI, width: 5.8, length: 9, height: 2.4 },
 ];
 
 export function createInitialCollectibles(): CollectibleItem[] {
   const items: Array<{ id: string; x: number; z: number; label: string; value: number; yOffset?: number }> = [
-    { id: 'pc-1', x: 32, z: -26, label: 'Golden Sands Lifeguard Tower', value: 500 },
-    { id: 'pc-2', x: -102, z: -30, label: 'Solara Central Plaza', value: 500 },
-    { id: 'pc-3', x: 172, z: 0, label: 'Emerald Bay Mansion', value: 1000 },
-    { id: 'pc-4', x: 96, z: 42, label: 'Solara Marina Pier', value: 750 },
-    { id: 'pc-5', x: 46, z: 132, label: 'South Cove Shoreline', value: 500 },
-    { id: 'pc-6', x: -140, z: 90, label: 'Metro Neon Strip', value: 750 },
-    { id: 'pc-7', x: -34, z: -150, label: 'North Paloma Mile', value: 500 },
-    { id: 'pc-8', x: 40, z: -72, label: 'Beach Stunt Crest', value: 1000, yOffset: 2.1 },
-    { id: 'pc-9', x: -288, z: -135, label: 'Redrock Mesa Overlook', value: 1000 },
-    { id: 'pc-10', x: -68, z: -290, label: 'Pinecrest Alpine Summit', value: 1000 },
-    { id: 'pc-11', x: -102, z: 270, label: 'Port Aurelia Container Yard', value: 850 },
-    { id: 'pc-12', x: 118, z: 272, label: 'Point Aurelia Lighthouse', value: 1200 },
+    { id: 'gc-1', x: 118, z: 0, label: 'Black Star Arch Plaza', value: 750 },
+    { id: 'gc-2', x: -80, z: 45, label: 'Osu Nightlife Strip', value: 600 },
+    { id: 'gc-3', x: -45, z: 80, label: 'Makola Market Core', value: 650 },
+    { id: 'gc-4', x: -155, z: 0, label: 'Kwame Nkrumah Circle', value: 750 },
+    { id: 'gc-5', x: 245, z: -80, label: 'Adomi Bridge Crown', value: 1200 },
+    { id: 'gc-6', x: -410, z: 0, label: 'Kejetia Mega-Market', value: 900 },
+    { id: 'gc-7', x: -465, z: -125, label: 'Manhyia Heritage Grounds', value: 1000 },
+    { id: 'gc-8', x: 0, z: -440, label: 'Tamale Central Mosque Sq', value: 1000 },
+    { id: 'gc-9', x: -65, z: -385, label: 'Tamale Jubilee Park', value: 850 },
+    { id: 'gc-10', x: -332, z: 340, label: 'Takoradi Market Circle', value: 900 },
+    { id: 'gc-11', x: 420, z: 290, label: 'Tema Container Terminal', value: 950 },
+    { id: 'gc-12', x: 425, z: -250, label: 'Aburi Botanical Summit', value: 1250 },
   ];
   return items.map((item) => ({
     id: item.id,
@@ -224,347 +288,716 @@ export function createInitialCollectibles(): CollectibleItem[] {
 export function createWorldBuildings(): BuildingCollider[] {
   const buildings: BuildingCollider[] = [];
 
-  // 1. Paloma Boulevard Art Deco Boutique Hotels (x between -36 and -14)
-  const artDecoColors = [
-    { body: 0xffb5a7, accent: 0x06b6d4 },
-    { body: 0xa8e6cf, accent: 0xff5c8a },
-    { body: 0xfde68a, accent: 0x38bdf8 },
-    { body: 0xfbcfe8, accent: 0x14b8a6 },
-    { body: 0xe0f2fe, accent: 0xf43f5e },
-  ];
-  const decoNames = ['Paloma Palms', 'Miramar Grand', 'Solara Terrace', 'Carlyle Cove', 'Starlight Suites', 'Horizon Hotel'];
-  const decoZs = [-150, -90, -30, 30, 90, 150];
+  const addB = (b: BuildingCollider) => {
+    buildings.push(b);
+  };
 
-  decoZs.forEach((z, idx) => {
-    const pal = artDecoColors[idx % artDecoColors.length];
-    const isGunShop = idx === 0;
-    const isClub = idx === 2;
-    buildings.push({
-      id: `artdeco-${idx}`,
-      minX: -36,
-      maxX: -14,
-      minZ: z - 17,
-      maxZ: z + 17,
-      height: 15 + (idx % 3) * 4,
-      style: 'artdeco',
-      color: pal.body,
-      accentColor: pal.accent,
-      label: isGunShop ? 'Apex Armory & Gear' : isClub ? 'Club Solaris' : decoNames[idx % decoNames.length],
-      enterable: isGunShop || isClub,
-      shopType: isGunShop ? 'ammunition' : isClub ? 'club' : undefined,
-    });
+  // --- 1. ACCRA CENTRAL (Osu, Makola, Independence Square) ---
+  // Black Star Independence Arch Monument (east plaza at x=120..136, z=-10..10 — road ends at x=160 or x=90)
+  addB({
+    id: 'black-star-arch',
+    minX: 122,
+    maxX: 140,
+    minZ: -12,
+    maxZ: 12,
+    height: 20,
+    style: 'arch',
+    color: 0xf8fafc,
+    accentColor: 0xf59e0b,
+    label: 'Black Star Arch',
   });
 
-  // 2. Miramar Ave Mid-Rise Condos (x between -56 and -42)
-  const collinsZs = [-150, -90, -30, 30, 90, 150];
-  collinsZs.forEach((z, idx) => {
-    buildings.push({
-      id: `miramar-${idx}`,
-      minX: -56,
-      maxX: -42,
-      minZ: z - 16,
-      maxZ: z + 16,
-      height: 22 + ((idx * 7) % 14),
-      style: idx % 2 === 0 ? 'artdeco' : 'skyscraper',
-      color: idx % 2 === 0 ? 0xf3e8ff : 0x334155,
-      accentColor: idx % 2 === 0 ? 0xec4899 : 0x38bdf8,
-    });
-  });
-
-  // 3. Solara Downtown Skyscrapers (x between -124 and -84; leave z=-30 open as Plaza)
-  const downtownZs = [-150, -90, 30, 90, 150];
-  downtownZs.forEach((z, idx) => {
-    buildings.push({
-      id: `tower-e-${idx}`,
-      minX: -124,
-      maxX: -84,
-      minZ: z - 18,
-      maxZ: z + 18,
-      height: 48 + ((idx * 13) % 36),
-      style: 'skyscraper',
-      color: idx % 2 === 0 ? 0x1e293b : 0x293548,
-      accentColor: idx % 2 === 0 ? 0x22d3ee : 0xf59e0b,
-    });
-  });
-
-  // 4. West Metro Towers (x between -190 and -154)
-  const westZs = [-150, -90, -30, 30, 90, 150];
-  westZs.forEach((z, idx) => {
-    buildings.push({
-      id: `tower-w-${idx}`,
-      minX: -190,
-      maxX: -154,
-      minZ: z - 18,
-      maxZ: z + 18,
-      height: 38 + ((idx * 11) % 30),
-      style: 'skyscraper',
-      color: idx % 2 === 0 ? 0x273449 : 0x3f4e63,
-      accentColor: idx % 2 === 0 ? 0xfb7185 : 0x2dd4bf,
-    });
-  });
-
-  // 5. Golden Sands Lifeguard Towers
-  buildings.push(
-    {
-      id: 'lifeguard-north',
-      minX: 31,
-      maxX: 35,
-      minZ: -32,
-      maxZ: -28,
-      height: 4.8,
-      style: 'lifeguard',
-      color: 0x2dd4bf,
-      accentColor: 0xfb7185,
-    },
-    {
-      id: 'lifeguard-south',
-      minX: 35,
-      maxX: 39,
-      minZ: 54,
-      maxZ: 58,
-      height: 4.8,
-      style: 'lifeguard',
-      color: 0xfde047,
-      accentColor: 0xef4444,
-    },
-  );
-
-  // 6. Emerald Bay Island Luxury Villa (Safehouse)
-  buildings.push({
-    id: 'emerald-villa',
-    minX: 170,
-    maxX: 196,
-    minZ: -22,
-    maxZ: 22,
-    height: 11,
-    style: 'villa',
-    color: 0xfef3c7,
-    accentColor: 0xd97706,
-    label: 'Emerald Bay Safehouse',
-    enterable: true,
-    shopType: 'safehouse',
-  });
-
-  // 7. Redrock Canyon Mesas & Desert Outpost (X < -200)
-  const mesaSpecs: Array<[string, number, number, number, number, number]> = [
-    ['mesa-nw', -368, -320, -220, -162, 26],
-    ['mesa-sw', -372, -315, -62, 18, 22],
-    ['mesa-far-w', -370, -325, 95, 145, 19],
-    ['mesa-mid-n', -235, -205, -230, -172, 18],
-  ];
-  for (const [id, minX, maxX, minZ, maxZ, height] of mesaSpecs) {
-    buildings.push({
-      id,
-      minX,
-      maxX,
-      minZ,
-      maxZ,
-      height,
-      style: 'mesa',
-      color: 0xb45309,
-      accentColor: 0xd97706,
-    });
-  }
-
-  // Redrock Desert Outpost Diner & Armory
-  buildings.push(
-    {
-      id: 'redrock-diner',
-      minX: -300,
-      maxX: -280,
-      minZ: -154,
-      maxZ: -134,
-      height: 6.5,
-      style: 'diner',
-      color: 0xfef3c7,
-      accentColor: 0xef4444,
-      label: 'Redrock Outpost Armory',
-      enterable: true,
-      shopType: 'ammunition',
-    },
-    {
-      id: 'redrock-motel',
-      minX: -245,
-      maxX: -215,
-      minZ: -95,
-      maxZ: -74,
-      height: 7.5,
-      style: 'diner',
-      color: 0xfde68a,
-      accentColor: 0x06b6d4,
-      label: 'Canyon Rest Safehouse',
-      enterable: true,
-      shopType: 'safehouse',
-    },
-  );
-
-  // 8. Pinecrest Highlands Alpine Village Lodges (Z < -200)
-  const lodgeSpecs: Array<{
+  // Osu Oxford Street Enterables & Commercial Blocks (x in [-62..-20] and [-136..-98])
+  const accraSlots: Array<{
     id: string;
-    minX: number;
-    maxX: number;
-    minZ: number;
-    maxZ: number;
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
     h: number;
+    style: BuildingCollider['style'];
+    col: number;
+    acc: number;
     label?: string;
     enterable?: boolean;
-    shopType?: 'safehouse';
+    shopType?: BuildingCollider['shopType'];
+    dx?: number;
+    dz?: number;
   }> = [
-    { id: 'lodge-1', minX: -102, maxX: -82, minZ: -308, maxZ: -286, h: 9.5, label: 'Pinecrest Alpine Lodge', enterable: true, shopType: 'safehouse' },
-    { id: 'lodge-2', minX: -52, maxX: -28, minZ: -312, maxZ: -288, h: 8.5 },
-    { id: 'lodge-3', minX: -178, maxX: -156, minZ: -298, maxZ: -278, h: 8.2 },
-    { id: 'lodge-4', minX: -106, maxX: -84, minZ: -242, maxZ: -222, h: 7.8 },
-  ];
-  for (const l of lodgeSpecs) {
-    buildings.push({
-      id: l.id,
-      minX: l.minX,
-      maxX: l.maxX,
-      minZ: l.minZ,
-      maxZ: l.maxZ,
-      height: l.h,
-      style: 'lodge',
-      color: 0x78350f,
-      accentColor: 0xfef3c7,
-      label: l.label,
-      enterable: l.enterable,
-      shopType: l.shopType,
-    });
-  }
-
-  // 9. Port Aurelia Shipyard Warehouses, Shipping Containers & Point Lighthouse (Z > 195)
-  buildings.push(
     {
-      id: 'port-warehouse-1',
-      minX: -172,
-      maxX: -144,
-      minZ: 204,
-      maxZ: 230,
-      height: 12,
-      style: 'warehouse',
-      color: 0x334155,
-      accentColor: 0xf59e0b,
-      label: 'Port Aurelia Armory',
+      id: 'osu-armory',
+      x1: -56,
+      x2: -22,
+      z1: -62,
+      z2: -22,
+      h: 16,
+      style: 'artdeco',
+      col: 0xfde68a,
+      acc: 0xef4444,
+      label: 'Osu Armory & Tactical',
       enterable: true,
-      shopType: 'ammunition',
+      shopType: 'armory',
+      dx: -18,
+      dz: -42,
     },
     {
-      id: 'port-warehouse-2',
-      minX: -120,
-      maxX: -88,
-      minZ: 204,
-      maxZ: 230,
-      height: 13.5,
-      style: 'warehouse',
-      color: 0x475569,
-      accentColor: 0x38bdf8,
+      id: 'osu-club',
+      x1: -56,
+      x2: -22,
+      z1: 20,
+      z2: 60,
+      h: 18,
+      style: 'artdeco',
+      col: 0xfbcfe8,
+      acc: 0xec4899,
+      label: 'Gold Star Nightclub',
+      enterable: true,
+      shopType: 'club',
+      dx: -18,
+      dz: 40,
     },
-  );
-
-  // Stacked Shipping Containers in Port Yard
-  const containerColors = [0xdc2626, 0x0284c7, 0xd97706, 0x059669, 0x7c3aed];
-  const containerCoords: Array<[number, number, number, number]> = [
-    [-122, -108, 266, 274],
-    [-102, -88, 266, 274],
-    [-122, -108, 280, 288],
-    [-52, -38, 266, 274],
-    [-32, -18, 266, 274],
-    [-52, -38, 280, 288],
+    {
+      id: 'accra-bank',
+      x1: -58,
+      x2: -22,
+      z1: 100,
+      z2: 140,
+      h: 36,
+      style: 'skyscraper',
+      col: 0x1e293b,
+      acc: 0xfbbf24,
+      label: 'Accra Commercial Bank',
+      enterable: true,
+      shopType: 'bank',
+      dx: -18,
+      dz: 120,
+    },
+    {
+      id: 'accra-chopbar',
+      x1: 22,
+      x2: 58,
+      z1: 22,
+      z2: 58,
+      h: 9,
+      style: 'diner',
+      col: 0xfef3c7,
+      acc: 0x16a34a,
+      label: 'Auntie Muni Chop Bar',
+      enterable: true,
+      shopType: 'chopbar',
+      dx: 18,
+      dz: 40,
+    },
+    {
+      id: 'osu-garage',
+      x1: 22,
+      x2: 56,
+      z1: 102,
+      z2: 138,
+      h: 9,
+      style: 'warehouse',
+      col: 0x334155,
+      acc: 0x22c55e,
+      label: 'Osu Auto Respray',
+      enterable: false,
+      shopType: 'garage',
+      dx: 18,
+      dz: 120,
+    },
+    {
+      id: 'accra-safehouse',
+      x1: 22,
+      x2: 58,
+      z1: -144,
+      z2: -102,
+      h: 14,
+      style: 'villa',
+      col: 0xfef9c3,
+      acc: 0xf59e0b,
+      label: 'Cantonments Penthouse',
+      enterable: true,
+      shopType: 'safehouse',
+      dx: 18,
+      dz: -122,
+    },
+    // Accra Skyline Towers
+    { id: 'accra-twr-1', x1: -134, x2: -100, z1: -62, z2: -20, h: 46, style: 'skyscraper', col: 0x0f172a, acc: 0x06b6d4 },
+    { id: 'accra-twr-2', x1: -134, x2: -100, z1: 20, z2: 62, h: 52, style: 'skyscraper', col: 0x1e293b, acc: 0xf59e0b },
+    { id: 'accra-twr-3', x1: -134, x2: -100, z1: 100, z2: 140, h: 38, style: 'skyscraper', col: 0x334155, acc: 0x10b981 },
+    { id: 'accra-twr-4', x1: -134, x2: -100, z1: -142, z2: -102, h: 42, style: 'skyscraper', col: 0x1e293b, acc: 0x38bdf8 },
+    { id: 'accra-twr-5', x1: -56, x2: -22, z1: -142, z2: -102, h: 34, style: 'artdeco', col: 0xa8e6cf, acc: 0xf59e0b },
+    { id: 'accra-twr-6', x1: 22, x2: 60, z1: -62, z2: -22, h: 28, style: 'skyscraper', col: 0x1e293b, acc: 0xe11d48 },
+    { id: 'accra-mkt-1', x1: -100, x2: -88, z1: 28, z2: 52, h: 6, style: 'market', col: 0xb45309, acc: 0xfacc15, label: 'Makola Pavilion' },
+    { id: 'accra-east-1', x1: 112, x2: 150, z1: -142, z2: -104, h: 24, style: 'artdeco', col: 0xe0f2fe, acc: 0x14b8a6 },
+    { id: 'accra-east-2', x1: 112, x2: 150, z1: 102, z2: 142, h: 30, style: 'skyscraper', col: 0x1e293b, acc: 0x22c55e },
   ];
-  containerCoords.forEach(([minX, maxX, minZ, maxZ], idx) => {
-    buildings.push({
-      id: `container-${idx}`,
-      minX,
-      maxX,
-      minZ,
-      maxZ,
-      height: idx % 2 === 0 ? 6.2 : 3.2,
-      style: 'container',
-      color: containerColors[idx % containerColors.length],
-      accentColor: 0xf8fafc,
+
+  for (const s of accraSlots) {
+    addB({
+      id: s.id,
+      minX: s.x1,
+      maxX: s.x2,
+      minZ: s.z1,
+      maxZ: s.z2,
+      height: s.h,
+      style: s.style,
+      color: s.col,
+      accentColor: s.acc,
+      label: s.label,
+      enterable: s.enterable,
+      shopType: s.shopType,
+      doorX: s.dx,
+      doorZ: s.dz,
+    });
+  }
+
+  // --- 2. KUMASI (Adum & Kejetia Mega-City, X in [-540..-240], Z in [-160..+160]) ---
+  const kumasiBlocks: Array<{
+    id: string;
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
+    h: number;
+    style: BuildingCollider['style'];
+    col: number;
+    acc: number;
+    label?: string;
+    enterable?: boolean;
+    shopType?: BuildingCollider['shopType'];
+    dx?: number;
+    dz?: number;
+  }> = [
+    {
+      id: 'kumasi-bank',
+      x1: -302,
+      x2: -260,
+      z1: -66,
+      z2: -22,
+      h: 42,
+      style: 'skyscraper',
+      col: 0x1e293b,
+      acc: 0xf59e0b,
+      label: 'Adum Gold Exchange Bank',
+      enterable: true,
+      shopType: 'bank',
+      dx: -316,
+      dz: -44,
+    },
+    {
+      id: 'kumasi-armory',
+      x1: -302,
+      x2: -260,
+      z1: 22,
+      z2: 66,
+      h: 16,
+      style: 'artdeco',
+      col: 0xfecdd3,
+      acc: 0xef4444,
+      label: 'Adum Tactical Armory',
+      enterable: true,
+      shopType: 'armory',
+      dx: -316,
+      dz: 44,
+    },
+    {
+      id: 'kumasi-chopbar',
+      x1: -390,
+      x2: -344,
+      z1: 22,
+      z2: 64,
+      h: 10,
+      style: 'diner',
+      col: 0xfef3c7,
+      acc: 0xeab308,
+      label: 'Kejetia Fufu & Grill',
+      enterable: true,
+      shopType: 'chopbar',
+      dx: -338,
+      dz: 42,
+    },
+    {
+      id: 'kumasi-garage',
+      x1: -390,
+      x2: -344,
+      z1: 112,
+      z2: 154,
+      h: 9,
+      style: 'warehouse',
+      col: 0x334155,
+      acc: 0x22c55e,
+      label: 'Adum Auto Respray',
+      shopType: 'garage',
+      dx: -338,
+      dz: 132,
+    },
+    {
+      id: 'kumasi-palace',
+      x1: -482,
+      x2: -432,
+      z1: -152,
+      z2: -108,
+      h: 18,
+      style: 'palace',
+      col: 0xfef3c7,
+      acc: 0xd97706,
+      label: 'Manhyia Heritage Hall',
+      enterable: true,
+      shopType: 'safehouse',
+      dx: -426,
+      dz: -130,
+    },
+    { id: 'kumasi-twr-1', x1: -390, x2: -344, z1: -66, z2: -22, h: 48, style: 'skyscraper', col: 0x0f172a, acc: 0xf59e0b },
+    { id: 'kumasi-twr-2', x1: -390, x2: -344, z1: -152, z2: -110, h: 36, style: 'skyscraper', col: 0x334155, acc: 0x10b981 },
+    { id: 'kumasi-twr-3', x1: -480, x2: -434, z1: -66, z2: -22, h: 30, style: 'artdeco', col: 0xfde68a, acc: 0x059669 },
+    { id: 'kumasi-mkt-1', x1: -480, x2: -434, z1: 22, z2: 66, h: 8, style: 'market', col: 0xc2410c, acc: 0xfacc15, label: 'Kejetia Central Hall' },
+    { id: 'kumasi-twr-4', x1: -480, x2: -434, z1: 112, z2: 154, h: 26, style: 'artdeco', col: 0xe2e8f0, acc: 0xec4899 },
+    { id: 'kumasi-twr-5', x1: -302, x2: -258, z1: -152, z2: -110, h: 38, style: 'skyscraper', col: 0x1e293b, acc: 0x38bdf8 },
+    { id: 'kumasi-twr-6', x1: -302, x2: -258, z1: 112, z2: 154, h: 34, style: 'skyscraper', col: 0x0f172a, acc: 0xf43f5e },
+  ];
+  for (const s of kumasiBlocks) {
+    addB({
+      id: s.id,
+      minX: s.x1,
+      maxX: s.x2,
+      minZ: s.z1,
+      maxZ: s.z2,
+      height: s.h,
+      style: s.style,
+      color: s.col,
+      accentColor: s.acc,
+      label: s.label,
+      enterable: s.enterable,
+      shopType: s.shopType,
+      doorX: s.dx,
+      doorZ: s.dz,
+    });
+  }
+
+  // --- 3. TAMALE (Northern Savanna Metropolis, Z in [-550..-320]) ---
+  const tamaleBlocks: Array<{
+    id: string;
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
+    h: number;
+    style: BuildingCollider['style'];
+    col: number;
+    acc: number;
+    label?: string;
+    enterable?: boolean;
+    shopType?: BuildingCollider['shopType'];
+    dx?: number;
+    dz?: number;
+  }> = [
+    {
+      id: 'tamale-mosque',
+      x1: -88,
+      x2: -24,
+      z1: -498,
+      z2: -458,
+      h: 22,
+      style: 'mosque',
+      col: 0xfef9c3,
+      acc: 0x16a34a,
+      label: 'Tamale Central Mosque',
+    },
+    {
+      id: 'tamale-chopbar',
+      x1: 24,
+      x2: 72,
+      z1: -420,
+      z2: -362,
+      h: 10,
+      style: 'diner',
+      col: 0xfed7aa,
+      acc: 0xd97706,
+      label: 'Tamale Tuo Zaafi Grill',
+      enterable: true,
+      shopType: 'chopbar',
+      dx: 18,
+      dz: -390,
+    },
+    {
+      id: 'tamale-safehouse',
+      x1: 24,
+      x2: 74,
+      z1: -502,
+      z2: -458,
+      h: 14,
+      style: 'villa',
+      col: 0xfef3c7,
+      acc: 0xb45309,
+      label: 'Tamale Savanna Lodge',
+      enterable: true,
+      shopType: 'safehouse',
+      dx: 18,
+      dz: -480,
+    },
+    {
+      id: 'tamale-armory',
+      x1: -88,
+      x2: -26,
+      z1: -418,
+      z2: -362,
+      h: 15,
+      style: 'artdeco',
+      col: 0xfdba74,
+      acc: 0xdc2626,
+      label: 'Northern Armory Depot',
+      enterable: true,
+      shopType: 'armory',
+      dx: -18,
+      dz: -390,
+    },
+    { id: 'tamale-civic-1', x1: -174, x2: -132, z1: -420, z2: -362, h: 24, style: 'artdeco', col: 0xfef3c7, acc: 0xf59e0b },
+    { id: 'tamale-civic-2', x1: -174, x2: -132, z1: -502, z2: -458, h: 20, style: 'market', col: 0xc2410c, acc: 0xfacc15 },
+    { id: 'tamale-twr-1', x1: 132, x2: 176, z1: -420, z2: -362, h: 32, style: 'skyscraper', col: 0x334155, acc: 0xf59e0b },
+    { id: 'tamale-twr-2', x1: 132, x2: 176, z1: -502, z2: -458, h: 26, style: 'artdeco', col: 0xfde68a, acc: 0x059669 },
+  ];
+  for (const s of tamaleBlocks) {
+    addB({
+      id: s.id,
+      minX: s.x1,
+      maxX: s.x2,
+      minZ: s.z1,
+      maxZ: s.z2,
+      baseY: baseTerrainHeightAt((s.x1 + s.x2) * 0.5, (s.z1 + s.z2) * 0.5),
+      height: s.h,
+      style: s.style,
+      color: s.col,
+      accentColor: s.acc,
+      label: s.label,
+      enterable: s.enterable,
+      shopType: s.shopType,
+      doorX: s.dx,
+      doorZ: s.dz,
+    });
+  }
+
+  // --- 4. TAKORADI (Western Rail & Market Hub, X in [-520..-240], Z in [+280..+500]) ---
+  const takoradiBlocks: Array<{
+    id: string;
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
+    h: number;
+    style: BuildingCollider['style'];
+    col: number;
+    acc: number;
+    label?: string;
+    enterable?: boolean;
+    shopType?: BuildingCollider['shopType'];
+    dx?: number;
+    dz?: number;
+  }> = [
+    {
+      id: 'tadi-club',
+      x1: -405,
+      x2: -355,
+      z1: 362,
+      z2: 416,
+      h: 16,
+      style: 'artdeco',
+      col: 0xfbcfe8,
+      acc: 0x06b6d4,
+      label: 'Takoradi Harbour Lounge',
+      enterable: true,
+      shopType: 'club',
+      dx: -348,
+      dz: 390,
+    },
+    {
+      id: 'tadi-garage',
+      x1: -305,
+      x2: -260,
+      z1: 362,
+      z2: 416,
+      h: 10,
+      style: 'warehouse',
+      col: 0x334155,
+      acc: 0x22c55e,
+      label: 'Takoradi Auto Respray',
+      shopType: 'garage',
+      dx: -312,
+      dz: 390,
+    },
+    {
+      id: 'tadi-bank',
+      x1: -405,
+      x2: -355,
+      z1: 282,
+      z2: 322,
+      h: 36,
+      style: 'skyscraper',
+      col: 0x0f172a,
+      acc: 0x38bdf8,
+      label: 'Western Oil & Trust Bank',
+      enterable: true,
+      shopType: 'bank',
+      dx: -348,
+      dz: 302,
+    },
+    { id: 'tadi-mkt', x1: -502, x2: -454, z1: 362, z2: 416, h: 9, style: 'market', col: 0xb45309, acc: 0xfacc15, label: 'Takoradi Market Circle' },
+    { id: 'tadi-wh-1', x1: -502, x2: -454, z1: 282, z2: 322, h: 14, style: 'warehouse', col: 0x475569, acc: 0xf97316 },
+    { id: 'tadi-wh-2', x1: -305, x2: -260, z1: 282, z2: 322, h: 28, style: 'skyscraper', col: 0x1e293b, acc: 0xf59e0b },
+    { id: 'tadi-c1', x1: -405, x2: -365, z1: 462, z2: 492, h: 7, style: 'container', col: 0xdc2626, acc: 0xffffff },
+    { id: 'tadi-c2', x1: -305, x2: -265, z1: 462, z2: 492, h: 7, style: 'container', col: 0x0284c7, acc: 0xffffff },
+  ];
+  for (const s of takoradiBlocks) {
+    addB({
+      id: s.id,
+      minX: s.x1,
+      maxX: s.x2,
+      minZ: s.z1,
+      maxZ: s.z2,
+      height: s.h,
+      style: s.style,
+      color: s.col,
+      accentColor: s.acc,
+      label: s.label,
+      enterable: s.enterable,
+      shopType: s.shopType,
+      doorX: s.dx,
+      doorZ: s.dz,
+    });
+  }
+
+  // --- 5. TEMA INDUSTRIAL & CONTAINER CITY (East-South: X in [+310..+530], Z in [+180..+480]) ---
+  const temaBlocks: Array<{
+    id: string;
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
+    h: number;
+    style: BuildingCollider['style'];
+    col: number;
+    acc: number;
+    label?: string;
+    enterable?: boolean;
+    shopType?: BuildingCollider['shopType'];
+    dx?: number;
+    dz?: number;
+  }> = [
+    {
+      id: 'tema-armory',
+      x1: 388,
+      x2: 446,
+      z1: 186,
+      z2: 242,
+      h: 12,
+      style: 'warehouse',
+      col: 0x1e293b,
+      acc: 0xef4444,
+      label: 'Tema Heavy Armory',
+      enterable: true,
+      shopType: 'armory',
+      dx: 382,
+      dz: 214,
+    },
+    { id: 'tema-wh-1', x1: 388, x2: 454, z1: 318, z2: 392, h: 14, style: 'warehouse', col: 0x334155, acc: 0xf59e0b },
+    { id: 'tema-twr', x1: 300, x2: 342, z1: 186, z2: 244, h: 34, style: 'skyscraper', col: 0x0f172a, acc: 0x06b6d4 },
+    { id: 'tema-c1', x1: 498, x2: 536, z1: 190, z2: 220, h: 6.5, style: 'container', col: 0xea580c, acc: 0xffffff },
+    { id: 'tema-c2', x1: 498, x2: 536, z1: 230, z2: 260, h: 9.5, style: 'container', col: 0x0284c7, acc: 0xffffff },
+    { id: 'tema-c3', x1: 498, x2: 536, z1: 320, z2: 350, h: 6.5, style: 'container', col: 0x16a34a, acc: 0xffffff },
+    { id: 'tema-c4', x1: 498, x2: 536, z1: 365, z2: 395, h: 9.5, style: 'container', col: 0xb91c1c, acc: 0xffffff },
+  ];
+  for (const s of temaBlocks) {
+    addB({
+      id: s.id,
+      minX: s.x1,
+      maxX: s.x2,
+      minZ: s.z1,
+      maxZ: s.z2,
+      height: s.h,
+      style: s.style,
+      color: s.col,
+      accentColor: s.acc,
+      label: s.label,
+      enterable: s.enterable,
+      shopType: s.shopType,
+      doorX: s.dx,
+      doorZ: s.dz,
+    });
+  }
+
+  // --- 6. ABURI HIGHLANDS (East-North: X in [+310..+520], Z in [-460..-100]) ---
+  const aburiBlocks: Array<{
+    id: string;
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
+    h: number;
+    style: BuildingCollider['style'];
+    col: number;
+    acc: number;
+    label?: string;
+    enterable?: boolean;
+    shopType?: BuildingCollider['shopType'];
+    dx?: number;
+    dz?: number;
+  }> = [
+    {
+      id: 'aburi-safehouse',
+      x1: 392,
+      x2: 444,
+      z1: -346,
+      z2: -292,
+      h: 13,
+      style: 'villa',
+      col: 0xf8fafc,
+      acc: 0x16a34a,
+      label: 'Aburi Mountain Sanctuary',
+      enterable: true,
+      shopType: 'safehouse',
+      dx: 386,
+      dz: -318,
+    },
+    { id: 'aburi-lodge-1', x1: 392, x2: 438, z1: -206, z2: -158, h: 11, style: 'lodge', col: 0xd6b588, acc: 0xf59e0b },
+    { id: 'aburi-lodge-2', x1: 310, x2: 344, z1: -346, z2: -298, h: 11, style: 'lodge', col: 0xd6b588, acc: 0x10b981 },
+    { id: 'aburi-ridge-rock', x1: 506, x2: 544, z1: -340, z2: -290, h: 22, style: 'mesa', col: 0x7c2d12, acc: 0xb45309 },
+  ];
+  for (const s of aburiBlocks) {
+    addB({
+      id: s.id,
+      minX: s.x1,
+      maxX: s.x2,
+      minZ: s.z1,
+      maxZ: s.z2,
+      baseY: baseTerrainHeightAt((s.x1 + s.x2) * 0.5, (s.z1 + s.z2) * 0.5),
+      height: s.h,
+      style: s.style,
+      color: s.col,
+      accentColor: s.acc,
+      label: s.label,
+      enterable: s.enterable,
+      shopType: s.shopType,
+      doorX: s.dx,
+      doorZ: s.dz,
+    });
+  }
+
+  // --- 7. SAVANNA & BORDER LANDSCAPES (Red mesas & outposts along far west/north) ---
+  const mesas: Array<[number, number, number, number, number]> = [
+    [-565, -480, -340, -260, 26],
+    [-420, -350, -490, -410, 22],
+    [-555, -490, 200, 245, 20],
+    [290, 340, -520, -460, 24],
+  ];
+  mesas.forEach(([x1, x2, z1, z2, h], idx) => {
+    addB({
+      id: `outcrop-${idx}`,
+      minX: x1,
+      maxX: x2,
+      minZ: z1,
+      maxZ: z2,
+      baseY: baseTerrainHeightAt((x1 + x2) * 0.5, (z1 + z2) * 0.5),
+      height: h,
+      style: 'mesa',
+      color: 0xb45309,
+      accentColor: 0x7c2d12,
     });
   });
-
-  // Point Aurelia Coastal Lighthouse
-  buildings.push({
-    id: 'point-lighthouse',
-    minX: 112,
-    maxX: 124,
-    minZ: 262,
-    maxZ: 274,
-    height: 28,
-    style: 'lighthouse',
-    color: 0xf8fafc,
-    accentColor: 0xef4444,
-    label: 'Point Aurelia Lighthouse',
-  });
-
-  // Compute exact base ground height for every building so nothing floats on hills!
-  for (const b of buildings) {
-    const cx = (b.minX + b.maxX) * 0.5;
-    const cz = (b.minZ + b.maxZ) * 0.5;
-    b.baseY = groundHeightAt(cx, cz);
-  }
 
   return buildings;
 }
 
 export function createWorldProps(): PropCollider[] {
   const props: PropCollider[] = [];
-  let idx = 0;
+  let pid = 0;
 
-  // 1. Coastal Palm Boulevards
-  for (let z = -170; z <= 170; z += 18) {
-    if (Math.abs(z) > 12) {
-      props.push({ id: `palm-e-${idx++}`, x: 14, z, radius: 0.48, height: 7.0, kind: 'palm' });
-      props.push({ id: `palm-w-${idx++}`, x: -10, z, radius: 0.48, height: 7.0, kind: 'palm' });
-      props.push({ id: `palm-m-${idx++}`, x: -60, z, radius: 0.48, height: 7.0, kind: 'palm' });
-      props.push({ id: `palm-d-${idx++}`, x: -128, z, radius: 0.48, height: 7.0, kind: 'palm' });
+  const isClearOfRoads = (x: number, z: number) => {
+    for (const r of ROAD_SEGMENTS) {
+      const margin = r.width * 0.5 + 3.2;
+      if (r.x1 === r.x2) {
+        if (Math.abs(x - r.x1) < margin && z >= Math.min(r.z1, r.z2) - 4 && z <= Math.max(r.z1, r.z2) + 4) return false;
+      } else if (r.z1 === r.z2) {
+        if (Math.abs(z - r.z1) < margin && x >= Math.min(r.x1, r.x2) - 4 && x <= Math.max(r.x1, r.x2) + 4) return false;
+      }
+    }
+    return true;
+  };
+
+  // Accra & Kumasi Tropical Boulevard Palms
+  for (let z = -150; z <= 150; z += 30) {
+    if (Math.abs(z) < 15 || Math.abs(z - 80) < 15 || Math.abs(z + 80) < 15) continue;
+    props.push({ id: `palm-${pid++}`, x: 11.5, z, radius: 0.42, height: 7.2, kind: 'palm' });
+    props.push({ id: `palm-${pid++}`, x: -11.5, z, radius: 0.42, height: 7.2, kind: 'palm' });
+    props.push({ id: `palm-${pid++}`, x: -308, z, radius: 0.42, height: 7.2, kind: 'palm' });
+  }
+
+  // Makola Market, Kejetia Market, Tamale & Takoradi Market Stalls + Traders!
+  const stallSpots: Array<[number, number, string]> = [
+    [-64, 66, 'Makola Waakye & Jollof'],
+    [-64, 94, 'Makola Kente Cloth'],
+    [-96, 66, 'Makola MoMo & Gear'],
+    [-96, 94, 'Makola Spices & Fruit'],
+    [-424, -14, 'Kejetia Fresh Tilapia'],
+    [-424, 14, 'Kejetia Kente Weavers'],
+    [-396, -14, 'Kejetia Tactical Surplus'],
+    [-396, 14, 'Kejetia Herbal Tonic'],
+    [-20, -356, 'Tamale Shea & Grill'],
+    [20, -356, 'Tamale Leather & Gear'],
+    [-446, 326, 'Takoradi Market Stall'],
+    [-414, 326, 'Takoradi Grill & Provisions'],
+  ];
+  for (const [sx, sz, label] of stallSpots) {
+    props.push({ id: `stall-${pid++}`, x: sx, z: sz, radius: 1.4, height: 2.8, kind: 'stall', label });
+  }
+
+  // MoMo / Telecom Kiosks across all cities
+  const kiosks: Array<[number, number, string]> = [
+    [-12, 16, 'Accra MoMo Kiosk'],
+    [13, -18, 'Osu Top-Up Stand'],
+    [-333, 18, 'Adum MoMo Booth'],
+    [-16, -424, 'Tamale MoMo Stand'],
+    [-346, 355, 'Takoradi MoMo Hub'],
+    [344, 275, 'Tema Port Kiosk'],
+  ];
+  for (const [kx, kz, label] of kiosks) {
+    props.push({ id: `kiosk-${pid++}`, x: kx, z: kz, radius: 0.85, height: 2.5, kind: 'kiosk', label });
+  }
+
+  // Aburi Highlands Lush Pines & Mountain Trees
+  for (let x = 305; x <= 535; x += 26) {
+    for (let z = -470; z <= 50; z += 30) {
+      const px = x + ((x * 13 + z * 7) % 9);
+      const pz = z + ((x * 5 + z * 11) % 9);
+      if (!isClearOfRoads(px, pz)) continue;
+      if (px >= 386 && px <= 450 && pz >= -352 && pz <= -150) continue;
+      if (px >= 304 && px <= 350 && pz >= -352 && pz <= -292) continue;
+      props.push({ id: `pine-${pid++}`, x: px, z: pz, radius: 0.65, height: 8.5, kind: 'pine' });
     }
   }
-  // Emerald Island palm ring
-  for (let a = 0; a < 10; a++) {
-    const ang = (a / 10) * Math.PI * 2;
-    props.push({
-      id: `palm-isl-${idx++}`,
-      x: 172 + Math.cos(ang) * 32,
-      z: Math.sin(ang) * 36,
-      radius: 0.5,
-      height: 7.2,
-      kind: 'palm',
-    });
+
+  // Tamale & Western Savanna Baobabs + Boulders
+  for (let x = -220; x <= 190; x += 44) {
+    for (let z = -555; z <= -255; z += 44) {
+      const bx = x + ((x * 7 + z * 13) % 12);
+      const bz = z + ((x * 11 + z * 3) % 12);
+      if (!isClearOfRoads(bx, bz)) continue;
+      if (Math.abs(bx) < 95 && bz < -355 && bz > -510) continue;
+      props.push({
+        id: `bao-${pid++}`,
+        x: bx,
+        z: bz,
+        radius: 1.15,
+        height: 9.5,
+        kind: (pid % 3 === 0 ? 'boulder' : 'baobab'),
+      });
+    }
   }
 
-  // 2. Pinecrest Highlands Conifer Forest (Z < -195)
-  const pineCoords: Array<[number, number]> = [
-    [-18, -210], [-22, -238], [-16, -285], [-20, -325],
-    [-46, -215], [-44, -242], [-48, -332], [-86, -215],
-    [-116, -218], [-122, -246], [-118, -295], [-114, -332],
-    [-152, -216], [-156, -248], [-192, -225], [-198, -268],
-    [-196, -310], [-158, -325], [-85, -342], [-50, -352],
-    [16, -220], [18, -265], [14, -315], [-222, -295],
-  ];
-  for (const [px, pz] of pineCoords) {
-    props.push({ id: `pine-${idx++}`, x: px, z: pz, radius: 0.62, height: 9.5, kind: 'pine' });
-  }
-
-  // 3. Redrock Canyon Desert Cacti & Sandstone Boulders (X < -198)
-  const cactusCoords: Array<[number, number]> = [
-    [-212, -32], [-228, 12], [-244, -142], [-292, -96],
-    [-312, -45], [-302, 24], [-246, -205], [-318, -196],
-    [-286, -222], [-222, 86], [-296, 84], [-340, 42],
-  ];
-  for (const [cx, cz] of cactusCoords) {
-    props.push({ id: `cactus-${idx++}`, x: cx, z: cz, radius: 0.45, height: 3.6, kind: 'cactus' });
-  }
-
-  const boulderCoords: Array<[number, number, number]> = [
-    [-215, -148, 1.8], [-240, -18, 2.1], [-296, -18, 2.3],
-    [-312, -148, 1.9], [-210, 42, 1.7], [-290, 46, 2.2],
-    [-16, -345, 2.0], [-134, -340, 2.4], [94, 282, 2.1], [134, 248, 1.9],
-  ];
-  for (const [bx, bz, rad] of boulderCoords) {
-    props.push({ id: `boulder-${idx++}`, x: bx, z: bz, radius: rad, height: rad * 1.4, kind: 'boulder' });
+  // Rural Savannah Corridor Trees between Accra and Kumasi (X: -230..-190, Z: -220..+240)
+  for (let z = -200; z <= 220; z += 34) {
+    for (const x of [-212, -192, -555]) {
+      if (!isClearOfRoads(x, z)) continue;
+      props.push({ id: `baobab-cor-${pid++}`, x, z, radius: 1.0, height: 9.0, kind: 'baobab' });
+    }
   }
 
   return props;
@@ -580,6 +1013,8 @@ export function createInitialVehicles(): VehicleState[] {
     isNpcTraffic = false,
     isPoliceChaser = false,
     npcTargetIdx = 0,
+    hasDriver = isNpcTraffic || isPoliceChaser,
+    driverPersonality: 'civilian' | 'armed' | 'police' = isPoliceChaser ? 'police' : 'civilian',
   ): VehicleState => ({
     id,
     spec: VEHICLE_SPECS[kind],
@@ -588,7 +1023,7 @@ export function createInitialVehicles(): VehicleState[] {
     z,
     vy: 0,
     heading,
-    speed: isNpcTraffic ? 15 : 0,
+    speed: 0,
     lateralVel: 0,
     angularVel: 0,
     steerAngle: 0,
@@ -602,32 +1037,44 @@ export function createInitialVehicles(): VehicleState[] {
     npcTargetIdx,
     headlightsOn: false,
     sirenPhase: 0,
-    health: 120,
+    health: 130,
     destroyed: false,
     respawnTimer: 0,
+    hasDriver,
+    driverEliminated: !hasDriver,
+    driverHp: driverPersonality === 'police' ? 140 : driverPersonality === 'armed' ? 120 : 90,
+    driverPersonality,
   });
 
   return [
-    // Parked hero vehicles near Paloma Boulevard spawn & across regions
-    make('hero-banshee', 'banshee', 5.8, 10.2, 0),
-    make('hero-cheetah', 'cheetah', -4.5, -16, Math.PI),
-    make('hero-cruiser', 'cruiser', 20, 14, Math.PI * 0.85),
-    make('hero-police', 'interceptor', -64, -14, 0),
-    make('marina-cheetah', 'cheetah', 46, 35, Math.PI * 0.5),
-    make('island-cheetah', 'cheetah', 155, -8, -Math.PI / 2),
-    make('redrock-cruiser', 'cruiser', -270, -126, -Math.PI / 2),
-    make('pinecrest-banshee', 'banshee', -64, -268, 0),
-    make('port-cruiser', 'cruiser', -76, 240, Math.PI / 2),
+    // Hero & Starter Parked Cars (empty & ready to drive) across all cities
+    make('hero-banshee', 'banshee', 5.5, 11, 0),
+    make('hero-cheetah', 'cheetah', -5.5, -16, Math.PI),
+    make('accra-taxi-parked', 'taxi', -74, 18, 0),
+    make('kumasi-cruiser', 'cruiser', -325, 16, 0),
+    make('tamale-cruiser', 'cruiser', 6, -420, Math.PI),
+    make('takoradi-police', 'interceptor', -326, 344, Math.PI / 2),
+    make('tema-trotro-parked', 'trotro', 366, 286, 0),
+    make('aburi-cheetah', 'cheetah', 366, -246, 0),
 
-    // Active NPC Traffic cruisers looping around Solara Downtown & Regional Highways
-    make('npc-1', 'sedan', 3.5, -90, 0, true, false, 0),
-    make('npc-2', 'banshee', -3.5, 90, Math.PI, true, false, 2),
-    make('npc-3', 'cruiser', -64.5, -70, 0, true, false, 1),
-    make('npc-4', 'sedan', -71.5, 65, Math.PI, true, false, 3),
-    make('npc-5', 'cheetah', -134.5, -40, 0, true, false, 4),
-    make('npc-6', 'interceptor', -141.5, 110, Math.PI, true, false, 5),
-    make('npc-7', 'cruiser', -265, -180, 0, true, false, 6),
-    make('npc-8', 'sedan', -40, 245, Math.PI / 2, true, false, 7),
+    // Live Moving Ghanaian Traffic (Taxis, Trotros, Sedans, SUVs, Sports, GPS Police)
+    // All occupied traffic vehicles have live drivers inside who must be neutralized before stealing!
+    make('traf-accra-taxi-1', 'taxi', 3.5, -90, 0, true, false, 0, true, 'civilian'),
+    make('traf-accra-trotro-1', 'trotro', -3.5, 90, Math.PI, true, false, 2, true, 'armed'),
+    make('traf-accra-sedan-1', 'sedan', -76.5, -60, 0, true, false, 1, true, 'civilian'),
+    make('traf-accra-gps-1', 'interceptor', -151.5, 50, 0, true, false, 3, true, 'police'),
+    make('traf-hwy-kumasi-1', 'trotro', -140, 3.5, -Math.PI / 2, true, false, 4, true, 'civilian'),
+    make('traf-hwy-kumasi-2', 'taxi', -260, -3.5, Math.PI / 2, true, false, 5, true, 'civilian'),
+    make('traf-kumasi-1', 'taxi', -316.5, -70, 0, true, false, 6, true, 'civilian'),
+    make('traf-kumasi-2', 'cruiser', -406.5, 70, Math.PI, true, false, 7, true, 'armed'),
+    make('traf-kumasi-gps', 'interceptor', -323.5, 130, 0, true, false, 8, true, 'police'),
+    make('traf-tamale-1', 'trotro', 3.5, -340, Math.PI, true, false, 9, true, 'civilian'),
+    make('traf-tamale-2', 'cruiser', 60, -440, -Math.PI / 2, true, false, 10, true, 'armed'),
+    make('traf-takoradi-1', 'taxi', -320, 440, Math.PI / 2, true, false, 11, true, 'civilian'),
+    make('traf-takoradi-2', 'trotro', -426, 360, 0, true, false, 12, true, 'civilian'),
+    make('traf-tema-1', 'cruiser', 363.5, 220, 0, true, false, 13, true, 'armed'),
+    make('traf-tema-gps', 'interceptor', 120, 160, Math.PI / 2, true, false, 14, true, 'police'),
+    make('traf-aburi-1', 'banshee', 356.5, -180, Math.PI, true, false, 15, true, 'armed'),
   ];
 }
 
@@ -647,70 +1094,68 @@ export function isOnRoad(x: number, z: number): boolean {
   return false;
 }
 
-export function isOnEmeraldIsland(x: number, z: number): boolean {
-  const dx = (x - 172) / 42;
-  const dz = z / 48;
-  return dx * dx + dz * dz <= 1.0;
-}
-
-export function isOnMarinaPier(x: number, z: number): boolean {
-  return x >= 55 && x <= 106 && z >= 36 && z <= 48;
-}
-
-export function isOnLighthousePeninsula(x: number, z: number): boolean {
-  return x >= 24 && x <= 138 && z >= 228 && z <= 292;
-}
-
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
 
-// Smooth, continuous analytical heightfield across all regions
+// Smooth Ghanaian landscape elevation across Savanna, Urban Plains, Volta River, and Aburi Highlands
 export function baseTerrainHeightAt(x: number, z: number): number {
-  // Pinecrest Highlands (Z < -185)
-  const northFactor = smoothstep(-185, -245, z);
-  // Redrock Canyon Desert (X < -195)
-  const westFactor = smoothstep(-195, -255, x);
-
   let h = 0.14;
 
-  if (northFactor > 0) {
-    const hillWave =
-      3.8 +
-      Math.sin(x * 0.028) * 2.1 +
-      Math.cos(z * 0.032) * 1.9 +
-      Math.sin((x + z) * 0.018) * 1.4;
-    // Gently flatten along Alpine Ridge Road (Z = -260) and Highland avenues so driving stays smooth
+  // Aburi Highlands & Akuapem Ridge (East of Volta: X >= 285, Z <= 80)
+  const eastFactor = smoothstep(285, 355, x) * smoothstep(90, -10, z);
+  if (eastFactor > 0) {
+    const ridgeWave =
+      4.2 +
+      Math.sin(x * 0.022) * 2.2 +
+      Math.cos(z * 0.025) * 2.0 +
+      Math.sin((x - z) * 0.015) * 1.4;
     const distToRoad = Math.min(
-      Math.abs(z - -260),
-      Math.abs(x - -68),
-      Math.abs(x - 0),
+      Math.abs(x - 360),
+      Math.abs(x - 480),
+      Math.abs(z - -250),
+      Math.abs(z - -390),
+      Math.abs(z - -80),
     );
     const roadFlat = smoothstep(8, 28, distToRoad);
-    h += northFactor * (3.2 + hillWave * 0.55 * (0.28 + 0.72 * roadFlat));
+    h += eastFactor * (2.6 + ridgeWave * (0.28 + 0.72 * roadFlat));
   }
 
-  if (westFactor > 0) {
-    const duneWave =
-      1.6 +
-      Math.sin(x * 0.035) * 1.15 +
-      Math.cos(z * 0.04) * 1.05;
+  // Tamale Northern Savanna gentle rolling red-earth plateaus (Z <= -220)
+  const northFactor = smoothstep(-220, -300, z);
+  if (northFactor > 0) {
+    const savannaWave = 1.1 + Math.sin(x * 0.024) * 0.85 + Math.cos(z * 0.028) * 0.75;
     const distToRoad = Math.min(
-      Math.abs(z - -120),
-      Math.abs(z - -260),
-      Math.abs(x - -265),
-      Math.abs(z - 60),
+      Math.abs(x - 0),
+      Math.abs(z - -340),
+      Math.abs(z - -440),
+      Math.abs(z - -520),
     );
     const roadFlat = smoothstep(8, 26, distToRoad);
-    h += westFactor * (0.9 + duneWave * (0.25 + 0.75 * roadFlat));
+    h += northFactor * (0.65 + savannaWave * (0.22 + 0.78 * roadFlat));
   }
 
   return h;
 }
 
+export function isVoltaBridgeDeck(x: number, z: number): boolean {
+  if (x >= 205 && x <= 285) {
+    if (Math.abs(z - -80) <= 8.0) return true; // Adomi Arch Bridge
+    if (Math.abs(z - 160) <= 8.5) return true; // Lower Volta Bridge
+    if (Math.abs(z - 440) <= 8.5) return true; // Southern Volta Causeway
+  }
+  return false;
+}
+
+export function isInVoltaWater(x: number, z: number): boolean {
+  // Winding Volta River channel around X=245 +/- 26
+  const riverCenterX = 245 + Math.sin(z * 0.012) * 16;
+  return Math.abs(x - riverCenterX) < 24 && !isVoltaBridgeDeck(x, z);
+}
+
 export function groundHeightAt(x: number, z: number): number {
-  // 1. Check stunt ramps first
+  // 1. Stunt Ramps
   for (const ramp of STUNT_RAMPS) {
     const dx = x - ramp.x;
     const dz = z - ramp.z;
@@ -725,58 +1170,37 @@ export function groundHeightAt(x: number, z: number): number {
     }
   }
 
-  // 2. Emerald Bay Causeway Bridge (x = 10..148, z = -7.5..7.5)
-  if (Math.abs(z) <= 7.5 && x >= 10 && x <= 148) {
-    if (x >= 35 && x <= 135) {
-      const t = (x - 35) / 100;
-      return 0.1 + Math.sin(t * Math.PI) * 2.4;
+  // 2. Adomi Arch Bridge (Z = -80) & Lower Volta Bridges
+  if (x >= 205 && x <= 285) {
+    if (Math.abs(z - -80) <= 8.0) {
+      const t = (x - 205) / 80;
+      return 0.25 + Math.sin(t * Math.PI) * 3.4;
     }
-    return 0.1;
-  }
-
-  // 3. Marina Pier deck + beach ramp
-  if (x >= 49 && x < 55 && z >= 36 && z <= 48) {
-    const t = (x - 49) / 6;
-    return 0.05 + t * 0.7;
-  }
-  if (isOnMarinaPier(x, z)) {
-    return 0.75;
-  }
-
-  // 4. Emerald Bay Island
-  if (isOnEmeraldIsland(x, z)) {
-    return 0.45;
-  }
-
-  // 5. Point Aurelia Lighthouse Peninsula (Z in [228, 292], X in [24, 138])
-  if (isOnLighthousePeninsula(x, z)) {
-    const penFactor = smoothstep(24, 118, x);
-    return 0.14 + penFactor * 1.45;
-  }
-
-  // 6. Port Aurelia Docks concrete apron (Z >= 188, X <= 24)
-  if (z >= 188 && x <= 24) {
-    return isOnRoad(x, z) ? 0.14 : 0.24;
-  }
-
-  // 7. Central City Grid, Pinecrest Highlands & Redrock Canyon
-  if (x <= 24) {
-    if (x >= -190 && z >= -185 && z <= 185) {
-      return isOnRoad(x, z) ? 0.0 : 0.14;
+    if (Math.abs(z - 160) <= 8.5 || Math.abs(z - 440) <= 8.5) {
+      const t = (x - 205) / 80;
+      return 0.2 + Math.sin(t * Math.PI) * 2.1;
     }
-    return baseTerrainHeightAt(x, z);
   }
 
-  // 8. Golden Sands Beach slope down toward ocean (x from 24 to 72)
-  if (x <= 72) {
-    const t = (x - 24) / 48;
-    const beachBase = 0.14 * (1 - t) - 0.85 * Math.pow(t, 1.4);
-    const northLift = smoothstep(-185, -245, z) * 2.2 * (1 - t);
-    return beachBase + northLift;
+  // 3. Volta River bed
+  const riverCenterX = 245 + Math.sin(z * 0.012) * 16;
+  if (Math.abs(x - riverCenterX) < 30) {
+    const d = Math.abs(x - riverCenterX) / 30;
+    return -1.8 * (1 - d * d) + 0.14 * d * d;
   }
 
-  // 9. Ocean seabed
-  return -1.4;
+  // 4. Flat paved road surface in major flat city centers
+  if (x >= -190 && x <= 190 && z >= -190 && z <= 190) {
+    return isOnRoad(x, z) ? 0.0 : 0.14;
+  }
+  if (x <= -210 && z >= -190 && z <= 520) {
+    return isOnRoad(x, z) ? 0.0 : 0.14;
+  }
+  if (x >= 285 && z >= 140) {
+    return isOnRoad(x, z) ? 0.0 : 0.2;
+  }
+
+  return baseTerrainHeightAt(x, z);
 }
 
 export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: number; roll: number } {
@@ -794,30 +1218,93 @@ export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: 
 }
 
 export function getDistrictName(x: number, z: number): string {
-  if (x >= 130 && Math.abs(z) <= 65) return 'Emerald Bay Island';
-  if (isOnLighthousePeninsula(x, z) && x > 55) return 'Point Aurelia';
-  if (x >= 55 && x <= 125 && z >= 28 && z <= 60) return 'Solara Marina';
-  if (x >= 72) return 'Solara Bay';
-  if (z <= -190) return x < -195 ? 'Redrock Rim' : 'Pinecrest Highlands';
-  if (x <= -195) return 'Redrock Canyon';
-  if (z >= 188) return 'Port Aurelia';
-  if (x >= 24) return 'Golden Sands';
-  if (x >= -24) return 'Paloma Boulevard';
-  if (x >= -78) return 'Miramar Mile';
-  if (z <= -65) return 'North Metro';
-  return 'Solara Downtown';
+  if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return 'Adomi Bridge · Volta';
+  if (x >= 285 && z < 120) return 'Aburi Highlands';
+  if (x >= 285 && z >= 120) return 'Tema Industrial City';
+  if (z <= -240) {
+    if (z <= -430) return 'Tamale Central';
+    return 'Tamale Savanna';
+  }
+  if (x <= -210 && z >= 230) {
+    if (x <= -380) return 'Takoradi Market Circle';
+    return 'Takoradi Metro';
+  }
+  if (x <= -210) {
+    if (x <= -385 && Math.abs(z) < 95) return 'Kejetia · Kumasi';
+    if (x <= -420 && z < -80) return 'Manhyia · Kumasi';
+    return 'Adum · Kumasi';
+  }
+  if (x >= 70 && Math.abs(z) < 60) return 'Independence Sq · Accra';
+  if (x >= -110 && x <= -20 && z >= 45 && z <= 130) return 'Makola Market · Accra';
+  if (x >= -115 && x <= 30) return 'Osu Oxford St · Accra';
+  if (x >= -190 && x < -115) return 'Circle Central · Accra';
+  return 'Greater Accra Metro';
 }
 
-export function isWaterLocked(x: number, z: number): boolean {
-  const waterLimit = 64;
-  return (
-    x > waterLimit &&
-    Math.abs(z) > 7.5 &&
-    !isOnEmeraldIsland(x, z) &&
-    !isOnMarinaPier(x, z) &&
-    !isOnLighthousePeninsula(x, z)
-  );
+// Fast numeric Spatial Hash Grid so collision queries are O(1) across 250+ buildings and 450+ props
+export interface SpatialIndex {
+  cellSize: number;
+  buildingCells: Map<number, BuildingCollider[]>;
+  propCells: Map<number, PropCollider[]>;
+  buildings: BuildingCollider[];
+  props: PropCollider[];
 }
+
+function cellKey(cx: number, cz: number): number {
+  return ((cx + 128) << 10) | (cz + 128);
+}
+
+const spatialCache = new WeakMap<BuildingCollider[], SpatialIndex>();
+
+export function buildSpatialIndex(buildings: BuildingCollider[], props: PropCollider[]): SpatialIndex {
+  const cellSize = 64;
+  const buildingCells = new Map<number, BuildingCollider[]>();
+  const propCells = new Map<number, PropCollider[]>();
+
+  for (const b of buildings) {
+    const minCx = Math.floor(b.minX / cellSize);
+    const maxCx = Math.floor(b.maxX / cellSize);
+    const minCz = Math.floor(b.minZ / cellSize);
+    const maxCz = Math.floor(b.maxZ / cellSize);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const k = cellKey(cx, cz);
+        let list = buildingCells.get(k);
+        if (!list) {
+          list = [];
+          buildingCells.set(k, list);
+        }
+        list.push(b);
+      }
+    }
+  }
+
+  for (const p of props) {
+    const cx = Math.floor(p.x / cellSize);
+    const cz = Math.floor(p.z / cellSize);
+    const k = cellKey(cx, cz);
+    let list = propCells.get(k);
+    if (!list) {
+      list = [];
+      propCells.set(k, list);
+    }
+    list.push(p);
+  }
+
+  return { cellSize, buildingCells, propCells, buildings, props };
+}
+
+function getCachedIndex(buildings: BuildingCollider[], props: PropCollider[]): SpatialIndex | null {
+  if (buildings.length < 24 && props.length < 24) return null;
+  let idx = spatialCache.get(buildings);
+  if (!idx || idx.props !== props) {
+    idx = buildSpatialIndex(buildings, props);
+    spatialCache.set(buildings, idx);
+  }
+  return idx;
+}
+
+const _seenBuildings = new Set<string>();
 
 // Resolve circle (player / ped / bullet) vs Buildings + Prop Cylinders + World/Water bounds
 export function resolveCircleRectCollisions(
@@ -826,53 +1313,120 @@ export function resolveCircleRectCollisions(
   radius: number,
   buildings: BuildingCollider[],
   props: PropCollider[] = [],
+  spatial?: SpatialIndex,
 ): { x: number; z: number; hit: boolean } {
   let outX = x;
   let outZ = z;
   let hit = false;
 
-  for (const b of buildings) {
-    const closestX = Math.max(b.minX, Math.min(outX, b.maxX));
-    const closestZ = Math.max(b.minZ, Math.min(outZ, b.maxZ));
-    const dx = outX - closestX;
-    const dz = outZ - closestZ;
-    const distSq = dx * dx + dz * dz;
+  const index = spatial ?? getCachedIndex(buildings, props);
 
-    if (distSq < radius * radius) {
-      hit = true;
-      if (distSq > 1e-6) {
-        const dist = Math.sqrt(distSq);
-        const push = radius - dist;
-        outX += (dx / dist) * push;
-        outZ += (dz / dist) * push;
-      } else {
-        const dLeft = Math.abs(outX - b.minX);
-        const dRight = Math.abs(b.maxX - outX);
-        const dTop = Math.abs(outZ - b.minZ);
-        const dBot = Math.abs(b.maxZ - outZ);
-        const m = Math.min(dLeft, dRight, dTop, dBot);
-        if (m === dLeft) outX = b.minX - radius;
-        else if (m === dRight) outX = b.maxX + radius;
-        else if (m === dTop) outZ = b.minZ - radius;
-        else outZ = b.maxZ + radius;
+  if (index) {
+    const cs = index.cellSize;
+    const cx = Math.floor(outX / cs);
+    const cz = Math.floor(outZ / cs);
+    _seenBuildings.clear();
+
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const k = cellKey(cx + dx, cz + dz);
+        const cellB = index.buildingCells.get(k);
+        if (cellB) {
+          for (let i = 0; i < cellB.length; i++) {
+            const b = cellB[i];
+            if (_seenBuildings.has(b.id)) continue;
+            _seenBuildings.add(b.id);
+            const closestX = Math.max(b.minX, Math.min(outX, b.maxX));
+            const closestZ = Math.max(b.minZ, Math.min(outZ, b.maxZ));
+            const rx = outX - closestX;
+            const rz = outZ - closestZ;
+            const distSq = rx * rx + rz * rz;
+            if (distSq < radius * radius) {
+              hit = true;
+              if (distSq > 1e-6) {
+                const dist = Math.sqrt(distSq);
+                const push = radius - dist;
+                outX += (rx / dist) * push;
+                outZ += (rz / dist) * push;
+              } else {
+                const dLeft = Math.abs(outX - b.minX);
+                const dRight = Math.abs(b.maxX - outX);
+                const dTop = Math.abs(outZ - b.minZ);
+                const dBot = Math.abs(b.maxZ - outZ);
+                const m = Math.min(dLeft, dRight, dTop, dBot);
+                if (m === dLeft) outX = b.minX - radius;
+                else if (m === dRight) outX = b.maxX + radius;
+                else if (m === dTop) outZ = b.minZ - radius;
+                else outZ = b.maxZ + radius;
+              }
+            }
+          }
+        }
+        const cellP = index.propCells.get(k);
+        if (cellP) {
+          for (let i = 0; i < cellP.length; i++) {
+            const p = cellP[i];
+            const px = outX - p.x;
+            const pz = outZ - p.z;
+            const minDist = radius + p.radius;
+            const distSq = px * px + pz * pz;
+            if (distSq < minDist * minDist) {
+              hit = true;
+              if (distSq > 1e-6) {
+                const dist = Math.sqrt(distSq);
+                const push = minDist - dist;
+                outX += (px / dist) * push;
+                outZ += (pz / dist) * push;
+              } else {
+                outX += minDist;
+              }
+            }
+          }
+        }
       }
     }
-  }
-
-  for (const p of props) {
-    const dx = outX - p.x;
-    const dz = outZ - p.z;
-    const minDist = radius + p.radius;
-    const distSq = dx * dx + dz * dz;
-    if (distSq < minDist * minDist) {
-      hit = true;
-      if (distSq > 1e-6) {
-        const dist = Math.sqrt(distSq);
-        const push = minDist - dist;
-        outX += (dx / dist) * push;
-        outZ += (dz / dist) * push;
-      } else {
-        outX += minDist;
+  } else {
+    for (const b of buildings) {
+      const closestX = Math.max(b.minX, Math.min(outX, b.maxX));
+      const closestZ = Math.max(b.minZ, Math.min(outZ, b.maxZ));
+      const dx = outX - closestX;
+      const dz = outZ - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        hit = true;
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          outX += (dx / dist) * push;
+          outZ += (dz / dist) * push;
+        } else {
+          const dLeft = Math.abs(outX - b.minX);
+          const dRight = Math.abs(b.maxX - outX);
+          const dTop = Math.abs(outZ - b.minZ);
+          const dBot = Math.abs(b.maxZ - outZ);
+          const m = Math.min(dLeft, dRight, dTop, dBot);
+          if (m === dLeft) outX = b.minX - radius;
+          else if (m === dRight) outX = b.maxX + radius;
+          else if (m === dTop) outZ = b.minZ - radius;
+          else outZ = b.maxZ + radius;
+        }
+      }
+    }
+    for (const p of props) {
+      const dx = outX - p.x;
+      const dz = outZ - p.z;
+      const minDist = radius + p.radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minDist * minDist) {
+        hit = true;
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = minDist - dist;
+          outX += (dx / dist) * push;
+          outZ += (dz / dist) * push;
+        } else {
+          outX += minDist;
+        }
       }
     }
   }
@@ -893,8 +1447,9 @@ export function resolveCircleRectCollisions(
     hit = true;
   }
 
-  if (isWaterLocked(outX, outZ)) {
-    outX = 64;
+  if (isInVoltaWater(outX, outZ)) {
+    const riverCenterX = 245 + Math.sin(outZ * 0.012) * 16;
+    outX = outX < riverCenterX ? riverCenterX - 24 : riverCenterX + 24;
     hit = true;
   }
 
@@ -910,6 +1465,7 @@ export function resolveVehicleOBBvsBuildings(
   halfL: number,
   buildings: BuildingCollider[],
   props: PropCollider[] = [],
+  spatial?: SpatialIndex,
 ): { x: number; z: number; hit: boolean; normalX: number; normalZ: number } {
   let outX = x;
   let outZ = z;
@@ -919,53 +1475,40 @@ export function resolveVehicleOBBvsBuildings(
 
   const sinH = Math.sin(heading);
   const cosH = Math.cos(heading);
-  // Vehicle local axes: right = (cosH, -sinH), forward = (sinH, cosH)
   const rX = cosH;
   const rZ = -sinH;
   const fX = sinH;
   const fZ = cosH;
-
-  // Vehicle bounding radius for fast broadphase culling
   const broadRad = Math.hypot(halfW, halfL);
 
-  for (const b of buildings) {
+  const checkBuilding = (b: BuildingCollider) => {
     const bCx = (b.minX + b.maxX) * 0.5;
     const bCz = (b.minZ + b.maxZ) * 0.5;
     const bHalfW = (b.maxX - b.minX) * 0.5;
     const bHalfD = (b.maxZ - b.minZ) * 0.5;
-
     const dx = outX - bCx;
     const dz = outZ - bCz;
 
-    // Fast broadphase AABB check
-    if (Math.abs(dx) > bHalfW + broadRad || Math.abs(dz) > bHalfD + broadRad) {
-      continue;
-    }
+    if (Math.abs(dx) > bHalfW + broadRad || Math.abs(dz) > bHalfD + broadRad) return;
 
-    // 4 SAT axes: (1,0), (0,1), (rX,rZ), (fX,fZ)
-    // Axis 1: World X
     const projVehX = Math.abs(rX) * halfW + Math.abs(fX) * halfL;
     const overlapX = bHalfW + projVehX - Math.abs(dx);
-    if (overlapX <= 0) continue;
+    if (overlapX <= 0) return;
 
-    // Axis 2: World Z
     const projVehZ = Math.abs(rZ) * halfW + Math.abs(fZ) * halfL;
     const overlapZ = bHalfD + projVehZ - Math.abs(dz);
-    if (overlapZ <= 0) continue;
+    if (overlapZ <= 0) return;
 
-    // Axis 3: Vehicle Right
     const distR = dx * rX + dz * rZ;
     const projBldgR = Math.abs(rX) * bHalfW + Math.abs(rZ) * bHalfD;
     const overlapR = halfW + projBldgR - Math.abs(distR);
-    if (overlapR <= 0) continue;
+    if (overlapR <= 0) return;
 
-    // Axis 4: Vehicle Forward
     const distF = dx * fX + dz * fZ;
     const projBldgF = Math.abs(fX) * bHalfW + Math.abs(fZ) * bHalfD;
     const overlapF = halfL + projBldgF - Math.abs(distF);
-    if (overlapF <= 0) continue;
+    if (overlapF <= 0) return;
 
-    // Collision confirmed! Choose minimum overlap axis for MTV
     let minOverlap = overlapX;
     let nx = dx >= 0 ? 1 : -1;
     let nz = 0;
@@ -993,13 +1536,12 @@ export function resolveVehicleOBBvsBuildings(
     outZ += nz * minOverlap;
     bestNx = nx;
     bestNz = nz;
-  }
+  };
 
-  // Also resolve vehicle OBB against static cylinder props (trees, boulders, cacti)
-  for (const p of props) {
+  const checkProp = (p: PropCollider) => {
     const dx = p.x - outX;
     const dz = p.z - outZ;
-    if (Math.abs(dx) > broadRad + p.radius || Math.abs(dz) > broadRad + p.radius) continue;
+    if (Math.abs(dx) > broadRad + p.radius || Math.abs(dz) > broadRad + p.radius) return;
 
     const localR = dx * rX + dz * rZ;
     const localF = dx * fX + dz * fZ;
@@ -1029,9 +1571,37 @@ export function resolveVehicleOBBvsBuildings(
       bestNx = wx / len;
       bestNz = wz / len;
     }
+  };
+
+  const index = spatial ?? getCachedIndex(buildings, props);
+  if (index) {
+    const cs = index.cellSize;
+    const cx = Math.floor(outX / cs);
+    const cz = Math.floor(outZ / cs);
+    _seenBuildings.clear();
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const k = cellKey(cx + dx, cz + dz);
+        const cellB = index.buildingCells.get(k);
+        if (cellB) {
+          for (let i = 0; i < cellB.length; i++) {
+            const b = cellB[i];
+            if (_seenBuildings.has(b.id)) continue;
+            _seenBuildings.add(b.id);
+            checkBuilding(b);
+          }
+        }
+        const cellP = index.propCells.get(k);
+        if (cellP) {
+          for (let i = 0; i < cellP.length; i++) checkProp(cellP[i]);
+        }
+      }
+    }
+  } else {
+    for (const b of buildings) checkBuilding(b);
+    for (const p of props) checkProp(p);
   }
 
-  // World perimeter & deep-water guard
   const pad = Math.min(halfW, halfL);
   if (outX < WORLD_BOUNDS.minX + pad) {
     outX = WORLD_BOUNDS.minX + pad;
@@ -1056,10 +1626,12 @@ export function resolveVehicleOBBvsBuildings(
     bestNz = -1;
   }
 
-  if (isWaterLocked(outX, outZ)) {
-    outX = 64 - pad * 0.5;
+  if (isInVoltaWater(outX, outZ)) {
+    const riverCenterX = 245 + Math.sin(outZ * 0.012) * 16;
+    const leftSide = outX < riverCenterX;
+    outX = leftSide ? riverCenterX - (24 + pad) : riverCenterX + (24 + pad);
     hit = true;
-    bestNx = -1;
+    bestNx = leftSide ? -1 : 1;
     bestNz = 0;
   }
 
@@ -1121,7 +1693,6 @@ export function resolveVehicleOBBvsOBB(a: VehicleState, b: VehicleState): { hit:
     }
   }
 
-  // Mass-weighted positional separation (so nothing passes through!)
   const invMassA = 1 / a.spec.mass;
   const invMassB = 1 / b.spec.mass;
   const totalInvMass = invMassA + invMassB;
@@ -1133,7 +1704,6 @@ export function resolveVehicleOBBvsOBB(a: VehicleState, b: VehicleState): { hit:
   b.x += mtvX * minOverlap * ratioB;
   b.z += mtvZ * minOverlap * ratioB;
 
-  // World-space velocities of both vehicles
   const vAx = aFX * a.speed + aRX * a.lateralVel;
   const vAz = aFZ * a.speed + aRZ * a.lateralVel;
   const vBx = bFX * b.speed + bRX * b.lateralVel;
@@ -1143,7 +1713,6 @@ export function resolveVehicleOBBvsOBB(a: VehicleState, b: VehicleState): { hit:
   const relVz = vBz - vAz;
   const velAlongNormal = relVx * mtvX + relVz * mtvZ;
 
-  // Separating already?
   if (velAlongNormal > 0) {
     return { hit: true, impactSpeed: 0 };
   }
@@ -1163,10 +1732,9 @@ export function resolveVehicleOBBvsOBB(a: VehicleState, b: VehicleState): { hit:
   b.speed = newVBx * bFX + newVBz * bFZ;
   b.lateralVel = newVBx * bRX + newVBz * bRZ;
 
-  // Subtle glancing angular spin
   const impactSpeed = Math.abs(velAlongNormal);
   if (impactSpeed > 4) {
-    const torqueSign = (aFX * mtvZ - aFZ * mtvX) >= 0 ? 1 : -1;
+    const torqueSign = aFX * mtvZ - aFZ * mtvX >= 0 ? 1 : -1;
     a.angularVel += torqueSign * Math.min(2.4, impactSpeed * 0.08);
     b.angularVel -= torqueSign * Math.min(2.4, impactSpeed * 0.08);
   }
@@ -1174,7 +1742,6 @@ export function resolveVehicleOBBvsOBB(a: VehicleState, b: VehicleState): { hit:
   return { hit: true, impactSpeed };
 }
 
-// Resolve a circle (on-foot player, ped, or projectile) against a vehicle OBB
 export function resolveCircleVsVehicleOBB(
   cx: number,
   cz: number,
@@ -1236,8 +1803,8 @@ export function resolveCircleVsVehicleOBB(
 }
 
 export interface VehicleInput {
-  throttle: number; // -1..1
-  steer: number; // -1..1
+  throttle: number;
+  steer: number;
   handbrake: boolean;
 }
 
@@ -1247,6 +1814,7 @@ export function stepVehiclePhysics(
   dt: number,
   buildings: BuildingCollider[],
   props: PropCollider[] = [],
+  spatial?: SpatialIndex,
 ): { crashed: boolean; speedMph: number } {
   const { spec } = v;
   const clampedDt = Math.min(dt, 0.05);
@@ -1258,19 +1826,16 @@ export function stepVehiclePhysics(
     return { crashed: false, speedMph: 0 };
   }
 
-  // Smooth steering curve with speed-sensitive attenuation
   const speedRatio = Math.min(1, Math.abs(v.speed) / spec.maxSpeed);
   const steerSensitivity = 1 - speedRatio * 0.42;
   const targetSteer = input.steer * 0.54 * steerSensitivity;
   v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, 12 * clampedDt);
 
-  // Slope gravity resistance along vehicle heading
   const slope = terrainSlopeAt(v.x, v.z, v.heading);
   const slopeAccel = -Math.sin(slope.pitch) * 9.5;
   v.pitchAngle += (slope.pitch - v.pitchAngle) * Math.min(1, 10 * clampedDt);
   v.rollAngle += (slope.roll - v.rollAngle) * Math.min(1, 10 * clampedDt);
 
-  // Longitudinal acceleration, braking & drag
   if (input.handbrake) {
     v.speed *= Math.max(0, 1 - 3.4 * clampedDt);
   } else if (input.throttle > 0) {
@@ -1288,14 +1853,12 @@ export function stepVehiclePhysics(
 
   v.speed = Math.max(-spec.maxSpeed * 0.35, Math.min(spec.maxSpeed, v.speed));
 
-  // Steering yaw + residual impact angular velocity decay
   const moveFactor = Math.min(1, Math.abs(v.speed) / 3.2);
   const dirSign = v.speed >= -0.1 ? 1 : -1;
   const yawRate = input.steer * spec.turnSpeed * moveFactor * dirSign * (input.handbrake ? 1.38 : 1.0);
   v.heading += (yawRate + v.angularVel) * clampedDt;
   v.angularVel *= Math.max(0, 1 - 5.5 * clampedDt);
 
-  // Lateral tire slip & progressive grip
   const targetLateral = input.handbrake
     ? -input.steer * Math.abs(v.speed) * 0.34
     : -input.steer * Math.abs(v.speed) * 0.085;
@@ -1320,11 +1883,11 @@ export function stepVehiclePhysics(
     spec.length * 0.48,
     buildings,
     props,
+    spatial,
   );
 
   let crashed = false;
   if (col.hit) {
-    // Project velocity against wall normal: slide smoothly on glancing hits, bounce on head-on impacts!
     const vn = vx * col.normalX + vz * col.normalZ;
     if (vn < 0) {
       const impactMag = Math.abs(vn);

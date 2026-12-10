@@ -4,7 +4,16 @@ export type TimeOfDay = 'golden' | 'noon' | 'night' | 'dawn';
 
 export type CameraMode = 'chase-far' | 'chase-close' | 'hood' | 'cinematic';
 
-export type VehicleKind = 'banshee' | 'cheetah' | 'cruiser' | 'interceptor' | 'sedan';
+export type GraphicsQuality = 'fast' | 'balanced' | 'high';
+
+export type VehicleKind =
+  | 'banshee'
+  | 'cheetah'
+  | 'cruiser'
+  | 'interceptor'
+  | 'sedan'
+  | 'taxi'
+  | 'trotro';
 
 export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun' | 'rifle';
 
@@ -20,7 +29,31 @@ export interface WeaponSpec {
   isMelee: boolean;
 }
 
-export type LifePathId = 'racer' | 'mogul' | 'enforcer' | 'freeroam';
+export type LifePathId = 'racer' | 'mogul' | 'enforcer' | 'outlaw' | 'freeroam';
+
+export type CharacterId = 'kwame' | 'abena' | 'kojo' | 'yaw' | 'esi';
+
+export interface CharacterProfile {
+  id: CharacterId;
+  name: string;
+  alias: string;
+  role: string;
+  hometown: string;
+  perkSummary: string;
+  lifePathId: LifePathId;
+  shirtColor: number;
+  pantsColor: number;
+  accentColor: number;
+  skinColor: number;
+  hairColor: number;
+  hasSunglasses: boolean;
+  speedMult: number;
+  damageMult: number;
+  maxHealth: number;
+  startingArmor: number;
+  startingCash: number;
+  starterWeapon: WeaponId;
+}
 
 export interface StoryChoiceOption {
   id: string;
@@ -119,7 +152,13 @@ export interface VehicleState {
   health: number;
   destroyed: boolean;
   respawnTimer: number;
+  hasDriver: boolean;
+  driverEliminated: boolean;
+  driverHp: number;
+  driverPersonality: 'civilian' | 'armed' | 'police';
 }
+
+export type ShopType = 'armory' | 'safehouse' | 'club' | 'bank' | 'chopbar' | 'garage';
 
 export interface BuildingCollider {
   id: string;
@@ -129,12 +168,26 @@ export interface BuildingCollider {
   maxZ: number;
   baseY?: number;
   height: number;
-  style: 'artdeco' | 'skyscraper' | 'villa' | 'lifeguard' | 'lodge' | 'diner' | 'container' | 'warehouse' | 'lighthouse' | 'mesa';
+  style:
+    | 'artdeco'
+    | 'skyscraper'
+    | 'villa'
+    | 'lodge'
+    | 'diner'
+    | 'container'
+    | 'warehouse'
+    | 'mesa'
+    | 'mosque'
+    | 'arch'
+    | 'market'
+    | 'palace';
   color: number;
   accentColor: number;
   label?: string;
   enterable?: boolean;
-  shopType?: 'ammunition' | 'safehouse' | 'club' | 'bank';
+  shopType?: ShopType;
+  doorX?: number;
+  doorZ?: number;
 }
 
 export interface PropCollider {
@@ -143,7 +196,8 @@ export interface PropCollider {
   z: number;
   radius: number;
   height: number;
-  kind: 'palm' | 'pine' | 'cactus' | 'boulder' | 'pole';
+  kind: 'palm' | 'pine' | 'baobab' | 'boulder' | 'pole' | 'stall' | 'kiosk';
+  label?: string;
 }
 
 export interface StuntRamp {
@@ -176,17 +230,32 @@ export interface RoadSegment {
   name: string;
 }
 
+export interface ActiveInteriorState {
+  buildingId: string;
+  label: string;
+  shopType: Exclude<ShopType, 'garage'>;
+  robbed: boolean;
+  canInteractCounter: boolean;
+  atExitDoor: boolean;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   mode: 'onfoot' | 'driving';
+  characterId: CharacterId;
+  characterName: string;
   district: string;
   timeOfDay: TimeOfDay;
   cameraMode: CameraMode;
+  graphicsQuality: GraphicsQuality;
   speedMph: number;
   gear: string;
   vehicleName: string | null;
   nearbyVehicleName: string | null;
+  nearbyVehicleNeedsKill: boolean;
   enterableBuildingName: string | null;
+  nearbyTraderName: string | null;
+  interior: ActiveInteriorState | null;
   mapOpen: boolean;
   health: number;
   armor: number;
@@ -215,6 +284,7 @@ export interface HudSnapshot {
     heading: number;
     vehicles: Array<{ x: number; z: number; isPolice: boolean; isDriven: boolean; destroyed: boolean }>;
     collectibles: Array<{ x: number; z: number }>;
+    enterables: Array<{ x: number; z: number; shopType: ShopType; label: string }>;
     waypoint: { x: number; z: number } | null;
   };
 }
