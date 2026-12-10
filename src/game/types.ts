@@ -31,7 +31,33 @@ export interface WeaponSpec {
 
 export type LifePathId = 'racer' | 'mogul' | 'enforcer' | 'outlaw' | 'freeroam';
 
-export type CharacterId = 'kwame' | 'abena' | 'kojo' | 'yaw' | 'esi';
+export type CharacterId =
+  | 'kwame'
+  | 'abena'
+  | 'kojo'
+  | 'yaw'
+  | 'esi'
+  | 'nana'
+  | 'kofi'
+  | 'ama';
+
+export type CharacterHeadgear =
+  | 'none'
+  | 'cap'
+  | 'headwrap'
+  | 'beret'
+  | 'kufi'
+  | 'crown'
+  | 'helmet'
+  | 'hood';
+
+export type CharacterOutfitStyle =
+  | 'jacket'
+  | 'kente-robe'
+  | 'tactical'
+  | 'tunic'
+  | 'hoodie'
+  | 'racing-suit';
 
 export interface CharacterProfile {
   id: CharacterId;
@@ -39,6 +65,7 @@ export interface CharacterProfile {
   alias: string;
   role: string;
   hometown: string;
+  bio: string;
   perkSummary: string;
   lifePathId: LifePathId;
   shirtColor: number;
@@ -47,6 +74,13 @@ export interface CharacterProfile {
   skinColor: number;
   hairColor: number;
   hasSunglasses: boolean;
+  headgear: CharacterHeadgear;
+  headgearColor: number;
+  outfitStyle: CharacterOutfitStyle;
+  hasChain: boolean;
+  hasBackpack: boolean;
+  hasBeard: boolean;
+  buildScale: number;
   speedMult: number;
   damageMult: number;
   maxHealth: number;
@@ -248,6 +282,10 @@ export interface HudSnapshot {
   timeOfDay: TimeOfDay;
   cameraMode: CameraMode;
   graphicsQuality: GraphicsQuality;
+  shadowsEnabled: boolean;
+  cameraFov: number;
+  cameraSensitivity: number;
+  masterVolume: number;
   speedMph: number;
   gear: string;
   vehicleName: string | null;
@@ -275,6 +313,7 @@ export interface HudSnapshot {
   postcardsTotal: number;
   radioOn: boolean;
   radioStation: string;
+  radioStationIdx: number;
   muted: boolean;
   stuntBanner: string | null;
   story: ActiveStoryHud;

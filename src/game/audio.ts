@@ -39,6 +39,8 @@ const GHANA_STATIONS: RadioStationSpec[] = [
   },
 ];
 
+export const GHANA_STATION_NAMES = GHANA_STATIONS.map((s) => s.name);
+
 export class GhanaAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -51,9 +53,10 @@ export class GhanaAudioEngine {
   private sirenGain: GainNode | null = null;
   private radioTimer: number | null = null;
   private radioStep = 0;
-  private stationIdx = 0;
+  public stationIdx = 0;
 
   public muted = false;
+  public masterVolume = 0.72;
   public radioOn = false;
   public radioStation = GHANA_STATIONS[0].name;
 
@@ -66,7 +69,7 @@ export class GhanaAudioEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.36;
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume * 0.5;
       this.masterGain.connect(this.ctx.destination);
       this.initContinuousNodes();
     }
@@ -138,20 +141,29 @@ export class GhanaAudioEngine {
   public setMuted(m: boolean) {
     this.muted = m;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.36, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(m ? 0 : this.masterVolume * 0.5, this.ctx.currentTime, 0.05);
     }
   }
 
-  public cycleStation() {
-    this.stationIdx = (this.stationIdx + 1) % GHANA_STATIONS.length;
+  public setVolume(vol: number) {
+    this.masterVolume = Math.max(0, Math.min(1, vol));
+    if (this.masterGain && this.ctx && !this.muted) {
+      this.masterGain.gain.setTargetAtTime(this.masterVolume * 0.5, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  public selectStation(idx: number) {
+    this.stationIdx = ((idx % GHANA_STATIONS.length) + GHANA_STATIONS.length) % GHANA_STATIONS.length;
     this.radioStation = GHANA_STATIONS[this.stationIdx].name;
     this.radioStep = 0;
     if (this.radioOn) {
       this.setRadio(false);
-      this.setRadio(true);
-    } else {
-      this.setRadio(true);
     }
+    this.setRadio(true);
+  }
+
+  public cycleStation() {
+    this.selectStation(this.stationIdx + 1);
   }
 
   public setRadio(on: boolean) {

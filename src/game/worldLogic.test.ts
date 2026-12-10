@@ -167,7 +167,7 @@ test('wanted system escalates stars and cools down when police are out of sight'
   assert.equal(cooled.wantedLevel, 0);
 });
 
-test('Ghana collectibles, vehicles (including taxis, trotros, and occupied traffic), and 5 playable characters are populated', () => {
+test('Ghana collectibles, vehicles (including taxis, trotros, and occupied traffic), and 8 playable 3D characters are populated', () => {
   const collectibles = createInitialCollectibles();
   const vehicles = createInitialVehicles();
   assert.ok(collectibles.length >= 12);
@@ -180,9 +180,10 @@ test('Ghana collectibles, vehicles (including taxis, trotros, and occupied traff
   assert.ok(trafficCars.length >= 10);
   assert.ok(trafficCars.every((v) => v.hasDriver && !v.driverEliminated));
 
-  assert.equal(CHARACTER_ORDER.length, 5);
+  assert.equal(CHARACTER_ORDER.length, 8);
   for (const id of CHARACTER_ORDER) {
     assert.ok(CHARACTER_PROFILES[id].name.length > 0);
+    assert.ok(CHARACTER_PROFILES[id].bio.length > 0);
     assert.ok(LIFE_PATHS[CHARACTER_PROFILES[id].lifePathId]);
   }
 });

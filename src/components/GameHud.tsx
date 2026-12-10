@@ -4,8 +4,6 @@ import {
   Compass,
   Crosshair,
   DoorOpen,
-  Gamepad2,
-  Gauge,
   Navigation,
   Pause,
   Play,
@@ -13,34 +11,23 @@ import {
   RotateCcw,
   SkipForward,
   Sun,
-  UserCheck,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { InteractiveMapModal } from './InteractiveMapModal';
-import { CHARACTER_ORDER, CHARACTER_PROFILES } from '../game/storyData';
 import type {
-  CharacterId,
-  GraphicsQuality,
   HudSnapshot,
   TimeOfDay,
   WeaponId,
 } from '../game/types';
-import { GHANA_CITIES, ROAD_SEGMENTS, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
+import { ROAD_SEGMENTS, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
 
 export type TouchModePref = 'auto' | 'on' | 'off';
 
 interface GameHudProps {
   hud: HudSnapshot;
   showTouchControls: boolean;
-  touchModePref: TouchModePref;
-  onChangeTouchMode: (pref: TouchModePref) => void;
-  onSelectCharacter: (id: CharacterId, restartStory: boolean) => void;
   onSelectWeapon: (id: WeaponId) => void;
   onToggleMap: () => void;
-  onFastTravel: (cityId: string) => void;
-  onSetWaypoint: (x: number, z: number) => void;
-  onSetGraphicsQuality: (q: GraphicsQuality) => void;
   onInteriorAction: (action: 'heal' | 'armor' | 'ammo' | 'weapons' | 'rob' | 'clearheat' | 'exit') => void;
   onTogglePause: () => void;
   onCycleTime: (tod?: TimeOfDay) => void;
@@ -49,7 +36,6 @@ interface GameHudProps {
   onCycleRadioStation: () => void;
   onToggleMute: () => void;
   onRespawn: () => void;
-  onReturnTitle: () => void;
 }
 
 const TIME_LABELS: Record<TimeOfDay, string> = {
@@ -64,12 +50,6 @@ const CAM_LABELS: Record<HudSnapshot['cameraMode'], string> = {
   'chase-close': 'Close',
   hood: 'Hood',
   cinematic: 'Cine',
-};
-
-const QUALITY_LABELS: Record<GraphicsQuality, string> = {
-  fast: 'Fast 60FPS',
-  balanced: 'Balanced',
-  high: 'High',
 };
 
 const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolean }> = ({
@@ -243,14 +223,8 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   showTouchControls,
-  touchModePref,
-  onChangeTouchMode,
-  onSelectCharacter,
   onSelectWeapon,
   onToggleMap,
-  onFastTravel,
-  onSetWaypoint,
-  onSetGraphicsQuality,
   onInteriorAction,
   onTogglePause,
   onCycleTime,
@@ -259,7 +233,6 @@ export const GameHud: React.FC<GameHudProps> = ({
   onCycleRadioStation,
   onToggleMute,
   onRespawn,
-  onReturnTitle,
 }) => {
   const isPaused = hud.phase === 'paused';
   const isGameOver = hud.phase === 'gameover';
@@ -735,179 +708,6 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
       </div>
-
-      {/* Paused Menu Modal */}
-      {isPaused && (
-        <div
-          className="fixed inset-0 z-30 flex items-center justify-center bg-[#060a14]/82 pointer-events-auto p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Game Paused"
-        >
-          <div className="w-full max-w-lg p-5 md:p-6 rounded-2xl bg-[#0e1628] border border-white/15 shadow-2xl max-h-[90dvh] overflow-y-auto touch-pan-y overscroll-contain">
-            <h2 className="font-display text-3xl md:text-4xl tracking-wider text-white mb-0.5">
-              BLACK STAR: GHANA
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-300 mb-4">
-              {hud.characterName} · ₵{hud.cash.toLocaleString()} · {hud.story.reputation} Rep · {hud.postcardsFound}/{hud.postcardsTotal} Landmarks
-            </p>
-
-            {/* Switch Character Live */}
-            <div className="mb-4">
-              <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <UserCheck className="w-3.5 h-3.5 text-amber-300" />
-                <span>Switch Playable Character (Keep Position)</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 bg-[#080d19] p-1.5 rounded-lg border border-white/10">
-                {CHARACTER_ORDER.map((id) => {
-                  const prof = CHARACTER_PROFILES[id];
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => onSelectCharacter(id, false)}
-                      className={`min-h-[36px] px-2 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer truncate ${
-                        hud.characterId === id
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      {prof.alias} · {prof.hometown.split('·')[0].trim()}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Fast Travel to Ghanaian Cities */}
-            <div className="mb-4">
-              <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <Navigation className="w-3.5 h-3.5 text-emerald-300" />
-                <span>Quick Jump to Ghanaian City</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 bg-[#080d19] p-1.5 rounded-lg border border-white/10">
-                {GHANA_CITIES.map((city) => (
-                  <button
-                    key={city.id}
-                    type="button"
-                    onClick={() => onFastTravel(city.id)}
-                    className="min-h-[34px] px-2 py-1 text-xs font-semibold rounded bg-white/5 hover:bg-emerald-400 hover:text-slate-950 text-slate-200 transition-colors cursor-pointer truncate"
-                  >
-                    {city.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Graphics Performance Quality */}
-            <div className="mb-4">
-              <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <Gauge className="w-3.5 h-3.5 text-cyan-300" />
-                <span>Graphics Performance</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 bg-[#080d19] p-1 rounded-lg border border-white/10">
-                {(['fast', 'balanced', 'high'] as GraphicsQuality[]).map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => onSetGraphicsQuality(q)}
-                    className={`min-h-[36px] py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                      hud.graphicsQuality === q
-                        ? 'bg-emerald-400 text-slate-950'
-                        : 'text-slate-300 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    {QUALITY_LABELS[q]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Time of Day */}
-            <div className="mb-4">
-              <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                Time of Day
-              </div>
-              <div className="grid grid-cols-4 gap-1.5 bg-[#080d19] p-1 rounded-lg border border-white/10">
-                {(['golden', 'noon', 'dawn', 'night'] as TimeOfDay[]).map((tod) => (
-                  <button
-                    key={tod}
-                    type="button"
-                    onClick={() => onCycleTime(tod)}
-                    className={`min-h-[36px] py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                      hud.timeOfDay === tod
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'text-slate-300 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    {TIME_LABELS[tod]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Touch Controls */}
-            <div className="mb-5">
-              <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <Gamepad2 className="w-3.5 h-3.5" />
-                <span>On-Screen Touch Controls</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 bg-[#080d19] p-1 rounded-lg border border-white/10">
-                {(['auto', 'on', 'off'] as TouchModePref[]).map((pref) => (
-                  <button
-                    key={pref}
-                    type="button"
-                    onClick={() => onChangeTouchMode(pref)}
-                    className={`min-h-[36px] py-1.5 text-xs font-semibold rounded-md capitalize transition-colors cursor-pointer ${
-                      touchModePref === pref
-                        ? 'bg-cyan-500 text-slate-950'
-                        : 'text-slate-300 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    {pref}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={onTogglePause}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-                Resume Exploring Ghana
-              </button>
-              <button
-                type="button"
-                onClick={onRespawn}
-                className="w-full min-h-[42px] py-2 px-4 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 font-medium text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Respawn at Osu Oxford St · Accra
-              </button>
-              <button
-                type="button"
-                onClick={onReturnTitle}
-                className="w-full min-h-[42px] py-2 px-4 rounded-md border border-white/15 hover:bg-white/5 text-slate-300 font-medium text-sm transition-colors cursor-pointer"
-              >
-                Return to Character Select
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Ghana Satellite Map Modal */}
-      {hud.mapOpen && (
-        <InteractiveMapModal
-          hud={hud}
-          onClose={onToggleMap}
-          onFastTravel={onFastTravel}
-          onSetWaypoint={onSetWaypoint}
-        />
-      )}
 
       {/* Wasted / Game Over Modal */}
       {isGameOver && (

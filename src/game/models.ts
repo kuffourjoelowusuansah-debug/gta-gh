@@ -33,10 +33,33 @@ export interface CharacterRig {
   skinMat: THREE.MeshStandardMaterial;
   hairMat: THREE.MeshStandardMaterial;
   accentMat: THREE.MeshStandardMaterial;
+  headgearMat: THREE.MeshStandardMaterial;
   shadesMesh: THREE.Mesh;
   armorVest: THREE.Mesh;
+  chainMesh: THREE.Group;
+  backpackMesh: THREE.Group;
+  beardMesh: THREE.Mesh;
+  collarMesh: THREE.Mesh;
+  robeSkirtMesh: THREE.Mesh;
+  headgearMeshes: Record<string, THREE.Object3D>;
+  hairMesh: THREE.Mesh;
   weaponGroup: THREE.Group;
   setWeapon: (weapon: WeaponId) => void;
+  applyProfile: (profile: {
+    shirtColor: number;
+    pantsColor: number;
+    accentColor: number;
+    skinColor: number;
+    hairColor: number;
+    hasSunglasses: boolean;
+    headgear: string;
+    headgearColor: number;
+    outfitStyle: string;
+    hasChain: boolean;
+    hasBackpack: boolean;
+    hasBeard: boolean;
+    buildScale: number;
+  }) => void;
 }
 
 export function createContactShadowDisc(
@@ -52,10 +75,13 @@ export function createContactShadowDisc(
     transparent: true,
     opacity,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = 0.025;
-  mesh.renderOrder = 2;
+  mesh.position.y = 0.112;
+  mesh.renderOrder = 3;
   return mesh;
 }
 
@@ -83,7 +109,6 @@ export function createVehicleMesh(
 
   const profile = new THREE.Shape();
   if (isTrotro) {
-    // Tall Sprinter Trotro van silhouette
     profile.moveTo(-halfL + 0.1, groundClearance);
     profile.lineTo(halfL - 0.1, groundClearance);
     profile.lineTo(halfL + 0.02, groundClearance + 0.35);
@@ -145,7 +170,6 @@ export function createVehicleMesh(
   });
 
   if (isTaxi) {
-    // Iconic Ghanaian Yellow fenders + Black central body/roof!
     const blackCabin = new THREE.Mesh(
       new THREE.BoxGeometry(spec.width - 0.16, roofY - hoodY + 0.14, spec.length * 0.48),
       matteRubberMat,
@@ -167,7 +191,6 @@ export function createVehicleMesh(
     taxiSign.position.set(0, roofY + 0.14, 0.05);
     chassisGroup.add(taxiSign);
   } else if (isTrotro) {
-    // Colorful Ghana 207 Trotro racing stripes + roof luggage rack
     const redStripe = new THREE.Mesh(
       new THREE.BoxGeometry(spec.width - 0.02, 0.16, spec.length * 0.92),
       new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }),
@@ -253,7 +276,6 @@ export function createVehicleMesh(
     chassisGroup.add(cabinGlass);
   }
 
-  // Visible NPC Driver Silhouette inside Driver Seat (left front seat)
   const driverHead = new THREE.Group();
   const driverSkin = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.65 });
   const driverShirt = new THREE.MeshStandardMaterial({
@@ -395,7 +417,7 @@ export function createVehicleMesh(
   };
 }
 
-// Fully Articulated Character with knees, elbows, torso twist, Kente/accent sash, armor vest, and 5 weapons
+// Fully Articulated 3D-Designed Character with Headgear, Outfits, Gold Chains, Backpacks, Beards & Weapons
 export function createCharacterMesh(
   shadowTex: THREE.CanvasTexture,
   shirtColor: number,
@@ -411,8 +433,11 @@ export function createCharacterMesh(
   const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.82 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.42 });
   const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.78 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.5 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.25 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.45, metalness: 0.25 });
+  const headgearMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55, metalness: 0.2 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.28 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.88, roughness: 0.18 });
+  const packMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78 });
 
   const hips = new THREE.Group();
   hips.position.y = 0.92;
@@ -425,15 +450,56 @@ export function createCharacterMesh(
   const torso = new THREE.Group();
   hips.add(torso);
 
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.52, 10), shirtMat);
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.52, 12), shirtMat);
   chest.scale.set(1.05, 1, 0.66);
   chest.position.y = 0.26;
   chest.castShadow = true;
   torso.add(chest);
 
-  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.08, 0.26), accentMat);
+  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.27), accentMat);
   sash.position.y = 0.12;
   torso.add(sash);
+
+  // Jacket / Hoodie raised collar
+  const collarMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(0.13, 0.042, 8, 14),
+    accentMat,
+  );
+  collarMesh.rotation.x = Math.PI / 2;
+  collarMesh.position.set(0, 0.5, 0);
+  torso.add(collarMesh);
+
+  // Royal Kente / Tunic lower drape skirt
+  const robeSkirtMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.25, 0.34, 12),
+    accentMat,
+  );
+  robeSkirtMesh.scale.set(1.05, 1, 0.68);
+  robeSkirtMesh.position.y = -0.08;
+  robeSkirtMesh.visible = false;
+  torso.add(robeSkirtMesh);
+
+  // Gold Chain & Medallion
+  const chainMesh = new THREE.Group();
+  const chainRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 14), goldMat);
+  chainRing.rotation.x = Math.PI * 0.42;
+  chainRing.position.set(0, 0.42, 0.06);
+  const medallion = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), goldMat);
+  medallion.scale.set(1, 1, 0.4);
+  medallion.position.set(0, 0.32, 0.15);
+  chainMesh.add(chainRing, medallion);
+  chainMesh.visible = false;
+  torso.add(chainMesh);
+
+  // Tactical / Explorer Backpack
+  const backpackMesh = new THREE.Group();
+  const packBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.16), packMat);
+  packBody.position.set(0, 0.28, -0.19);
+  const packPocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.06), accentMat);
+  packPocket.position.set(0, 0.2, -0.28);
+  backpackMesh.add(packBody, packPocket);
+  backpackMesh.visible = false;
+  torso.add(backpackMesh);
 
   const armorVest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.28), vestMat);
   armorVest.position.y = 0.27;
@@ -446,20 +512,107 @@ export function createCharacterMesh(
 
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 8), skinMat);
   neck.position.y = 0.03;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), skinMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), skinMat);
   head.position.y = 0.15;
   head.castShadow = true;
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-  hair.position.set(0, 0.17, -0.02);
-  headGroup.add(neck, head, hair);
+  const hairMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.15, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairMat,
+  );
+  hairMesh.position.set(0, 0.17, -0.02);
+  headGroup.add(neck, head, hairMesh);
+
+  const beardMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.19, 0.1, 0.13),
+    hairMat,
+  );
+  beardMesh.position.set(0, 0.08, 0.07);
+  beardMesh.visible = false;
+  headGroup.add(beardMesh);
 
   const shadesMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.22, 0.055, 0.08),
-    new THREE.MeshStandardMaterial({ color: 0x090d16, metalness: 0.7, roughness: 0.08 }),
+    new THREE.BoxGeometry(0.23, 0.055, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0x090d16, metalness: 0.78, roughness: 0.08 }),
   );
-  shadesMesh.position.set(0, 0.16, 0.12);
+  shadesMesh.position.set(0, 0.165, 0.12);
   shadesMesh.visible = hasSunglasses;
   headGroup.add(shadesMesh);
+
+  // 3D Headgear Library (Cap, Headwrap, Beret, Kufi, Crown, Helmet, Hood)
+  const capGroup = new THREE.Group();
+  const capDome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.155, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    headgearMat,
+  );
+  capDome.position.set(0, 0.18, 0);
+  const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.16), headgearMat);
+  capBrim.position.set(0, 0.21, 0.14);
+  capGroup.add(capDome, capBrim);
+
+  const headwrapGroup = new THREE.Group();
+  const wrapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.148, 0.16, 12), headgearMat);
+  wrapBase.position.set(0, 0.25, -0.01);
+  const wrapKnot = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), goldMat);
+  wrapKnot.position.set(0.06, 0.31, 0.09);
+  headwrapGroup.add(wrapBase, wrapKnot);
+
+  const beretGroup = new THREE.Group();
+  const beretDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.15, 0.075, 12), headgearMat);
+  beretDisc.position.set(0.02, 0.265, 0);
+  beretDisc.rotation.z = -0.18;
+  const beretBadge = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.02), goldMat);
+  beretBadge.position.set(0.05, 0.26, 0.155);
+  beretGroup.add(beretDisc, beretBadge);
+
+  const kufiGroup = new THREE.Group();
+  const kufiBody = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.152, 0.12, 12), headgearMat);
+  kufiBody.position.set(0, 0.25, 0);
+  const kufiBand = new THREE.Mesh(new THREE.CylinderGeometry(0.154, 0.154, 0.03, 12), goldMat);
+  kufiBand.position.set(0, 0.22, 0);
+  kufiGroup.add(kufiBody, kufiBand);
+
+  const crownGroup = new THREE.Group();
+  const crownRing = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.145, 0.09, 10), goldMat);
+  crownRing.position.set(0, 0.255, 0);
+  for (let p = 0; p < 5; p++) {
+    const a = (p / 5) * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.08, 4), goldMat);
+    spike.position.set(Math.sin(a) * 0.13, 0.32, Math.cos(a) * 0.13);
+    crownGroup.add(spike);
+  }
+  crownGroup.add(crownRing);
+
+  const helmetGroup = new THREE.Group();
+  const helmShell = new THREE.Mesh(new THREE.SphereGeometry(0.175, 14, 12), headgearMat);
+  helmShell.position.set(0, 0.17, 0);
+  const visor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.085, 0.11),
+    new THREE.MeshPhysicalMaterial({ color: 0x090d16, metalness: 0.85, roughness: 0.08, clearcoat: 1 }),
+  );
+  visor.position.set(0, 0.18, 0.125);
+  helmetGroup.add(helmShell, visor);
+
+  const hoodGroup = new THREE.Group();
+  const hoodShell = new THREE.Mesh(
+    new THREE.SphereGeometry(0.17, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.72),
+    headgearMat,
+  );
+  hoodShell.position.set(0, 0.175, -0.02);
+  hoodGroup.add(hoodShell);
+
+  const headgearMeshes: Record<string, THREE.Object3D> = {
+    cap: capGroup,
+    headwrap: headwrapGroup,
+    beret: beretGroup,
+    kufi: kufiGroup,
+    crown: crownGroup,
+    helmet: helmetGroup,
+    hood: hoodGroup,
+  };
+  Object.values(headgearMeshes).forEach((m) => {
+    m.visible = false;
+    headGroup.add(m);
+  });
 
   const makeArm = (side: number) => {
     const armPivot = new THREE.Group();
@@ -570,6 +723,26 @@ export function createCharacterMesh(
   };
   setWeapon('fists');
 
+  const applyProfile: CharacterRig['applyProfile'] = (p) => {
+    shirtMat.color.setHex(p.shirtColor);
+    pantsMat.color.setHex(p.pantsColor);
+    accentMat.color.setHex(p.accentColor);
+    skinMat.color.setHex(p.skinColor);
+    hairMat.color.setHex(p.hairColor);
+    headgearMat.color.setHex(p.headgearColor);
+    shadesMesh.visible = p.hasSunglasses && p.headgear !== 'helmet';
+    chainMesh.visible = p.hasChain;
+    backpackMesh.visible = p.hasBackpack;
+    beardMesh.visible = p.hasBeard && p.headgear !== 'helmet';
+    robeSkirtMesh.visible = p.outfitStyle === 'kente-robe' || p.outfitStyle === 'tunic';
+    collarMesh.visible = p.outfitStyle === 'jacket' || p.outfitStyle === 'hoodie' || p.outfitStyle === 'racing-suit';
+    hairMesh.visible = p.headgear !== 'helmet' && p.headgear !== 'hood';
+    Object.entries(headgearMeshes).forEach(([k, mesh]) => {
+      mesh.visible = k === p.headgear;
+    });
+    torso.scale.set(p.buildScale, 1, p.buildScale > 1 ? 1.04 : 0.96);
+  };
+
   root.add(createContactShadowDisc(shadowTex, 0.44, 0.44, 0.48));
 
   return {
@@ -590,10 +763,19 @@ export function createCharacterMesh(
     skinMat,
     hairMat,
     accentMat,
+    headgearMat,
     shadesMesh,
     armorVest,
+    chainMesh,
+    backpackMesh,
+    beardMesh,
+    collarMesh,
+    robeSkirtMesh,
+    headgearMeshes,
+    hairMesh,
     weaponGroup,
     setWeapon,
+    applyProfile,
   };
 }
 

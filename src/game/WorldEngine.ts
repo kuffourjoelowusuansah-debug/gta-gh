@@ -294,6 +294,9 @@ export class GhanaWorldEngine {
   private riverShaderUniforms = { uTime: { value: 0 } };
   private isSoftwareGl = false;
   private graphicsQuality: GraphicsQuality = 'balanced';
+  private shadowsEnabled = true;
+  private cameraFov = 60;
+  private cameraSensitivity = 1.0;
 
   private audio = new GhanaAudioEngine();
   private phase: GamePhase = 'title';
@@ -489,6 +492,7 @@ export class GhanaWorldEngine {
 
   private initRendererAndScene() {
     this.isSoftwareGl = this.detectSoftwareGl();
+    this.shadowsEnabled = !this.isSoftwareGl;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
 
@@ -497,11 +501,11 @@ export class GhanaWorldEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.35));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.4));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.renderer.domElement.style.display = 'block';
@@ -515,7 +519,7 @@ export class GhanaWorldEngine {
     this.interiorGroup.visible = false;
     this.scene.add(this.interiorGroup);
 
-    this.camera = new THREE.PerspectiveCamera(60, w / h, 0.25, 980);
+    this.camera = new THREE.PerspectiveCamera(this.cameraFov, w / h, 0.55, 1150);
     this.camera.position.copy(this.camState.pos);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -532,25 +536,43 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  public setShadowsEnabled(enabled: boolean) {
+    this.shadowsEnabled = enabled && !this.isSoftwareGl;
+    this.applyGraphicsQuality(this.graphicsQuality);
+    this.emitHud();
+  }
+
   private applyGraphicsQuality(quality: GraphicsQuality) {
     this.graphicsQuality = quality;
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+    const wantShadows = this.shadowsEnabled && !this.isSoftwareGl && quality !== 'fast';
+    const targetShadowRes = quality === 'high' ? 2048 : 1024;
+
     if (quality === 'fast') {
       this.renderer.setPixelRatio(1);
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
-      this.camera.far = 760;
+      this.camera.far = 780;
     } else if (quality === 'balanced') {
-      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.25));
-      this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-      this.sunLight.castShadow = !this.isSoftwareGl;
-      this.camera.far = 980;
+      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.35));
+      this.renderer.shadowMap.enabled = wantShadows;
+      this.sunLight.castShadow = wantShadows;
+      this.camera.far = 1050;
     } else {
-      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.6));
-      this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-      this.sunLight.castShadow = !this.isSoftwareGl;
+      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.75));
+      this.renderer.shadowMap.enabled = wantShadows;
+      this.sunLight.castShadow = wantShadows;
       this.camera.far = 1280;
     }
+
+    if (this.sunLight.shadow.mapSize.width !== targetShadowRes) {
+      this.sunLight.shadow.mapSize.set(targetShadowRes, targetShadowRes);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+
     this.camera.updateProjectionMatrix();
     this.applyTimeOfDay(this.timeOfDay);
   }
@@ -593,13 +615,13 @@ export class GhanaWorldEngine {
         label: b.label ?? 'Building',
       }));
 
-    // 1. Unified 6-City Ghanaian Landscape Terrain (1280m x 1280m)
+    // 1. Unified 6-City Ghanaian Landscape Terrain (1280m x 1280m, High-Density Anti-Z-Fight Mesh)
     const tWidth = 1280;
     const tDepth = 1280;
     const tCx = -10;
     const tCz = -10;
-    const segX = 112;
-    const segZ = 112;
+    const segX = 168;
+    const segZ = 168;
     const terrainGeo = new THREE.PlaneGeometry(tWidth, tDepth, segX, segZ);
     terrainGeo.rotateX(-Math.PI / 2);
 
@@ -616,7 +638,30 @@ export class GhanaWorldEngine {
       const wx = posAttr.getX(i) + tCx;
       const wz = posAttr.getZ(i) + tCz;
 
-      const wy = groundHeightAt(wx, wz);
+      let wy = groundHeightAt(wx, wz);
+
+      // Sink terrain cleanly below asphalt road corridors & bridges so triangles never poke through roads
+      let onRoadBed = false;
+      for (let r = 0; r < ROAD_SEGMENTS.length; r++) {
+        const seg = ROAD_SEGMENTS[r];
+        const sdx = seg.x2 - seg.x1;
+        const sdz = seg.z2 - seg.z1;
+        const lenSq = sdx * sdx + sdz * sdz || 1;
+        const proj = Math.max(0, Math.min(1, ((wx - seg.x1) * sdx + (wz - seg.z1) * sdz) / lenSq));
+        const px = seg.x1 + sdx * proj;
+        const pz = seg.z1 + sdz * proj;
+        const distSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
+        const pad = seg.width * 0.5 + 1.4;
+        if (distSq <= pad * pad) {
+          const roadY = groundHeightAt(px, pz);
+          wy = Math.min(wy, roadY - 0.24);
+          onRoadBed = true;
+        }
+      }
+      if (!onRoadBed && Math.abs(wx - 245) < 42 && (Math.abs(wz + 80) < 10 || Math.abs(wz - 160) < 10 || Math.abs(wz - 440) < 10)) {
+        wy -= 0.26;
+      }
+
       posAttr.setY(i, wy);
 
       tmpCol.copy(colCity);
@@ -645,9 +690,11 @@ export class GhanaWorldEngine {
         tmpCol.lerp(colRiverbank, Math.min(1, (38 - distRiver) / 14));
       }
 
-      colors[i * 3] = tmpCol.r;
-      colors[i * 3 + 1] = tmpCol.g;
-      colors[i * 3 + 2] = tmpCol.b;
+      // Subtle organic ground micro-relief shading
+      const microTone = 1 + Math.sin(wx * 0.08) * Math.cos(wz * 0.08) * 0.038;
+      colors[i * 3] = Math.min(1, tmpCol.r * microTone);
+      colors[i * 3 + 1] = Math.min(1, tmpCol.g * microTone);
+      colors[i * 3 + 2] = Math.min(1, tmpCol.b * microTone);
     }
 
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -699,8 +746,8 @@ export class GhanaWorldEngine {
     riverMesh.position.set(245, -0.38, 0);
     this.worldGroup.add(riverMesh);
 
-    // 3. Terrain-Conforming Multi-City Asphalt Road Network
-    const roadMat = new THREE.MeshStandardMaterial({
+    // 3. Terrain-Conforming Multi-City Asphalt Road Network (Layered E/W vs N/S to prevent intersection Z-fighting)
+    const roadMatEW = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: this.textures.asphaltMap,
       bumpMap: this.textures.asphaltBump,
@@ -710,12 +757,23 @@ export class GhanaWorldEngine {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    const roadMatNS = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures.asphaltMap,
+      bumpMap: this.textures.asphaltBump,
+      bumpScale: 0.04,
+      roughness: 0.78,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
 
     for (const seg of ROAD_SEGMENTS) {
       const dx = seg.x2 - seg.x1;
       const dz = seg.z2 - seg.z1;
+      const isNorthSouth = Math.abs(dx) < Math.abs(dz);
       const len = Math.hypot(dx, dz);
-      const lenSegs = Math.max(4, Math.ceil(len / 14));
+      const lenSegs = Math.max(4, Math.ceil(len / 8));
       const geo = new THREE.PlaneGeometry(seg.width, len, 2, lenSegs);
       geo.rotateX(-Math.PI / 2);
 
@@ -724,6 +782,7 @@ export class GhanaWorldEngine {
       const yaw = Math.atan2(dx, dz);
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
+      const yLift = isNorthSouth ? 0.092 : 0.06;
 
       const segPos = geo.attributes.position;
       const segUv = geo.attributes.uv;
@@ -733,12 +792,13 @@ export class GhanaWorldEngine {
         const wx = cx + lx * cosY + lz * sinY;
         const wz = cz - lx * sinY + lz * cosY;
         const gh = groundHeightAt(wx, wz);
-        segPos.setXYZ(i, wx, gh + 0.06, wz);
+        segPos.setXYZ(i, wx, gh + yLift, wz);
         segUv.setY(i, (segUv.getY(i) * len) / 28);
       }
       geo.computeVertexNormals();
 
-      const mesh = new THREE.Mesh(geo, roadMat);
+      const mesh = new THREE.Mesh(geo, isNorthSouth ? roadMatNS : roadMatEW);
+      mesh.renderOrder = isNorthSouth ? 2 : 1;
       mesh.receiveShadow = true;
       this.worldGroup.add(mesh);
     }
@@ -805,9 +865,24 @@ export class GhanaWorldEngine {
       }
       bridgeGeo.computeVertexNormals();
       const mesh = new THREE.Mesh(bridgeGeo, deckMat);
-      mesh.position.set(245, -0.05, br.z);
+      mesh.position.set(245, -0.24, br.z);
       mesh.receiveShadow = true;
       this.worldGroup.add(mesh);
+
+      // Raised bridge side guardrails for realistic depth & clean edges
+      for (const railZ of [-7.65, 7.65]) {
+        const railGeo = new THREE.BoxGeometry(82, 0.75, 0.42, 22, 1, 1);
+        const rPos = railGeo.attributes.position;
+        for (let i = 0; i < rPos.count; i++) {
+          const rx = rPos.getX(i) + 41;
+          const t = Math.max(0, Math.min(1, rx / 82));
+          rPos.setY(i, rPos.getY(i) + Math.sin(t * Math.PI) * br.rise);
+        }
+        railGeo.computeVertexNormals();
+        const railMesh = new THREE.Mesh(railGeo, steelMat);
+        railMesh.position.set(245, 0.55, br.z + railZ);
+        this.worldGroup.add(railMesh);
+      }
 
       if (br.hasArch) {
         // Adomi Arch Bridge iconic parabolic white steel arches & cables
@@ -1173,11 +1248,11 @@ export class GhanaWorldEngine {
     const cwMat = new THREE.MeshBasicMaterial({
       map: this.textures.crosswalkMap,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6,
     });
     const cwSpots: Array<[number, number, number]> = [];
     for (const rx of [0, -80, -320, -410, 360]) {
@@ -1189,9 +1264,10 @@ export class GhanaWorldEngine {
     cwSpots.push([0, -430, 0], [0, -350, 0], [-320, 330, 0], [-320, 430, 0]);
 
     const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, cwSpots.length);
+    cwInst.renderOrder = 4;
     const dummy = new THREE.Object3D();
     cwSpots.forEach(([x, z, rot], i) => {
-      dummy.position.set(x, groundHeightAt(x, z) + 0.085, z);
+      dummy.position.set(x, groundHeightAt(x, z) + 0.125, z);
       dummy.rotation.set(0, rot, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
@@ -1305,12 +1381,7 @@ export class GhanaWorldEngine {
   private applyCharacterAppearance(charId: CharacterId) {
     const profile = CHARACTER_PROFILES[charId];
     this.characterId = charId;
-    this.playerRig.shirtMat.color.setHex(profile.shirtColor);
-    this.playerRig.pantsMat.color.setHex(profile.pantsColor);
-    this.playerRig.accentMat.color.setHex(profile.accentColor);
-    this.playerRig.skinMat.color.setHex(profile.skinColor);
-    this.playerRig.hairMat.color.setHex(profile.hairColor);
-    this.playerRig.shadesMesh.visible = profile.hasSunglasses;
+    this.playerRig?.applyProfile(profile);
   }
 
   public selectCharacter(charId: CharacterId, restartStory = true) {
@@ -1480,6 +1551,7 @@ export class GhanaWorldEngine {
       profile.hasSunglasses,
       profile.accentColor,
     );
+    this.playerRig.applyProfile(profile);
     this.playerRig.setWeapon(this.currentWeapon);
     this.playerRig.armorVest.visible = this.player.armor > 0;
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
@@ -1883,7 +1955,8 @@ export class GhanaWorldEngine {
 
   private updateShadowFrustumCenter() {
     if (!this.sunLight.castShadow) return;
-    const texelSize = (88 * 2) / 1024;
+    const res = this.sunLight.shadow.mapSize.width || 1024;
+    const texelSize = (88 * 2) / res;
     const snapX = Math.round(this.player.x / texelSize) * texelSize;
     const snapZ = Math.round(this.player.z / texelSize) * texelSize;
     this.sunLight.target.position.set(snapX, 0, snapZ);
@@ -1898,6 +1971,49 @@ export class GhanaWorldEngine {
   public cycleCameraMode() {
     const order: CameraMode[] = ['chase-far', 'chase-close', 'hood', 'cinematic'];
     this.cameraMode = order[(order.indexOf(this.cameraMode) + 1) % order.length];
+    this.emitHud();
+  }
+
+  public setCameraMode(mode: CameraMode) {
+    this.cameraMode = mode;
+    this.emitHud();
+  }
+
+  public setCameraFov(fov: number) {
+    this.cameraFov = THREE.MathUtils.clamp(Math.round(fov), 52, 80);
+    this.emitHud();
+  }
+
+  public setCameraSensitivity(sens: number) {
+    this.cameraSensitivity = THREE.MathUtils.clamp(sens, 0.4, 2.0);
+    this.emitHud();
+  }
+
+  public setMasterVolume(vol: number) {
+    this.audio.setVolume(vol);
+    this.emitHud();
+  }
+
+  public selectRadioStation(idx: number) {
+    this.audio.selectStation(idx);
+    this.stuntBanner = `RADIO: ${this.audio.radioStation.toUpperCase()}`;
+    this.stuntBannerTimer = 2.0;
+    this.emitHud();
+  }
+
+  public applyVehicleRespray(colorHex: number) {
+    const target =
+      (this.player.drivenVehicleId
+        ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId)
+        : null) ?? this.vehicles[0];
+    if (!target) return;
+    const rig = this.vehicleRigs.get(target.id);
+    if (rig) {
+      rig.paintMat.color.setHex(colorHex);
+    }
+    this.stuntBanner = `${target.spec.name.toUpperCase()} RESPRAY APPLIED`;
+    this.stuntBannerTimer = 2.0;
+    this.audio.playPickup();
     this.emitHud();
   }
 
@@ -2454,12 +2570,13 @@ export class GhanaWorldEngine {
     if (Math.abs(dx) > 90 || Math.abs(dy) > 90) return;
 
     this.pointerMovedDist += Math.hypot(dx, dy);
+    const sens = this.cameraSensitivity;
     if (this.player.drivenVehicleId) {
-      this.camState.driveYawOffset -= dx * 0.0055;
+      this.camState.driveYawOffset -= dx * 0.0055 * sens;
     } else {
-      this.camState.yaw -= dx * 0.0055;
+      this.camState.yaw -= dx * 0.0055 * sens;
     }
-    this.camState.pitchOffset = THREE.MathUtils.clamp(this.camState.pitchOffset + dy * 0.004, -0.05, 0.72);
+    this.camState.pitchOffset = THREE.MathUtils.clamp(this.camState.pitchOffset + dy * 0.004 * sens, -0.05, 0.72);
   };
 
   private handlePointerUp = (e: PointerEvent) => {
@@ -3990,16 +4107,16 @@ export class GhanaWorldEngine {
         height = 4.6;
         targetYaw = activeDriven.heading + 0.55;
       }
-      const speedFov = 60 + Math.min(18, (Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed) * 18);
+      const speedFov = this.cameraFov + Math.min(18, (Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed) * 18);
       this.camState.fov = THREE.MathUtils.damp(this.camState.fov, speedFov, 5, dt);
     } else if (this.activeInterior) {
       dist = 3.6;
       height = 1.55 + this.camState.pitchOffset * 1.8;
-      this.camState.fov = THREE.MathUtils.damp(this.camState.fov, 64, 6, dt);
+      this.camState.fov = THREE.MathUtils.damp(this.camState.fov, Math.min(82, this.cameraFov + 4), 6, dt);
     } else {
       dist = 4.9;
       height = 2.1 + this.camState.pitchOffset * 3.5;
-      this.camState.fov = THREE.MathUtils.damp(this.camState.fov, 60, 6, dt);
+      this.camState.fov = THREE.MathUtils.damp(this.camState.fov, this.cameraFov, 6, dt);
     }
 
     if (Math.abs(this.camera.fov - this.camState.fov) > 0.14) {
@@ -4099,6 +4216,9 @@ export class GhanaWorldEngine {
       timeOfDay: this.timeOfDay,
       cameraMode: this.cameraMode,
       graphicsQuality: this.graphicsQuality,
+      shadowsEnabled: this.shadowsEnabled,
+      cameraFov: this.cameraFov,
+      cameraSensitivity: this.cameraSensitivity,
       speedMph,
       gear: activeDriven ? speedToGear(speedMph, activeDriven.speed < -0.5) : 'N',
       vehicleName: activeDriven ? activeDriven.spec.name : null,
@@ -4128,6 +4248,8 @@ export class GhanaWorldEngine {
       postcardsTotal: this.collectibles.length,
       radioOn: this.audio.radioOn,
       radioStation: this.audio.radioStation,
+      radioStationIdx: this.audio.stationIdx,
+      masterVolume: this.audio.masterVolume,
       muted: this.audio.muted,
       stuntBanner: this.stuntBanner,
       story: {

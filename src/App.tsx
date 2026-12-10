@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameHud, TouchModePref } from './components/GameHud';
+import { GameMenuHub } from './components/GameMenuHub';
+import { InteractiveMapModal } from './components/InteractiveMapModal';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
-import { TitleOverlay } from './components/TitleOverlay';
 import { TouchControls } from './components/TouchControls';
 import { CHARACTER_PROFILES, LIFE_PATHS } from './game/storyData';
 import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay } from './game/types';
@@ -16,6 +17,9 @@ const INITIAL_HUD: HudSnapshot = {
   timeOfDay: 'golden',
   cameraMode: 'chase-far',
   graphicsQuality: 'balanced',
+  shadowsEnabled: true,
+  cameraFov: 60,
+  cameraSensitivity: 1.0,
   speedMph: 0,
   gear: 'N',
   vehicleName: null,
@@ -43,6 +47,8 @@ const INITIAL_HUD: HudSnapshot = {
   postcardsTotal: 12,
   radioOn: false,
   radioStation: 'Joy 99.7 Accra FM',
+  radioStationIdx: 0,
+  masterVolume: 0.72,
   muted: false,
   stuntBanner: null,
   story: {
@@ -171,26 +177,40 @@ export default function App() {
       {/* Isolated WebGL Viewport Container */}
       <div ref={canvasMountRef} data-testid="ghana-canvas-container" className="w-full h-full touch-none" />
 
-      {phase === 'title' && (
-        <TitleOverlay
+      {(phase === 'title' || phase === 'paused') && (
+        <GameMenuHub
+          mode={phase}
+          hud={hud}
           selectedCharacter={selectedCharacter}
-          onSelectCharacter={setSelectedCharacter}
-          onStart={handleStartCharacter}
+          touchModePref={touchModePref}
+          onStartCharacter={handleStartCharacter}
+          onSwitchCharacter={handleSwitchCharacter}
+          onResume={() => engineRef.current?.setPhase('playing')}
+          onRespawn={() => engineRef.current?.respawnAtBeach()}
+          onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}
+          onOpenMap={() => engineRef.current?.toggleMap()}
+          onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
+          onApplyRespray={(hex) => engineRef.current?.applyVehicleRespray(hex)}
+          onSetGraphicsQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
+          onSetShadowsEnabled={(en) => engineRef.current?.setShadowsEnabled(en)}
+          onSetCameraMode={(m) => engineRef.current?.setCameraMode(m)}
+          onSetCameraFov={(fov) => engineRef.current?.setCameraFov(fov)}
+          onSetCameraSensitivity={(s) => engineRef.current?.setCameraSensitivity(s)}
+          onCycleTime={handleCycleTime}
+          onSetMasterVolume={(v) => engineRef.current?.setMasterVolume(v)}
+          onToggleMute={() => engineRef.current?.toggleMute()}
+          onToggleRadio={() => engineRef.current?.toggleRadio()}
+          onSelectRadioStation={(idx) => engineRef.current?.selectRadioStation(idx)}
+          onChangeTouchMode={setTouchModePref}
         />
       )}
 
-      {(phase === 'playing' || phase === 'paused' || phase === 'story-choice' || phase === 'gameover') && (
+      {(phase === 'playing' || phase === 'story-choice' || phase === 'gameover') && (
         <GameHud
           hud={hud}
           showTouchControls={showTouchControls}
-          touchModePref={touchModePref}
-          onChangeTouchMode={setTouchModePref}
-          onSelectCharacter={handleSwitchCharacter}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onToggleMap={() => engineRef.current?.toggleMap()}
-          onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}
-          onSetWaypoint={(x, z) => engineRef.current?.setCustomWaypoint(x, z)}
-          onSetGraphicsQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
           onInteriorAction={(act) => engineRef.current?.interactInterior(act)}
           onTogglePause={handleTogglePause}
           onCycleTime={handleCycleTime}
@@ -199,7 +219,15 @@ export default function App() {
           onCycleRadioStation={() => engineRef.current?.cycleRadioStation()}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
-          onReturnTitle={() => engineRef.current?.setPhase('title')}
+        />
+      )}
+
+      {hud.mapOpen && (
+        <InteractiveMapModal
+          hud={hud}
+          onClose={() => engineRef.current?.toggleMap()}
+          onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}
+          onSetWaypoint={(x, z) => engineRef.current?.setCustomWaypoint(x, z)}
         />
       )}
 
