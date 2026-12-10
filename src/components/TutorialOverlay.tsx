@@ -152,29 +152,29 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
       data-testid="tutorial-overlay"
       className={`fixed z-20 pointer-events-auto ${
         showTouchControls
-          ? 'top-[174px] landscape:top-[74px] left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[370px]'
+          ? 'top-[96px] left-2 right-2 sm:max-w-[330px] landscape:top-2 landscape:left-[80px] landscape:right-[196px] landscape:max-w-[290px]'
           : 'top-20 left-1/2 -translate-x-1/2 w-[380px] max-w-[92vw]'
       }`}
     >
-      <div className="rounded-xl bg-[#0b1220]/94 border border-cyan-400/50 shadow-2xl px-3.5 py-2.5 landscape:py-2 text-white">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
+      <div className="rounded-xl bg-[#0b1220]/94 border border-cyan-400/50 shadow-xl px-3 py-2 text-white">
+        <div className="flex items-center justify-between gap-2 mb-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            <GraduationCap className="w-4 h-4 text-cyan-300 shrink-0" />
-            <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300 truncate">
+            <GraduationCap className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 truncate">
               {cfg.title}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="font-mono-tabular text-[11px] font-semibold text-slate-300">
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="font-mono-tabular text-[10px] font-semibold text-slate-300">
               {completed ? cfg.steps.length : stepIdx + 1}/{cfg.steps.length}
             </span>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close tutorial"
-              className="w-6 h-6 rounded bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center cursor-pointer"
+              className="w-5 h-5 rounded bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3 h-3" />
             </button>
           </div>
         </div>

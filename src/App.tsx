@@ -312,7 +312,6 @@ export default function App() {
           onHorn={() => engineRef.current?.triggerHorn()}
           onToggleSiren={() => engineRef.current?.toggleVehicleSiren()}
           onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
-          onCycleCamera={() => engineRef.current?.cycleCameraMode()}
         />
       )}
     </main>

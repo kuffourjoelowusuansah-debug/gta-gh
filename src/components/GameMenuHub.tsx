@@ -571,7 +571,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   </button>
                 </div>
 
-                <div className="relative h-[280px] sm:h-[340px] lg:h-[390px] w-full">
+                <div className="relative h-[220px] landscape:h-[175px] sm:h-[300px] lg:h-[390px] w-full">
                   <CharacterPreview3D
                     profile={inspectedProfile}
                     weapon={previewWeapon}

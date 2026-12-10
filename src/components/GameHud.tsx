@@ -67,7 +67,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
   compact = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pxSize = compact ? 88 : 148;
+  const pxSize = compact ? 72 : 148;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -205,7 +205,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
   return (
     <div
       className={`relative rounded-xl overflow-hidden border-2 border-white/25 bg-[#18222d] shadow-xl ${
-        compact ? 'w-[86px] h-[86px] landscape:w-[74px] landscape:h-[74px]' : 'w-[148px] h-[148px]'
+        compact ? 'w-[72px] h-[72px] landscape:w-[64px] landscape:h-[64px]' : 'w-[148px] h-[148px]'
       }`}
     >
       <canvas
@@ -280,32 +280,32 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Minimap + Clean Vital Bars (Portrait: top-left | Landscape: compact top-left | Desktop: bottom-left) */}
+      {/* Minimap + Clean Vital Bars */}
       <div
         className={`absolute flex flex-col gap-1 ${
-          showTouchControls ? 'top-2.5 left-2.5 landscape:top-2 landscape:left-2.5' : 'bottom-4 left-4 md:bottom-5 md:left-6'
+          showTouchControls ? 'top-2 left-2' : 'bottom-4 left-4 md:bottom-5 md:left-6'
         }`}
       >
         <MinimapRadar minimap={hud.minimap} compact={showTouchControls} />
         <div
-          className={`grid grid-cols-3 gap-1 ${
-            showTouchControls ? 'w-[86px] landscape:w-[74px]' : 'w-[148px]'
+          className={`grid grid-cols-3 gap-0.5 ${
+            showTouchControls ? 'w-[72px] landscape:w-[64px]' : 'w-[148px]'
           }`}
         >
           <div
-            className="h-2 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
+            className="h-1.5 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
             title={`Health ${hud.health}%`}
           >
             <div className="h-full bg-emerald-400 transition-all duration-150" style={{ width: `${hud.health}%` }} />
           </div>
           <div
-            className="h-2 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
+            className="h-1.5 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
             title={`Armor ${hud.armor}%`}
           >
             <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
           </div>
           <div
-            className="h-2 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
+            className="h-1.5 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
             title={`Stamina ${hud.stamina}%`}
           >
             <div className="h-full bg-amber-300 transition-all duration-150" style={{ width: `${hud.stamina}%` }} />
@@ -313,44 +313,51 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Simple Mission Banner (Portrait: below radar | Landscape: inline beside radar! | Desktop: top-left) */}
-      <div
-        data-testid="story-tracker"
-        className={`absolute ${
-          showTouchControls
-            ? 'top-[108px] left-2.5 right-2.5 sm:right-auto sm:max-w-[300px] landscape:top-2 landscape:left-[92px] landscape:right-auto landscape:max-w-[235px]'
-            : 'top-5 left-6 max-w-sm'
-        }`}
-      >
-        <div className="px-3 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/86 border border-white/15 shadow-lg flex items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-300 uppercase truncate">
-              LVL {hud.story.levelNumber} · {hud.story.enemiesRemaining} Left
+      {/* Mission Banner (Hidden on mobile while TutorialOverlay uses this exact slot so they never stack!) */}
+      {(!showTouchControls || !tutorialActive) && (
+        <div
+          data-testid="story-tracker"
+          className={`absolute ${
+            showTouchControls
+              ? 'top-[96px] left-2 right-2 sm:max-w-[290px] landscape:top-2 landscape:left-[80px] landscape:right-auto landscape:max-w-[215px]'
+              : 'top-5 left-6 max-w-sm'
+          }`}
+        >
+          <div className="px-2.5 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/86 border border-white/15 shadow-lg flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-300 uppercase truncate">
+                LVL {hud.story.levelNumber} · {hud.story.enemiesRemaining} Left
+              </div>
+              <div className="text-[11px] md:text-sm font-medium text-white truncate">
+                {hud.story.objective}
+              </div>
             </div>
-            <div className="text-xs md:text-sm font-medium text-white truncate">
-              {hud.story.objective}
-            </div>
-          </div>
 
-          {hasObjective && (
-            <div className="flex items-center gap-1 shrink-0 pl-2 border-l border-white/15">
-              <Navigation
-                className="w-3.5 h-3.5 text-amber-300"
-                style={{ transform: `rotate(${hud.story.bearingDeg}deg)` }}
-              />
-              <span className="font-mono-tabular text-xs font-bold text-amber-300">
-                {hud.story.distanceMeters}m
-              </span>
-            </div>
-          )}
+            {hasObjective && (
+              <div className="flex items-center gap-1 shrink-0 pl-1.5 border-l border-white/15">
+                <Navigation
+                  className="w-3 h-3 md:w-3.5 md:h-3.5 text-amber-300"
+                  style={{ transform: `rotate(${hud.story.bearingDeg}deg)` }}
+                />
+                <span className="font-mono-tabular text-[11px] md:text-xs font-bold text-amber-300">
+                  {hud.story.distanceMeters}m
+                </span>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Top-Right Cluster: Wanted Stars + Action Buttons + Cash/District */}
-      <div className="absolute top-2.5 right-2.5 md:top-5 md:right-6 flex flex-col items-end gap-1.5">
+      <div className="absolute top-2 right-2 md:top-5 md:right-6 flex flex-col items-end gap-1">
         <div className="flex items-center gap-1.5 md:gap-2.5">
-          {/* Wanted Stars */}
-          <div className="flex items-center gap-0.5" aria-label={`Wanted level ${hud.wantedLevel} of 5`}>
+          {/* Wanted Stars (only show when wanted > 0 on mobile to keep top bar clean; always show on desktop) */}
+          <div
+            className={`items-center gap-0.5 ${
+              showTouchControls && hud.wantedLevel === 0 ? 'hidden' : 'flex'
+            }`}
+            aria-label={`Wanted level ${hud.wantedLevel} of 5`}
+          >
             {[1, 2, 3, 4, 5].map((star) => {
               const active = star <= hud.wantedLevel;
               return (
@@ -370,68 +377,73 @@ export const GameHud: React.FC<GameHudProps> = ({
             })}
           </div>
 
-          {/* Crisp Utility Action Buttons */}
+          {/* Utility Buttons: Mobile shows ONLY Cam, Map, Pause (3 icons, 120px) so top bar never overflows */}
           <div className="flex items-center gap-1 pointer-events-auto">
-            <button
-              type="button"
-              tabIndex={-1}
-              title="Interactive Tutorial"
-              aria-label="Toggle tutorial"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleTutorial();
-              }}
-              className={`min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
-                tutorialActive
-                  ? 'bg-cyan-400 border-cyan-200 text-slate-950'
-                  : 'bg-[#090f1d]/84 border-white/15 text-cyan-300 hover:bg-[#131e34]'
-              }`}
-            >
-              <GraduationCap className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              title="Toggle Ghana Radio [R]"
-              aria-label="Toggle radio"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleRadio();
-              }}
-              className={`min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
-                hud.radioOn
-                  ? 'bg-amber-400 border-amber-200 text-slate-950'
-                  : 'bg-[#090f1d]/84 border-white/15 text-slate-200 hover:bg-[#131e34]'
-              }`}
-            >
-              <Radio className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              title="Next Radio Station [N]"
-              aria-label="Next radio station"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onCycleRadioStation();
-              }}
-              className="hidden sm:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-lg items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
-            >
-              <SkipForward className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              title={`Time: ${TIME_LABELS[hud.timeOfDay]} [T]`}
-              aria-label="Cycle time of day"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onCycleTime();
-              }}
-              className="hidden md:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-lg items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
-            >
-              <Sun className="w-4 h-4" />
-            </button>
+            {!showTouchControls && (
+              <>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title="Interactive Tutorial"
+                  aria-label="Toggle tutorial"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleTutorial();
+                  }}
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                    tutorialActive
+                      ? 'bg-cyan-400 border-cyan-200 text-slate-950'
+                      : 'bg-[#090f1d]/84 border-white/15 text-cyan-300 hover:bg-[#131e34]'
+                  }`}
+                >
+                  <GraduationCap className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title="Toggle Ghana Radio [R]"
+                  aria-label="Toggle radio"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleRadio();
+                  }}
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                    hud.radioOn
+                      ? 'bg-amber-400 border-amber-200 text-slate-950'
+                      : 'bg-[#090f1d]/84 border-white/15 text-slate-200 hover:bg-[#131e34]'
+                  }`}
+                >
+                  <Radio className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title="Next Radio Station [N]"
+                  aria-label="Next radio station"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onCycleRadioStation();
+                  }}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+                >
+                  <SkipForward className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title={`Time: ${TIME_LABELS[hud.timeOfDay]} [T]`}
+                  aria-label="Cycle time of day"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onCycleTime();
+                  }}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+                >
+                  <Sun className="w-4 h-4" />
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               tabIndex={-1}
@@ -441,7 +453,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onCycleCamera();
               }}
-              className="min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-cyan-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-cyan-300 hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               <Camera className="w-4 h-4" />
             </button>
@@ -454,23 +466,27 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMap();
               }}
-              className="min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-emerald-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-emerald-300 hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               <Compass className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              title="Mute Audio"
-              aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleMute();
-              }}
-              className="hidden sm:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-lg items-center justify-center bg-[#090f1d]/84 border border-white/15 text-slate-200 hover:bg-[#131e34] transition-colors cursor-pointer"
-            >
-              {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
-            </button>
+
+            {!showTouchControls && (
+              <button
+                type="button"
+                tabIndex={-1}
+                title="Mute Audio"
+                aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleMute();
+                }}
+                className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-slate-200 hover:bg-[#131e34] transition-colors cursor-pointer"
+              >
+                {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+            )}
+
             <button
               type="button"
               tabIndex={-1}
@@ -480,7 +496,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onTogglePause();
               }}
-              className="min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-white hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-white hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
@@ -495,27 +511,33 @@ export const GameHud: React.FC<GameHudProps> = ({
                 {hud.hostilesNearby} Hostile
               </span>
             )}
-            <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
-              {hud.kills} KO
-            </span>
-            <span className="font-mono-tabular text-base sm:text-xl md:text-2xl font-bold text-emerald-400 tracking-tight leading-none">
+            {!showTouchControls && (
+              <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
+                {hud.kills} KO
+              </span>
+            )}
+            <span className="font-mono-tabular text-sm sm:text-lg md:text-2xl font-bold text-emerald-400 tracking-tight leading-none">
               ₵{hud.cash.toLocaleString()}
             </span>
           </div>
           <div className="mt-0.5 text-[10px] md:text-xs font-medium text-slate-200 flex items-center justify-end gap-1.5">
-            <span className="truncate max-w-[140px] sm:max-w-none">{hud.district}</span>
-            <span aria-hidden="true" className="text-slate-500">·</span>
-            <span className="hidden sm:inline">{TIME_LABELS[hud.timeOfDay]}</span>
-            <span aria-hidden="true" className="hidden sm:inline text-slate-500">·</span>
-            <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono-tabular">
-              <Heart className="w-3 h-3" /> {hud.health}%
-            </span>
-            <span className="hidden md:inline-flex items-center gap-0.5 text-sky-300 font-mono-tabular">
-              <Shield className="w-3 h-3" /> {hud.armor}%
-            </span>
-            <span className="hidden md:inline-flex items-center gap-0.5 text-amber-300 font-mono-tabular">
-              <Zap className="w-3 h-3" /> {hud.stamina}%
-            </span>
+            <span className="truncate max-w-[118px] sm:max-w-none">{hud.district}</span>
+            {!showTouchControls && (
+              <>
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span>{TIME_LABELS[hud.timeOfDay]}</span>
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono-tabular">
+                  <Heart className="w-3 h-3" /> {hud.health}%
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-sky-300 font-mono-tabular">
+                  <Shield className="w-3 h-3" /> {hud.armor}%
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono-tabular">
+                  <Zap className="w-3 h-3" /> {hud.stamina}%
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -523,8 +545,8 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Transient Stunt / Story / Combat Banner */}
       {hud.stuntBanner && (
         <div
-          className={`absolute left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-lg bg-[#090f1d]/94 border border-amber-400/60 text-amber-300 font-display text-base sm:text-xl md:text-2xl tracking-wider shadow-lg whitespace-nowrap ${
-            showTouchControls ? 'top-[160px] landscape:top-[58px]' : 'top-16'
+          className={`absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#090f1d]/94 border border-amber-400/60 text-amber-300 font-display text-base sm:text-xl md:text-2xl tracking-wider shadow-lg whitespace-nowrap max-w-[90vw] truncate ${
+            showTouchControls ? 'top-[144px] landscape:top-[58px]' : 'top-16'
           }`}
         >
           {hud.stuntBanner}
@@ -533,7 +555,13 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Walkable Interior Action Panel */}
       {hud.interior && hud.phase === 'playing' && (
-        <div className="absolute bottom-28 sm:bottom-24 landscape:bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto px-3.5 py-2.5 rounded-xl bg-[#090f1d]/94 border border-amber-400/50 shadow-2xl flex flex-col items-center gap-2 max-w-[92vw]">
+        <div
+          className={`absolute left-1/2 -translate-x-1/2 pointer-events-auto px-3 py-2 rounded-xl bg-[#090f1d]/94 border border-amber-400/50 shadow-2xl flex flex-col items-center gap-1.5 ${
+            showTouchControls
+              ? 'bottom-[120px] landscape:bottom-2.5 max-w-[92vw] landscape:max-w-[270px]'
+              : 'bottom-20 max-w-[92vw]'
+          }`}
+        >
           <div className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-amber-300 text-center">
             {hud.interior.shopType === 'bank'
               ? hud.interior.vaultOpen
@@ -691,20 +719,20 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Mobile Compact Car Speedometer & Instrument Cluster (Centered safely between wheel & pedals) */}
+      {/* Mobile Compact Car Speedometer (Portrait: neatly above touch controls | Landscape: safely centered between wheel & pedals) */}
       {showTouchControls && hud.mode === 'driving' && hud.phase === 'playing' && (
         <div
           data-testid="mobile-car-dash"
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-xl bg-[#090f1d]/88 border border-white/18 shadow-xl flex flex-col items-center gap-1 min-w-[126px]"
+          className="absolute bottom-[132px] landscape:bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#090f1d]/88 border border-white/18 shadow-lg flex items-center gap-2"
         >
-          <div className="flex items-center gap-2">
-            <span className="font-mono-tabular text-xl font-bold text-white leading-none">{hud.speedMph}</span>
-            <span className="text-[10px] font-bold text-slate-400">MPH</span>
-            <span className="font-mono-tabular text-xs font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
-              {hud.gear}
-            </span>
-          </div>
-          <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <span className="font-mono-tabular text-base font-bold text-white leading-none">
+            {hud.speedMph}
+            <span className="text-[9px] font-semibold text-slate-400 ml-0.5">MPH</span>
+          </span>
+          <span className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 leading-none">
+            {hud.gear}
+          </span>
+          <div className="w-10 h-1.5 rounded-full bg-white/10 overflow-hidden">
             <div
               className={`h-full transition-all duration-100 ${
                 hud.vehicleHealth > 45 ? 'bg-emerald-400' : 'bg-rose-500'
@@ -712,15 +740,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               style={{ width: `${hud.vehicleHealth}%` }}
             />
           </div>
-          <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider">
-            {hud.vehicleDrifting && <span className="text-amber-300">DRIFT</span>}
-            {hud.vehicleIsPolice && (
-              <span className={hud.vehicleSirenOn ? 'text-sky-300' : 'text-slate-500'}>
-                {hud.vehicleSirenOn ? 'SIREN ON' : 'SIREN OFF'}
-              </span>
-            )}
-            <span className="text-slate-400 truncate max-w-[90px]">{hud.vehicleName}</span>
-          </div>
+          {hud.vehicleDrifting && (
+            <span className="text-[9px] font-bold text-amber-300 uppercase">DRIFT</span>
+          )}
         </div>
       )}
 
