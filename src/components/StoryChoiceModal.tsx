@@ -20,7 +20,7 @@ export const StoryChoiceModal: React.FC<StoryChoiceModalProps> = ({
       aria-modal="true"
       aria-label={beat.beatTitle}
     >
-      <div className="w-full max-w-lg p-5 sm:p-7 rounded-2xl bg-[#0d1527] border border-white/15 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-lg p-5 sm:p-7 rounded-2xl bg-[#0d1527] border border-white/15 shadow-2xl max-h-[90dvh] overflow-y-auto touch-pan-y overscroll-contain">
         <div className="text-xs font-semibold text-amber-300 tracking-wider uppercase mb-1">
           {story.lifeTitle} · Chapter {story.chapterIndex + 1} of {story.chaptersTotal} · {beat.locationName}
         </div>

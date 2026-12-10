@@ -189,7 +189,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       aria-modal="true"
       aria-label="Ghana National Map"
     >
-      <div className="w-full max-w-2xl p-4 sm:p-5 rounded-2xl bg-[#0e1628] border border-white/15 shadow-2xl flex flex-col gap-3 max-h-[95vh] overflow-y-auto">
+      <div className="w-full max-w-2xl p-4 sm:p-5 rounded-2xl bg-[#0e1628] border border-white/15 shadow-2xl flex flex-col gap-3 max-h-[92dvh] overflow-y-auto touch-pan-y overscroll-contain">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-2xl md:text-3xl tracking-wider text-white">

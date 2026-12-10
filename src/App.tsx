@@ -167,7 +167,7 @@ export default function App() {
       : 'Trade';
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-slate-950 touch-none">
+    <main className="relative w-full h-[100dvh] overflow-hidden bg-slate-950">
       {/* Isolated WebGL Viewport Container */}
       <div ref={canvasMountRef} data-testid="ghana-canvas-container" className="w-full h-full touch-none" />
 

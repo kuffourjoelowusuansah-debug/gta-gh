@@ -744,7 +744,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           aria-modal="true"
           aria-label="Game Paused"
         >
-          <div className="w-full max-w-lg p-5 md:p-6 rounded-2xl bg-[#0e1628] border border-white/15 shadow-2xl max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg p-5 md:p-6 rounded-2xl bg-[#0e1628] border border-white/15 shadow-2xl max-h-[90dvh] overflow-y-auto touch-pan-y overscroll-contain">
             <h2 className="font-display text-3xl md:text-4xl tracking-wider text-white mb-0.5">
               BLACK STAR: GHANA
             </h2>
