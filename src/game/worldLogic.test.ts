@@ -36,6 +36,7 @@ import {
   LIFE_PATHS,
   TOTAL_POLICE_CAMPAIGN_LEVELS,
 } from './storyData';
+import { getTutorialConfig, TUTORIAL_MODES } from './tutorialData';
 
 test('computeJoystickVector applies deadzone, clamps radius, and inverts screen Y', () => {
   const inside = computeJoystickVector(3, -3, 44, 0.14);
@@ -242,4 +243,17 @@ test('camera-relative movement remains invariant and 5 weapons are configured', 
   assert.equal(WEAPON_SPECS.shotgun.pellets, 6);
   assert.equal(WEAPON_SPECS.rifle.range, 118);
   assert.equal(WEAPON_SPECS.pistol.isMelee, false);
+});
+
+test('tutorial modes cover patrol combat, driving controls, and building interiors with Accra police interceptor', () => {
+  assert.equal(TUTORIAL_MODES.length, 3);
+  assert.ok(getTutorialConfig('patrol-combat').steps.length >= 4);
+  assert.ok(getTutorialConfig('driving-pursuit').steps.length >= 4);
+  assert.ok(getTutorialConfig('heist-dining').steps.length >= 3);
+
+  const vehicles = createInitialVehicles();
+  const accraPolice = vehicles.find((v) => v.id === 'accra-police-parked');
+  assert.ok(accraPolice, 'Accra should have a parked police interceptor ready for patrol & tutorials');
+  assert.equal(accraPolice?.spec.isPolice, true);
+  assert.equal(accraPolice?.hasDriver, false);
 });

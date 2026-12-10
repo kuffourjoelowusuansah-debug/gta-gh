@@ -6,6 +6,8 @@ export type CameraMode = 'chase-far' | 'chase-close' | 'hood' | 'cinematic';
 
 export type GraphicsQuality = 'fast' | 'balanced' | 'high';
 
+export type TutorialModeId = 'patrol-combat' | 'driving-pursuit' | 'heist-dining';
+
 export type VehicleKind =
   | 'banshee'
   | 'cheetah'
@@ -326,6 +328,11 @@ export interface HudSnapshot {
   speedMph: number;
   gear: string;
   vehicleName: string | null;
+  vehicleHealth: number;
+  vehicleIsPolice: boolean;
+  vehicleSirenOn: boolean;
+  vehicleHeadlightsOn: boolean;
+  vehicleDrifting: boolean;
   nearbyVehicleName: string | null;
   nearbyVehicleNeedsKill: boolean;
   enterableBuildingName: string | null;

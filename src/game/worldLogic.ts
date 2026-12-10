@@ -1079,6 +1079,7 @@ export function createInitialVehicles(): VehicleState[] {
   return [
     // Hero & Starter Parked Cars (empty & ready to drive) across all cities
     make('hero-banshee', 'banshee', 5.5, 11, 0),
+    make('accra-police-parked', 'interceptor', -5.5, 11, 0),
     make('hero-cheetah', 'cheetah', -5.5, -16, Math.PI),
     make('accra-taxi-parked', 'taxi', -74, 18, 0),
     make('kumasi-cruiser', 'cruiser', -325, 16, 0),

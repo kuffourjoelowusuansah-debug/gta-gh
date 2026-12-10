@@ -5,6 +5,7 @@ import {
   Compass,
   Crosshair,
   Gamepad2,
+  GraduationCap,
   MapPin,
   Monitor,
   Navigation,
@@ -22,14 +23,17 @@ import {
 } from 'lucide-react';
 import { CharacterPreview3D } from './CharacterPreview3D';
 import type { TouchModePref } from './GameHud';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { GHANA_STATION_NAMES } from '../game/audio';
 import { CHARACTER_ORDER, CHARACTER_PROFILES, LIFE_PATHS } from '../game/storyData';
+import { TUTORIAL_MODES } from '../game/tutorialData';
 import type {
   CameraMode,
   CharacterId,
   GraphicsQuality,
   HudSnapshot,
   TimeOfDay,
+  TutorialModeId,
   WeaponId,
 } from '../game/types';
 import { GHANA_CITIES, VEHICLE_SPECS, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
@@ -46,6 +50,7 @@ interface GameMenuHubProps {
   onStartCharacter: (charId: CharacterId) => void;
   onSwitchCharacter: (charId: CharacterId, restartStory: boolean) => void;
   onStartLevel: (level: number) => void;
+  onStartTutorial: (tutorialMode: TutorialModeId) => void;
   onResume: () => void;
   onRespawn: () => void;
   onFastTravel: (cityId: string) => void;
@@ -185,6 +190,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onStartCharacter,
   onSwitchCharacter,
   onStartLevel,
+  onStartTutorial,
   onResume,
   onRespawn,
   onFastTravel,
@@ -255,19 +261,21 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
       aria-label="Black Star Ghana Menu Hub"
     >
       {/* Top 3-Zone Navigation Bar */}
-      <header className="shrink-0 border-b border-white/10 bg-[#080d1a]/95 px-4 sm:px-6 py-3">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-md bg-sky-400 text-slate-950 font-display text-lg flex items-center justify-center shrink-0">
-              ★
-            </div>
+      <header className="shrink-0 border-b border-white/10 bg-[#080d1a]/95 px-4 sm:px-6 py-2.5 landscape:py-1.5">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/app-logo.png"
+              alt="Police Game badge crest"
+              className="w-10 h-10 landscape:w-8 landscape:h-8 rounded-lg object-cover shrink-0 border border-amber-400/40 shadow-md"
+            />
             <div className="min-w-0">
-              <div className="font-display text-2xl sm:text-3xl tracking-wider text-white leading-none truncate">
+              <div className="font-display text-2xl sm:text-3xl landscape:text-xl tracking-wider text-white leading-none truncate">
                 POLICE GAME
               </div>
-              <div className="text-[11px] text-slate-400 truncate">
+              <div className="text-[11px] landscape:hidden sm:landscape:block text-slate-400 truncate">
                 {mode === 'title'
-                  ? 'Ghana Taskforce · 250+ Criminal & Syndicate Operations'
+                  ? 'Ghana Patrol · 6 Cities · 250+ Ops'
                   : `Lvl ${hud.story.levelNumber} · ${hud.story.rankTitle} · ${hud.district}`}
               </div>
             </div>
@@ -295,35 +303,39 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
             })}
           </nav>
 
-          {/* Desktop Primary Action */}
-          <div className="hidden sm:flex items-center gap-2 shrink-0">
-            {mode === 'paused' && (
+          {/* Header Actions & PWA Install */}
+          <div className="flex items-center gap-2 shrink-0">
+            <OfflineIndicator />
+            <PWAInstallButton compact />
+            <div className="hidden sm:flex items-center gap-2">
+              {mode === 'paused' && (
+                <button
+                  type="button"
+                  onClick={onOpenMap}
+                  className="px-3.5 py-2 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Compass className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>World Map</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={onOpenMap}
-                className="px-3.5 py-2 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={handlePrimaryDeploy}
+                className="px-4 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Compass className="w-3.5 h-3.5 text-emerald-300" />
-                <span>World Map</span>
+                <Play className="w-4 h-4 fill-current" />
+                <span>
+                  {mode === 'title'
+                    ? `Play as ${inspectedProfile.alias}`
+                    : 'Resume Game'}
+                </span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handlePrimaryDeploy}
-              className="px-4 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>
-                {mode === 'title'
-                  ? `Play as ${inspectedProfile.alias}`
-                  : 'Resume Game'}
-              </span>
-            </button>
+            </div>
           </div>
         </div>
 
         {/* Tablet & Mobile Horizontal Page Strip */}
-        <nav className="lg:hidden mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <nav className="lg:hidden mt-2 landscape:mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {pages.map((p) => {
             const active = activePage === p.id;
             return (
@@ -346,7 +358,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
       </header>
 
       {/* Main Scrollable Content Stage */}
-      <main className="flex-1 min-h-0 overflow-y-auto touch-pan-y overscroll-contain px-4 sm:px-6 py-5">
+      <main className="flex-1 min-h-0 overflow-y-auto touch-pan-y overscroll-contain px-4 sm:px-6 py-4 landscape:py-3">
         <div className="max-w-7xl mx-auto">
           {/* PAGE 1: PLAY / OVERVIEW */}
           {activePage === 'play' && (
@@ -409,12 +421,12 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 </div>
               </div>
 
-              {/* Mission / World Briefing */}
-              <div className="lg:col-span-7 flex flex-col gap-5">
-                <div className="rounded-xl bg-[#0d1527]/95 border border-white/12 p-5">
+              {/* Simplified Mission & Tutorial Launchpad */}
+              <div className="lg:col-span-7 flex flex-col gap-4">
+                <div className="rounded-xl bg-[#0d1527]/95 border border-white/12 p-4 sm:p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
-                      Police Operations · Level {hud.story.levelNumber} / 250+ · {hud.story.rankTitle}
+                      Level {hud.story.levelNumber} / 250+ · {hud.story.rankTitle}
                     </div>
                     <div className="text-[11px] font-mono-tabular font-semibold text-amber-300">
                       {hud.story.totalLevelsCompleted} Ops Cleared
@@ -423,39 +435,11 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   <h3 className="font-display text-2xl sm:text-3xl tracking-wider text-white">
                     {hud.story.chapterTitle}
                   </h3>
-                  <p className="text-sm text-slate-200 mt-1.5">
+                  <p className="text-xs sm:text-sm text-slate-200 mt-1 mb-4">
                     {hud.story.objective}
                   </p>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-white/10 text-xs">
-                    <div className="p-3 rounded-lg bg-[#080d1a] border border-white/10">
-                      <div className="font-semibold text-sky-300 mb-0.5">250+ Police Levels</div>
-                      <div className="text-slate-300">
-                        Hunt road criminals, bust smuggling gangs, and take down Syndicate Crime Lords across all 6 Ghanaian cities.
-                      </div>
-                    </div>
-                    <div className="p-3 rounded-lg bg-[#080d1a] border border-white/10">
-                      <div className="font-semibold text-emerald-300 mb-0.5">Real Restaurants &amp; Lounge</div>
-                      <div className="text-slate-300">
-                        Walk inside Ghanaian restaurants to eat Jollof &amp; Tilapia or relax in lounges—plus Bank Heists where you fight guards, drill vaults &amp; loot gold!
-                      </div>
-                    </div>
-                    <div className="p-3 rounded-lg bg-[#080d1a] border border-white/10">
-                      <div className="font-semibold text-rose-300 mb-0.5">Rogue Crime &amp; Heat</div>
-                      <div className="text-slate-300">
-                        Hijack cars, rob banks, or go rogue—fellow Ghana Police units will still chase and open fire on you!
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 250+ Level Tier Quick Deploy */}
-                <div className="rounded-xl bg-[#0d1527]/95 border border-white/12 p-5">
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                      Deploy to Operation Level (1 – 250+)
-                    </div>
-                  </div>
+                  {/* 250+ Level Quick Jump */}
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-4">
                     {[
                       { lvl: 1, label: 'Lvl 1 Patrol' },
@@ -479,6 +463,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       </button>
                     ))}
                   </div>
+
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -496,7 +481,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                           className="px-4 py-2.5 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Respawn in Accra</span>
+                          <span>Respawn</span>
                         </button>
                         <button
                           type="button"
@@ -504,7 +489,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                           className="px-4 py-2.5 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Reset to Level 1</span>
+                          <span>Reset Lvl 1</span>
                         </button>
                       </>
                     )}
@@ -514,8 +499,46 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       className="px-4 py-2.5 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Navigation className="w-3.5 h-3.5 text-emerald-300" />
-                      <span>Deploy to Any City</span>
+                      <span>6 Cities</span>
                     </button>
+                  </div>
+                </div>
+
+                {/* Interactive Tutorial Modes */}
+                <div className="rounded-xl bg-[#0d1527]/95 border border-cyan-400/25 p-4 sm:p-5">
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <GraduationCap className="w-4 h-4 text-cyan-300" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        Interactive Tutorial Modes
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-400">Guided step-by-step practice</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {TUTORIAL_MODES.map((tut) => (
+                      <div
+                        key={tut.id}
+                        className="p-3 rounded-lg bg-[#080d1a] border border-white/10 flex flex-col justify-between gap-2.5"
+                      >
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                            {tut.badge}
+                          </div>
+                          <div className="text-xs font-bold text-white mt-0.5">{tut.title}</div>
+                          <p className="text-[11px] text-slate-300 mt-1 leading-snug">{tut.summary}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onStartTutorial(tut.id)}
+                          className="w-full py-2 px-3 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Start Tutorial</span>
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -1198,6 +1221,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         </div>
                         <div className="flex justify-between text-slate-300"><span>Hijack / Enter / Exit Car</span><span className="font-mono-tabular text-white">F</span></div>
                         <div className="flex justify-between text-slate-300"><span>Drive / Handbrake</span><span className="font-mono-tabular text-white">WASD + Space</span></div>
+                        <div className="flex justify-between text-slate-300"><span>Horn / Lights / Siren</span><span className="font-mono-tabular text-white">H / L / X</span></div>
                         <div className="flex justify-between text-slate-300"><span>Ghana FM Radio / Next</span><span className="font-mono-tabular text-white">R / N</span></div>
                         <div className="flex justify-between text-slate-300"><span>World Map / Camera</span><span className="font-mono-tabular text-white">M / C</span></div>
                         <div className="flex justify-between text-slate-300"><span>Pause Menu</span><span className="font-mono-tabular text-white">P or Esc</span></div>
@@ -1270,13 +1294,13 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         </div>
       </main>
 
-      {/* Mobile Sticky Bottom CTA Bar (Always Reachable without Scrolling) */}
-      <footer className="sm:hidden shrink-0 border-t border-white/10 bg-[#080d1a]/95 px-4 pt-2.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] flex items-center gap-2">
+      {/* Mobile Sticky Bottom CTA Bar (Always Reachable without Scrolling in Portrait & Landscape) */}
+      <footer className="sm:hidden shrink-0 border-t border-white/10 bg-[#080d1a]/95 px-4 pt-2 landscape:pt-1.5 pb-[max(0.7rem,env(safe-area-inset-bottom))] landscape:pb-1.5 flex items-center gap-2">
         {mode === 'paused' && (
           <button
             type="button"
             onClick={onOpenMap}
-            className="py-3 px-3.5 rounded-md bg-white/10 text-emerald-300 font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="py-2.5 landscape:py-2 px-3.5 rounded-md bg-white/10 text-emerald-300 font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Compass className="w-4 h-4" />
             <span>Map</span>
@@ -1285,7 +1309,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         <button
           type="button"
           onClick={handlePrimaryDeploy}
-          className="flex-1 py-3 px-4 rounded-md bg-amber-400 active:bg-amber-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+          className="flex-1 py-2.5 landscape:py-2 px-4 rounded-md bg-amber-400 active:bg-amber-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
         >
           <Play className="w-4 h-4 fill-current" />
           <span>

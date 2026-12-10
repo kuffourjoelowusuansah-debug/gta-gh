@@ -4,21 +4,23 @@ import {
   Compass,
   Crosshair,
   DoorOpen,
+  GraduationCap,
+  Heart,
+  Lightbulb,
   Navigation,
   Pause,
   Play,
   Radio,
   RotateCcw,
+  Shield,
+  Siren,
   SkipForward,
   Sun,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
-import type {
-  HudSnapshot,
-  TimeOfDay,
-  WeaponId,
-} from '../game/types';
+import type { HudSnapshot, TimeOfDay, WeaponId } from '../game/types';
 import { ROAD_SEGMENTS, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
 
 export type TouchModePref = 'auto' | 'on' | 'off';
@@ -26,17 +28,23 @@ export type TouchModePref = 'auto' | 'on' | 'off';
 interface GameHudProps {
   hud: HudSnapshot;
   showTouchControls: boolean;
+  tutorialActive: boolean;
   onSelectWeapon: (id: WeaponId) => void;
   onToggleMap: () => void;
   onInteriorAction: (
     action: 'heal' | 'armor' | 'ammo' | 'weapons' | 'rob' | 'crack' | 'eat' | 'relax' | 'clearheat' | 'exit',
   ) => void;
   onTogglePause: () => void;
+  onToggleTutorial: () => void;
   onCycleTime: (tod?: TimeOfDay) => void;
   onCycleCamera: () => void;
   onToggleRadio: () => void;
   onCycleRadioStation: () => void;
   onToggleMute: () => void;
+  onToggleSiren: () => void;
+  onToggleHeadlights: () => void;
+  onHorn: () => void;
+  onEnterExitVehicle: () => void;
   onRespawn: () => void;
 }
 
@@ -59,7 +67,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
   compact = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pxSize = compact ? 96 : 152;
+  const pxSize = compact ? 88 : 148;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -69,7 +77,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
 
     const size = pxSize;
     const half = size / 2;
-    const scale = compact ? 0.22 : 0.34;
+    const scale = compact ? 0.21 : 0.34;
 
     ctx.clearRect(0, 0, size, size);
     ctx.fillStyle = '#18222d';
@@ -81,20 +89,18 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
     const toMapX = (wx: number) => (wx - minimap.playerX) * scale;
     const toMapY = (wz: number) => (wz - minimap.playerZ) * scale;
 
-    // Ghana Biomes / Cities Regions
-    ctx.fillStyle = '#6f3e22'; // Tamale Savanna North
+    ctx.fillStyle = '#6f3e22';
     ctx.fillRect(toMapX(-620), toMapY(-620), 860 * scale, 390 * scale);
 
-    ctx.fillStyle = '#23532c'; // Aburi Highlands East
+    ctx.fillStyle = '#23532c';
     ctx.fillRect(toMapX(265), toMapY(-620), 355 * scale, 720 * scale);
 
-    ctx.fillStyle = '#2a3747'; // Tema Industrial
+    ctx.fillStyle = '#2a3747';
     ctx.fillRect(toMapX(265), toMapY(100), 355 * scale, 520 * scale);
 
-    ctx.fillStyle = '#212c3b'; // Kumasi & Accra
+    ctx.fillStyle = '#212c3b';
     ctx.fillRect(toMapX(-600), toMapY(-210), 820 * scale, 780 * scale);
 
-    // Volta River
     ctx.strokeStyle = '#0e7490';
     ctx.lineWidth = Math.max(4, 48 * scale);
     ctx.beginPath();
@@ -105,7 +111,6 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
     }
     ctx.stroke();
 
-    // Roads
     ctx.strokeStyle = '#64748b';
     ctx.lineCap = 'round';
     for (const r of ROAD_SEGMENTS) {
@@ -116,7 +121,6 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       ctx.stroke();
     }
 
-    // Enterable Shops & Garages
     for (const e of minimap.enterables) {
       const ex = toMapX(e.x);
       const ey = toMapY(e.z);
@@ -126,19 +130,17 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       }
     }
 
-    // Collectibles
     ctx.fillStyle = '#fbbf24';
     for (const c of minimap.collectibles) {
       const cx = toMapX(c.x);
       const cy = toMapY(c.z);
       if (Math.abs(cx) <= half && Math.abs(cy) <= half) {
         ctx.beginPath();
-        ctx.arc(cx, cy, compact ? 2.2 : 3.0, 0, Math.PI * 2);
+        ctx.arc(cx, cy, compact ? 2.1 : 3.0, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Story / GPS Waypoint
     if (minimap.waypoint) {
       const rawX = toMapX(minimap.waypoint.x);
       const rawY = toMapY(minimap.waypoint.z);
@@ -161,7 +163,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      const s = compact ? 4.5 : 5.5;
+      const s = compact ? 4.2 : 5.5;
       ctx.moveTo(wx, wy - s);
       ctx.lineTo(wx + s, wy);
       ctx.lineTo(wx, wy + s);
@@ -171,7 +173,6 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       ctx.stroke();
     }
 
-    // Vehicles
     for (const v of minimap.vehicles) {
       if (v.isDriven || v.destroyed) continue;
       const vx = toMapX(v.x);
@@ -182,7 +183,6 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       }
     }
 
-    // Player Arrow
     ctx.save();
     const screenAngle = Math.atan2(Math.sin(minimap.heading), Math.cos(minimap.heading));
     ctx.rotate(-screenAngle + Math.PI);
@@ -204,8 +204,8 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
 
   return (
     <div
-      className={`relative rounded-lg overflow-hidden border-2 border-white/25 bg-[#18222d] shadow-xl ${
-        compact ? 'w-[96px] h-[96px]' : 'w-[152px] h-[152px]'
+      className={`relative rounded-xl overflow-hidden border-2 border-white/25 bg-[#18222d] shadow-xl ${
+        compact ? 'w-[86px] h-[86px] landscape:w-[74px] landscape:h-[74px]' : 'w-[148px] h-[148px]'
       }`}
     >
       <canvas
@@ -215,7 +215,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
         className="block w-full h-full"
         aria-label="Ghana Radar Minimap"
       />
-      <div className="absolute top-1 left-1.5 text-[9px] font-bold tracking-wider text-slate-200/80 uppercase pointer-events-none">
+      <div className="absolute top-1 left-1.5 text-[9px] font-bold tracking-wider text-slate-200/85 uppercase pointer-events-none">
         N
       </div>
     </div>
@@ -225,24 +225,31 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   showTouchControls,
+  tutorialActive,
   onSelectWeapon,
   onToggleMap,
   onInteriorAction,
   onTogglePause,
+  onToggleTutorial,
   onCycleTime,
   onCycleCamera,
   onToggleRadio,
   onCycleRadioStation,
   onToggleMute,
+  onToggleSiren,
+  onToggleHeadlights,
+  onHorn,
+  onEnterExitVehicle,
   onRespawn,
 }) => {
   const isPaused = hud.phase === 'paused';
   const isGameOver = hud.phase === 'gameover';
   const hasObjective = (!hud.story.completed && hud.story.chaptersTotal > 0) || Boolean(hud.minimap.waypoint);
+  const speedPct = Math.min(100, Math.round((hud.speedMph / 135) * 100));
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none select-none">
-      {/* Peripheral Damage Flash Vignette */}
+      {/* Peripheral Damage Flash */}
       {hud.damageFlash > 0.04 && (
         <div
           className="fixed inset-0 pointer-events-none"
@@ -261,49 +268,64 @@ export const GameHud: React.FC<GameHudProps> = ({
         >
           <div className="relative w-6 h-6 flex items-center justify-center">
             <span
-              className={`w-1 h-1 rounded-full ${
+              className={`w-1.5 h-1.5 rounded-full ${
                 hud.hostilesNearby > 0 ? 'bg-rose-400' : 'bg-white'
               }`}
             />
-            <span className="absolute top-0 w-0.5 h-1.5 bg-white/80" />
-            <span className="absolute bottom-0 w-0.5 h-1.5 bg-white/80" />
-            <span className="absolute left-0 h-0.5 w-1.5 bg-white/80" />
-            <span className="absolute right-0 h-0.5 w-1.5 bg-white/80" />
+            <span className="absolute top-0 w-0.5 h-1.5 bg-white/85" />
+            <span className="absolute bottom-0 w-0.5 h-1.5 bg-white/85" />
+            <span className="absolute left-0 h-0.5 w-1.5 bg-white/85" />
+            <span className="absolute right-0 h-0.5 w-1.5 bg-white/85" />
           </div>
         </div>
       )}
 
-      {/* Minimap + Health / Armor / Stamina Bars */}
+      {/* Minimap + Clean Vital Bars (Portrait: top-left | Landscape: compact top-left | Desktop: bottom-left) */}
       <div
-        className={`absolute flex flex-col gap-1.5 ${
-          showTouchControls ? 'top-3 left-3' : 'bottom-4 left-4 md:bottom-5 md:left-6'
+        className={`absolute flex flex-col gap-1 ${
+          showTouchControls ? 'top-2.5 left-2.5 landscape:top-2 landscape:left-2.5' : 'bottom-4 left-4 md:bottom-5 md:left-6'
         }`}
       >
         <MinimapRadar minimap={hud.minimap} compact={showTouchControls} />
-        <div className={`grid grid-cols-3 gap-1 ${showTouchControls ? 'w-[96px]' : 'w-[152px]'}`}>
-          <div className="h-2 rounded-sm bg-[#0b1220]/85 overflow-hidden border border-white/10" title={`Health ${hud.health}%`}>
+        <div
+          className={`grid grid-cols-3 gap-1 ${
+            showTouchControls ? 'w-[86px] landscape:w-[74px]' : 'w-[148px]'
+          }`}
+        >
+          <div
+            className="h-2 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
+            title={`Health ${hud.health}%`}
+          >
             <div className="h-full bg-emerald-400 transition-all duration-150" style={{ width: `${hud.health}%` }} />
           </div>
-          <div className="h-2 rounded-sm bg-[#0b1220]/85 overflow-hidden border border-white/10" title={`Armor ${hud.armor}%`}>
+          <div
+            className="h-2 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
+            title={`Armor ${hud.armor}%`}
+          >
             <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
           </div>
-          <div className="h-2 rounded-sm bg-[#0b1220]/85 overflow-hidden border border-white/10" title="Stamina">
+          <div
+            className="h-2 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
+            title={`Stamina ${hud.stamina}%`}
+          >
             <div className="h-full bg-amber-300 transition-all duration-150" style={{ width: `${hud.stamina}%` }} />
           </div>
         </div>
       </div>
 
-      {/* Story / GPS Objective Tracker */}
+      {/* Simple Mission Banner (Portrait: below radar | Landscape: inline beside radar! | Desktop: top-left) */}
       <div
         data-testid="story-tracker"
         className={`absolute ${
-          showTouchControls ? 'top-[124px] left-3 right-3' : 'top-5 left-6 max-w-sm'
+          showTouchControls
+            ? 'top-[108px] left-2.5 right-2.5 sm:right-auto sm:max-w-[300px] landscape:top-2 landscape:left-[92px] landscape:right-auto landscape:max-w-[235px]'
+            : 'top-5 left-6 max-w-sm'
         }`}
       >
-        <div className="px-3 py-2 md:px-3.5 md:py-2.5 rounded-lg bg-[#0b1220]/84 border border-white/15 shadow-lg flex items-center justify-between gap-3">
+        <div className="px-3 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/86 border border-white/15 shadow-lg flex items-center justify-between gap-2.5">
           <div className="min-w-0">
-            <div className="text-[10px] md:text-xs font-semibold tracking-wider text-amber-300 uppercase truncate">
-              LVL {hud.story.levelNumber} · {hud.story.rankTitle} · {hud.story.enemiesRemaining} Suspect{hud.story.enemiesRemaining === 1 ? '' : 's'} Left
+            <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-300 uppercase truncate">
+              LVL {hud.story.levelNumber} · {hud.story.enemiesRemaining} Left
             </div>
             <div className="text-xs md:text-sm font-medium text-white truncate">
               {hud.story.objective}
@@ -311,12 +333,12 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
 
           {hasObjective && (
-            <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-white/15">
+            <div className="flex items-center gap-1 shrink-0 pl-2 border-l border-white/15">
               <Navigation
-                className="w-3.5 h-3.5 md:w-4 md:h-4 text-amber-300"
+                className="w-3.5 h-3.5 text-amber-300"
                 style={{ transform: `rotate(${hud.story.bearingDeg}deg)` }}
               />
-              <span className="font-mono-tabular text-xs md:text-sm font-bold text-amber-300">
+              <span className="font-mono-tabular text-xs font-bold text-amber-300">
                 {hud.story.distanceMeters}m
               </span>
             </div>
@@ -324,17 +346,20 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Top-Right Cluster: Wanted Stars, Utility Buttons, Cash/Rep, District */}
-      <div className="absolute top-3 right-3 md:top-5 md:right-6 flex flex-col items-end gap-1.5 md:gap-2">
-        <div className="flex items-center gap-2 md:gap-3">
-          <div className="flex items-center gap-0.5 md:gap-1" aria-label={`Wanted level ${hud.wantedLevel} of 5`}>
+      {/* Top-Right Cluster: Wanted Stars + Action Buttons + Cash/District */}
+      <div className="absolute top-2.5 right-2.5 md:top-5 md:right-6 flex flex-col items-end gap-1.5">
+        <div className="flex items-center gap-1.5 md:gap-2.5">
+          {/* Wanted Stars */}
+          <div className="flex items-center gap-0.5" aria-label={`Wanted level ${hud.wantedLevel} of 5`}>
             {[1, 2, 3, 4, 5].map((star) => {
               const active = star <= hud.wantedLevel;
               return (
                 <svg
                   key={star}
                   viewBox="0 0 24 24"
-                  className={`w-4 h-4 md:w-5 md:h-5 ${active ? 'text-amber-400 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]' : 'text-slate-900/55'}`}
+                  className={`w-3.5 h-3.5 md:w-5 md:h-5 ${
+                    active ? 'text-amber-400 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]' : 'text-slate-900/55'
+                  }`}
                   fill={active ? 'currentColor' : 'rgba(15,23,42,0.45)'}
                   stroke={active ? '#ffffff' : 'rgba(255,255,255,0.28)'}
                   strokeWidth="1.6"
@@ -345,7 +370,25 @@ export const GameHud: React.FC<GameHudProps> = ({
             })}
           </div>
 
+          {/* Crisp Utility Action Buttons */}
           <div className="flex items-center gap-1 pointer-events-auto">
+            <button
+              type="button"
+              tabIndex={-1}
+              title="Interactive Tutorial"
+              aria-label="Toggle tutorial"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleTutorial();
+              }}
+              className={`min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                tutorialActive
+                  ? 'bg-cyan-400 border-cyan-200 text-slate-950'
+                  : 'bg-[#090f1d]/84 border-white/15 text-cyan-300 hover:bg-[#131e34]'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+            </button>
             <button
               type="button"
               tabIndex={-1}
@@ -355,10 +398,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleRadio();
               }}
-              className={`min-w-[40px] min-h-[40px] md:min-w-[36px] md:min-h-[36px] md:w-9 md:h-9 rounded-md flex items-center justify-center border transition-colors cursor-pointer ${
+              className={`min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
                 hud.radioOn
                   ? 'bg-amber-400 border-amber-200 text-slate-950'
-                  : 'bg-[#0b1220]/82 border-white/15 text-slate-200 hover:bg-[#131e34]'
+                  : 'bg-[#090f1d]/84 border-white/15 text-slate-200 hover:bg-[#131e34]'
               }`}
             >
               <Radio className="w-4 h-4" />
@@ -372,7 +415,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onCycleRadioStation();
               }}
-              className="hidden sm:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-md items-center justify-center bg-[#0b1220]/82 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="hidden sm:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-lg items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               <SkipForward className="w-4 h-4" />
             </button>
@@ -385,7 +428,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onCycleTime();
               }}
-              className="hidden sm:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-md items-center justify-center bg-[#0b1220]/82 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="hidden md:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-lg items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               <Sun className="w-4 h-4" />
             </button>
@@ -398,7 +441,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onCycleCamera();
               }}
-              className="min-w-[40px] min-h-[40px] md:min-w-[36px] md:min-h-[36px] md:w-9 md:h-9 rounded-md flex items-center justify-center bg-[#0b1220]/82 border border-white/15 text-cyan-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-cyan-300 hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               <Camera className="w-4 h-4" />
             </button>
@@ -411,7 +454,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMap();
               }}
-              className="min-w-[40px] min-h-[40px] md:min-w-[36px] md:min-h-[36px] md:w-9 md:h-9 rounded-md flex items-center justify-center bg-[#0b1220]/82 border border-white/15 text-emerald-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-emerald-300 hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               <Compass className="w-4 h-4" />
             </button>
@@ -424,71 +467,64 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMute();
               }}
-              className="hidden sm:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-md items-center justify-center bg-[#0b1220]/82 border border-white/15 text-slate-200 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="hidden sm:flex min-w-[36px] min-h-[36px] md:w-9 md:h-9 rounded-lg items-center justify-center bg-[#090f1d]/84 border border-white/15 text-slate-200 hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
             </button>
             <button
               type="button"
               tabIndex={-1}
-              title="Pause [P / Esc]"
+              title="Menu / Pause [P / Esc]"
               aria-label="Pause game"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onTogglePause();
               }}
-              className="min-w-[40px] min-h-[40px] md:min-w-[36px] md:min-h-[36px] md:w-9 md:h-9 rounded-md flex items-center justify-center bg-[#0b1220]/82 border border-white/15 text-white hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="min-w-[38px] min-h-[38px] md:w-9 md:h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-white hover:bg-[#131e34] transition-colors cursor-pointer"
             >
               {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
-        {/* Cash (₵) + Rep + Kills + District */}
-        <div className="text-right px-3 py-1.5 md:px-3.5 md:py-2 rounded-lg bg-[#0b1220]/82 border border-white/12 shadow-lg">
+        {/* Simple Cash & City Card */}
+        <div className="text-right px-2.5 py-1 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/84 border border-white/15 shadow-lg">
           <div className="flex items-baseline justify-end gap-2">
-            {hud.comboCount > 1 && (
-              <span className="text-[10px] font-bold tracking-wider uppercase text-amber-300">
-                {hud.comboCount}x Combo
-              </span>
-            )}
             {hud.hostilesNearby > 0 && (
               <span className="text-[10px] font-bold tracking-wider uppercase text-rose-400">
                 {hud.hostilesNearby} Hostile
               </span>
             )}
-            <span className="font-mono-tabular text-xs font-semibold text-amber-300">
+            <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
               {hud.kills} KO
             </span>
-            <span className="font-mono-tabular text-xs font-semibold text-cyan-300">
-              {hud.story.reputation} REP
-            </span>
-            <span className="font-mono-tabular text-lg md:text-3xl font-bold text-emerald-400 tracking-tight leading-none">
+            <span className="font-mono-tabular text-base sm:text-xl md:text-2xl font-bold text-emerald-400 tracking-tight leading-none">
               ₵{hud.cash.toLocaleString()}
             </span>
           </div>
-          <div className="mt-1 text-[11px] md:text-sm font-medium text-slate-100 flex items-center justify-end gap-1.5 md:gap-2">
-            <span>{hud.district}</span>
-            <span aria-hidden="true" className="text-slate-400">·</span>
-            <span>{TIME_LABELS[hud.timeOfDay]}</span>
-            <span aria-hidden="true" className="text-slate-400">·</span>
-            <span className="font-mono-tabular text-amber-300">
-              {hud.postcardsFound}/{hud.postcardsTotal}
+          <div className="mt-0.5 text-[10px] md:text-xs font-medium text-slate-200 flex items-center justify-end gap-1.5">
+            <span className="truncate max-w-[140px] sm:max-w-none">{hud.district}</span>
+            <span aria-hidden="true" className="text-slate-500">·</span>
+            <span className="hidden sm:inline">{TIME_LABELS[hud.timeOfDay]}</span>
+            <span aria-hidden="true" className="hidden sm:inline text-slate-500">·</span>
+            <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono-tabular">
+              <Heart className="w-3 h-3" /> {hud.health}%
+            </span>
+            <span className="hidden md:inline-flex items-center gap-0.5 text-sky-300 font-mono-tabular">
+              <Shield className="w-3 h-3" /> {hud.armor}%
+            </span>
+            <span className="hidden md:inline-flex items-center gap-0.5 text-amber-300 font-mono-tabular">
+              <Zap className="w-3 h-3" /> {hud.stamina}%
             </span>
           </div>
-          {hud.radioOn && (
-            <div className="mt-0.5 text-[11px] text-amber-300 font-medium">
-              {hud.radioStation}
-            </div>
-          )}
         </div>
       </div>
 
       {/* Transient Stunt / Story / Combat Banner */}
       {hud.stuntBanner && (
         <div
-          className={`absolute left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-md bg-[#0b1220]/94 border border-amber-400/60 text-amber-300 font-display text-lg md:text-2xl tracking-wider shadow-lg whitespace-nowrap ${
-            showTouchControls ? 'top-[178px]' : 'top-16'
+          className={`absolute left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-lg bg-[#090f1d]/94 border border-amber-400/60 text-amber-300 font-display text-base sm:text-xl md:text-2xl tracking-wider shadow-lg whitespace-nowrap ${
+            showTouchControls ? 'top-[160px] landscape:top-[58px]' : 'top-16'
           }`}
         >
           {hud.stuntBanner}
@@ -497,17 +533,17 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Walkable Interior Action Panel */}
       {hud.interior && hud.phase === 'playing' && (
-        <div className="absolute bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 pointer-events-auto px-4 py-3 rounded-xl bg-[#0b1220]/92 border border-amber-400/50 shadow-2xl flex flex-col items-center gap-2 max-w-[92vw]">
-          <div className="text-xs font-bold uppercase tracking-wider text-amber-300 text-center">
+        <div className="absolute bottom-28 sm:bottom-24 landscape:bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto px-3.5 py-2.5 rounded-xl bg-[#090f1d]/94 border border-amber-400/50 shadow-2xl flex flex-col items-center gap-2 max-w-[92vw]">
+          <div className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-amber-300 text-center">
             {hud.interior.shopType === 'bank'
               ? hud.interior.vaultOpen
-                ? `Vault Breached! Walk Inside to Collect Gold Stacks (${hud.interior.vaultLootRemaining} left)`
+                ? `Vault Open! Walk Inside to Collect Gold (${hud.interior.vaultLootRemaining} left)`
                 : hud.interior.guardAlive
-                  ? `${hud.interior.label} · Neutralize Guard & Crack Steel Vault Door`
-                  : `${hud.interior.label} · Walk to Red Vault Ring & Press [E]`
+                  ? `${hud.interior.label} · Stop Guard & Crack Steel Vault`
+                  : `${hud.interior.label} · Walk to Red Ring & Press [E]`
               : hud.interior.shopType === 'chopbar'
-                ? `${hud.interior.label} · Eat at Table [E] or Relax at Lounge Sofa`
-                : `Inside ${hud.interior.label} · Walk to Counter or Choose Action`}
+                ? `${hud.interior.label} · Eat Jollof or Relax in Lounge`
+                : `${hud.interior.label}`}
           </div>
 
           {hud.interior.activeActivity !== 'none' && (
@@ -515,10 +551,10 @@ export const GameHud: React.FC<GameHudProps> = ({
               <div className="flex justify-between text-[11px] font-semibold text-cyan-300 uppercase">
                 <span>
                   {hud.interior.activeActivity === 'cracking'
-                    ? 'Drilling Vault Lock...'
+                    ? 'Drilling Vault...'
                     : hud.interior.activeActivity === 'eating'
-                      ? 'Eating Jollof & Tilapia...'
-                      : 'Relaxing in Lounge...'}
+                      ? 'Eating Jollof...'
+                      : 'Relaxing...'}
                 </span>
                 <span className="font-mono-tabular">{Math.round(hud.interior.activityProgress * 100)}%</span>
               </div>
@@ -539,21 +575,21 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onClick={() => onInteriorAction('ammo')}
                   className="px-3 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Ammo Crate (₵250)
+                  Ammo (₵250)
                 </button>
                 <button
                   type="button"
                   onClick={() => onInteriorAction('armor')}
                   className="px-3 py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Armor Vest (₵400)
+                  Armor (₵400)
                 </button>
                 <button
                   type="button"
                   onClick={() => onInteriorAction('weapons')}
                   className="px-3 py-1.5 rounded bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs cursor-pointer"
                 >
-                  Full Arsenal (₵900)
+                  All Guns (₵900)
                 </button>
               </>
             )}
@@ -564,14 +600,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onClick={() => onInteriorAction('eat')}
                   className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Eat Jollof &amp; Tilapia — Full HP (₵120)
+                  Eat Meal (₵120)
                 </button>
                 <button
                   type="button"
                   onClick={() => onInteriorAction('relax')}
                   className="px-3 py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Relax in Lounge — Stamina &amp; Cool Heat (Free)
+                  Relax (Free)
                 </button>
               </>
             )}
@@ -582,14 +618,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onClick={() => onInteriorAction('relax')}
                   className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Rest, Heal &amp; Cool Heat (Free)
+                  Rest &amp; Heal (Free)
                 </button>
                 <button
                   type="button"
                   onClick={() => onInteriorAction('ammo')}
                   className="px-3 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Grab Stash Ammo (Free)
+                  Stash Ammo (Free)
                 </button>
               </>
             )}
@@ -600,21 +636,21 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onClick={() => onInteriorAction('heal')}
                   className="px-3 py-1.5 rounded bg-pink-500 hover:bg-pink-400 text-white font-bold text-xs cursor-pointer"
                 >
-                  VIP Drinks &amp; Heal (₵150)
+                  Drinks &amp; Heal (₵150)
                 </button>
                 <button
                   type="button"
                   onClick={() => onInteriorAction('relax')}
                   className="px-3 py-1.5 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Relax on VIP Sofa (Free)
+                  Relax (Free)
                 </button>
                 <button
                   type="button"
                   onClick={() => onInteriorAction('clearheat')}
                   className="px-3 py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Lay Low — Clear Stars (₵500)
+                  Clear Stars (₵500)
                 </button>
               </>
             )}
@@ -629,17 +665,17 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {hud.interior.robbed
                     ? 'Vault Emptied'
                     : hud.interior.vaultOpen
-                      ? `Vault Open (${hud.interior.vaultLootRemaining} Gold Stacks Inside)`
+                      ? `Vault Open (${hud.interior.vaultLootRemaining} Gold)`
                       : hud.interior.activeActivity === 'cracking'
-                        ? 'Drilling Vault Door...'
-                        : 'Crack Vault Door [E]'}
+                        ? 'Drilling...'
+                        : 'Crack Vault [E]'}
                 </button>
                 <button
                   type="button"
                   onClick={() => onInteriorAction('clearheat')}
                   className="px-3 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
-                  Bribe Officials — Clear Heat (₵1,200)
+                  Clear Heat (₵1,200)
                 </button>
               </>
             )}
@@ -649,124 +685,245 @@ export const GameHud: React.FC<GameHudProps> = ({
               className="px-3 py-1.5 rounded bg-white/15 hover:bg-white/25 text-white font-semibold text-xs flex items-center gap-1 cursor-pointer"
             >
               <DoorOpen className="w-3.5 h-3.5" />
-              Exit Outside [E]
+              Exit
             </button>
           </div>
         </div>
       )}
 
-      {/* Bottom-Right Cluster: Prompts, Weapons, Speedometer */}
-      <div
-        className={`absolute flex flex-col items-end gap-2 ${
-          showTouchControls ? 'bottom-[172px] right-3' : 'bottom-4 right-4 md:bottom-5 md:right-6'
-        }`}
-      >
-        {!showTouchControls && hud.enterableBuildingName && (
-          <div className="px-3.5 py-2 rounded-md bg-[#0b1220]/92 border border-emerald-400/60 text-sm font-semibold text-emerald-300 shadow-lg">
-            Press <span className="font-mono-tabular font-bold text-amber-300">E / F</span> to Enter{' '}
-            <span className="text-white">{hud.enterableBuildingName}</span>
+      {/* Mobile Compact Car Speedometer & Instrument Cluster (Centered safely between wheel & pedals) */}
+      {showTouchControls && hud.mode === 'driving' && hud.phase === 'playing' && (
+        <div
+          data-testid="mobile-car-dash"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-xl bg-[#090f1d]/88 border border-white/18 shadow-xl flex flex-col items-center gap-1 min-w-[126px]"
+        >
+          <div className="flex items-center gap-2">
+            <span className="font-mono-tabular text-xl font-bold text-white leading-none">{hud.speedMph}</span>
+            <span className="text-[10px] font-bold text-slate-400">MPH</span>
+            <span className="font-mono-tabular text-xs font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
+              {hud.gear}
+            </span>
           </div>
-        )}
-        {!showTouchControls && hud.nearbyTraderName && (
-          <div className="px-3.5 py-2 rounded-md bg-[#0b1220]/92 border border-amber-400/60 text-sm font-semibold text-amber-200 shadow-lg">
-            Press <span className="font-mono-tabular font-bold text-amber-300">E</span> to Trade with{' '}
-            <span className="text-white">{hud.nearbyTraderName}</span>
+          <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-100 ${
+                hud.vehicleHealth > 45 ? 'bg-emerald-400' : 'bg-rose-500'
+              }`}
+              style={{ width: `${hud.vehicleHealth}%` }}
+            />
           </div>
-        )}
-        {!showTouchControls && hud.mode === 'onfoot' && hud.nearbyVehicleName && (
-          <div
-            className={`px-3.5 py-2 rounded-md bg-[#0b1220]/90 border text-sm font-medium text-white shadow-lg ${
-              hud.nearbyVehicleNeedsKill ? 'border-rose-400/75' : 'border-white/20'
-            }`}
-          >
-            {hud.nearbyVehicleNeedsKill ? (
-              <>
-                Press <span className="font-mono-tabular font-bold text-rose-400">F</span> to{' '}
-                <span className="text-rose-300 font-semibold">Yank &amp; Kill Driver</span> before stealing{' '}
-                <span className="text-amber-300 font-semibold">{hud.nearbyVehicleName}</span>
-              </>
-            ) : (
-              <>
-                Press <span className="font-mono-tabular font-bold text-amber-300">F</span> to drive{' '}
-                <span className="text-cyan-300 font-semibold">{hud.nearbyVehicleName}</span>
-              </>
+          <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider">
+            {hud.vehicleDrifting && <span className="text-amber-300">DRIFT</span>}
+            {hud.vehicleIsPolice && (
+              <span className={hud.vehicleSirenOn ? 'text-sky-300' : 'text-slate-500'}>
+                {hud.vehicleSirenOn ? 'SIREN ON' : 'SIREN OFF'}
+              </span>
             )}
+            <span className="text-slate-400 truncate max-w-[90px]">{hud.vehicleName}</span>
           </div>
-        )}
+        </div>
+      )}
 
-        {!showTouchControls && hud.mode === 'onfoot' && (
-          <div className="pointer-events-auto px-3 py-2 rounded-lg bg-[#0b1220]/84 border border-white/15 shadow-lg flex flex-col items-end gap-1.5">
-            <div className="flex items-center gap-2 text-xs text-white font-semibold">
-              <Crosshair className="w-3.5 h-3.5 text-amber-300" />
-              <span>{hud.weaponName}</span>
-              {hud.weaponId !== 'fists' && (
-                <span className="font-mono-tabular text-amber-300 font-bold">{hud.ammo}</span>
-              )}
-              <span className="text-[10px] text-slate-400 font-normal">[V] Dodge</span>
+      {/* Desktop Bottom-Right Cluster: Context Prompts, Weapon Bar, and Full Car Instrument Dashboard */}
+      {!showTouchControls && (
+        <div className="absolute bottom-4 right-4 md:bottom-5 md:right-6 flex flex-col items-end gap-2">
+          {hud.enterableBuildingName && (
+            <div className="px-3.5 py-2 rounded-lg bg-[#090f1d]/92 border border-emerald-400/60 text-sm font-semibold text-emerald-300 shadow-lg">
+              Press <span className="font-mono-tabular font-bold text-amber-300">E</span> to Enter{' '}
+              <span className="text-white">{hud.enterableBuildingName}</span>
             </div>
-            <div className="flex items-center gap-1">
-              {WEAPON_ORDER.map((wId, idx) => {
-                const active = hud.weaponId === wId;
-                const shortName =
-                  wId === 'fists'
-                    ? 'Fist'
-                    : wId === 'pistol'
-                      ? 'Pistol'
-                      : wId === 'smg'
-                        ? 'SMG'
-                        : wId === 'shotgun'
-                          ? 'Shotgun'
-                          : 'Rifle';
-                return (
+          )}
+          {hud.nearbyTraderName && (
+            <div className="px-3.5 py-2 rounded-lg bg-[#090f1d]/92 border border-amber-400/60 text-sm font-semibold text-amber-200 shadow-lg">
+              Press <span className="font-mono-tabular font-bold text-amber-300">E</span> to Trade with{' '}
+              <span className="text-white">{hud.nearbyTraderName}</span>
+            </div>
+          )}
+          {hud.mode === 'onfoot' && hud.nearbyVehicleName && (
+            <div
+              className={`px-3.5 py-2 rounded-lg bg-[#090f1d]/92 border text-sm font-medium text-white shadow-lg ${
+                hud.nearbyVehicleNeedsKill ? 'border-rose-400/75' : 'border-white/20'
+              }`}
+            >
+              {hud.nearbyVehicleNeedsKill ? (
+                <>
+                  Press <span className="font-mono-tabular font-bold text-rose-400">F</span> to{' '}
+                  <span className="text-rose-300 font-semibold">Yank &amp; Kill Driver</span> for{' '}
+                  <span className="text-amber-300 font-semibold">{hud.nearbyVehicleName}</span>
+                </>
+              ) : (
+                <>
+                  Press <span className="font-mono-tabular font-bold text-amber-300">F</span> to Drive{' '}
+                  <span className="text-cyan-300 font-semibold">{hud.nearbyVehicleName}</span>
+                </>
+              )}
+            </div>
+          )}
+
+          {hud.mode === 'onfoot' ? (
+            <div className="pointer-events-auto px-3 py-2 rounded-xl bg-[#090f1d]/86 border border-white/15 shadow-lg flex flex-col items-end gap-1.5">
+              <div className="flex items-center gap-2 text-xs text-white font-semibold">
+                <Crosshair className="w-3.5 h-3.5 text-amber-300" />
+                <span>{hud.weaponName}</span>
+                {hud.weaponId !== 'fists' && (
+                  <span className="font-mono-tabular text-amber-300 font-bold">{hud.ammo}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                {WEAPON_ORDER.map((wId, idx) => {
+                  const active = hud.weaponId === wId;
+                  const shortName =
+                    wId === 'fists'
+                      ? 'Fist'
+                      : wId === 'pistol'
+                        ? 'Pistol'
+                        : wId === 'smg'
+                          ? 'SMG'
+                          : wId === 'shotgun'
+                            ? 'Shotgun'
+                            : 'Rifle';
+                  return (
+                    <button
+                      key={wId}
+                      type="button"
+                      tabIndex={-1}
+                      title={`${WEAPON_SPECS[wId].name} [${idx + 1}]`}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onSelectWeapon(wId);
+                      }}
+                      className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-amber-400 border-amber-200 text-slate-950'
+                          : 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="font-mono-tabular opacity-75 mr-1">{idx + 1}</span>
+                      {shortName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            /* Dedicated Desktop Driving Dashboard & Controls */
+            <div
+              data-testid="desktop-car-dash"
+              className="pointer-events-auto px-4 py-3 rounded-xl bg-[#090f1d]/90 border border-white/18 shadow-2xl flex flex-col gap-2.5 min-w-[258px]"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-amber-300 truncate max-w-[155px]">
+                    {hud.vehicleName}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                    <span>Body {hud.vehicleHealth}%</span>
+                    {hud.vehicleDrifting && <span className="text-amber-300 font-bold">· DRIFT</span>}
+                  </div>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-mono-tabular text-3xl font-bold text-white leading-none">
+                    {hud.speedMph}
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-300">MPH</span>
+                  <span className="ml-1 font-mono-tabular text-sm font-bold text-slate-950 px-1.5 py-0.5 rounded bg-amber-400">
+                    {hud.gear}
+                  </span>
+                </div>
+              </div>
+
+              {/* Speedometer & Vehicle Health Bars */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden" title="Speed">
+                  <div className="h-full bg-cyan-400 transition-all duration-75" style={{ width: `${speedPct}%` }} />
+                </div>
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden" title="Vehicle Health">
+                  <div
+                    className={`h-full transition-all duration-150 ${
+                      hud.vehicleHealth > 45 ? 'bg-emerald-400' : 'bg-rose-500'
+                    }`}
+                    style={{ width: `${hud.vehicleHealth}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* On-Screen Car Controls */}
+              <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-white/10">
+                {hud.vehicleIsPolice && (
                   <button
-                    key={wId}
                     type="button"
                     tabIndex={-1}
-                    title={`${WEAPON_SPECS[wId].name} [${idx + 1}]`}
+                    title="Toggle Police Siren [X]"
                     onClick={(e) => {
                       e.currentTarget.blur();
-                      onSelectWeapon(wId);
+                      onToggleSiren();
                     }}
-                    className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-amber-400 border-amber-200 text-slate-950'
-                        : 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+                    className={`px-2 py-1 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                      hud.vehicleSirenOn
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-white/10 text-slate-300 hover:bg-white/15'
                     }`}
                   >
-                    <span className="font-mono-tabular opacity-75 mr-1">{idx + 1}</span>
-                    {shortName}
+                    <Siren className="w-3.5 h-3.5" />
+                    <span>Siren</span>
                   </button>
-                );
-              })}
+                )}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title="Headlights [L]"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleHeadlights();
+                  }}
+                  className={`px-2 py-1 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                    hud.vehicleHeadlightsOn
+                      ? 'bg-amber-300 text-slate-950'
+                      : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  <span>Lights</span>
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title="Honk Horn [H]"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onHorn();
+                  }}
+                  className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Horn</span>
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title="Exit Car [F]"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onEnterExitVehicle();
+                  }}
+                  className="px-2 py-1 rounded bg-rose-500/90 hover:bg-rose-400 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <DoorOpen className="w-3.5 h-3.5" />
+                  <span>Exit</span>
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      )}
 
-        {hud.mode === 'driving' && (
-          <div className="px-3.5 py-2 md:px-4 md:py-3 rounded-lg bg-[#0b1220]/85 border border-white/15 shadow-xl text-right min-w-[140px] md:min-w-[172px]">
-            <div className="text-[11px] md:text-xs font-medium text-amber-300 truncate max-w-[190px]">
-              {hud.vehicleName}
-            </div>
-            <div className="flex items-baseline justify-end gap-1.5 md:gap-2 mt-0.5">
-              <span className="font-mono-tabular text-2xl md:text-4xl font-bold text-white leading-none">
-                {hud.speedMph}
-              </span>
-              <span className="text-[11px] md:text-xs font-semibold text-slate-300 tracking-wider">MPH</span>
-              <span className="ml-1 font-mono-tabular text-xs md:text-sm font-bold text-amber-300 px-1.5 py-0.5 rounded bg-white/10">
-                {hud.gear}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Wasted / Game Over Modal */}
+      {/* Knocked Out / Respawn Modal */}
       {isGameOver && (
         <div
           className="fixed inset-0 z-30 flex items-center justify-center bg-[#14040a]/82 pointer-events-auto p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Wasted"
+          aria-label="Knocked Out"
         >
           <div className="w-full max-w-sm p-6 rounded-2xl bg-[#0e1628] border border-rose-500/40 shadow-2xl text-center">
             <h2 className="font-display text-5xl tracking-widest text-rose-400 mb-1">KNOCKED OUT</h2>
@@ -779,7 +936,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <div className="font-mono-tabular text-emerald-400 font-bold text-sm">₵{hud.cash.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-slate-400">Eliminations</div>
+                <div className="text-slate-400">Arrests/KO</div>
                 <div className="font-mono-tabular text-amber-300 font-bold text-sm">{hud.kills}</div>
               </div>
               <div>

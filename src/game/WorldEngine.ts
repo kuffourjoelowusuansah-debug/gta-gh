@@ -32,6 +32,7 @@ import type {
   ShopType,
   StoryChapter,
   TimeOfDay,
+  TutorialModeId,
   VehicleState,
   WeaponId,
 } from './types';
@@ -423,6 +424,7 @@ export class GhanaWorldEngine {
   private comboCount = 0;
   private comboResetTimer = 0;
   private damageFlash = 0;
+  private playerSirenOn = true;
 
   private touchInput = {
     moveX: 0,
@@ -1566,6 +1568,69 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  public startTutorialMode(mode: TutorialModeId) {
+    if (this.activeInterior) {
+      this.exitCurrentInterior(false);
+    }
+    if (this.player.drivenVehicleId) {
+      const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
+      if (cur) cur.isPlayerDriven = false;
+      this.player.drivenVehicleId = null;
+      this.playerRig.group.visible = true;
+    }
+
+    this.customWaypoint = null;
+    this.story.pendingBeat = null;
+    this.applyTimeOfDay('golden');
+    this.player.wantedHeat = 0;
+    this.player.wantedLevel = 0;
+    this.player.health = this.player.maxHealth;
+    this.player.armor = Math.max(this.player.armor, 75);
+    this.ammo.pistol = Math.max(this.ammo.pistol, 96);
+    this.ammo.smg = Math.max(this.ammo.smg, 180);
+    this.selectWeapon('pistol', true);
+
+    if (mode === 'patrol-combat') {
+      this.spawnPoliceMission(1);
+      this.player.x = 8.5;
+      this.player.z = 6.5;
+      this.player.heading = -0.4;
+      this.stuntBanner = 'TUTORIAL: PATROL & COMBAT';
+    } else if (mode === 'driving-pursuit') {
+      this.player.x = -1.2;
+      this.player.z = 11;
+      this.player.heading = -Math.PI * 0.5;
+      const cruiser = this.vehicles.find((v) => v.id === 'accra-police-parked');
+      if (cruiser) {
+        cruiser.destroyed = false;
+        cruiser.health = 130;
+        cruiser.x = -5.5;
+        cruiser.z = 11;
+        cruiser.heading = 0;
+        cruiser.speed = 0;
+      }
+      this.stuntBanner = 'TUTORIAL: DRIVING & SIREN SCHOOL';
+    } else {
+      // Spawn cleanly outside Osu Jollof & Grill Restaurant (door 18,40) near Accra Commercial Bank (-18,120)
+      this.player.x = 12.5;
+      this.player.z = 40;
+      this.player.heading = Math.PI * 0.5;
+      this.stuntBanner = 'TUTORIAL: BUILDINGS & BANK HEISTS';
+    }
+
+    this.player.y = groundHeightAt(this.player.x, this.player.z);
+    this.player.vy = 0;
+    this.camState.yaw = this.player.heading;
+    this.camState.driveYawOffset = 0;
+    this.mapOpen = false;
+    this.phase = 'playing';
+    this.audio.unlock();
+    this.snapCameraBehindPlayer();
+    this.stuntBannerTimer = 3.0;
+    this.onPhaseChange('playing');
+    this.emitHud();
+  }
+
   private spawnPoliceMission(level: number) {
     for (let i = this.peds.length - 1; i >= 0; i--) {
       if (this.peds[i].missionLevel !== undefined) {
@@ -2335,6 +2400,25 @@ export class GhanaWorldEngine {
     if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
     this.audio.unlock();
     this.audio.playHorn();
+  }
+
+  public toggleVehicleSiren() {
+    if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
+    this.audio.unlock();
+    this.playerSirenOn = !this.playerSirenOn;
+    this.stuntBanner = this.playerSirenOn ? 'POLICE SIREN ON' : 'POLICE SIREN OFF';
+    this.stuntBannerTimer = 1.4;
+    this.emitHud();
+  }
+
+  public toggleVehicleHeadlights() {
+    if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
+    const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+    if (!v) return;
+    v.headlightsOn = !v.headlightsOn;
+    this.stuntBanner = v.headlightsOn ? 'HEADLIGHTS ON' : 'HEADLIGHTS OFF';
+    this.stuntBannerTimer = 1.4;
+    this.emitHud();
   }
 
   public selectWeapon(id: WeaponId, silent = false) {
@@ -3125,6 +3209,12 @@ export class GhanaWorldEngine {
     if (this.justPressed.has('KeyH') && this.player.drivenVehicleId) {
       this.audio.playHorn();
     }
+    if (this.justPressed.has('KeyL') && this.player.drivenVehicleId) {
+      this.toggleVehicleHeadlights();
+    }
+    if (this.justPressed.has('KeyX') && this.player.drivenVehicleId) {
+      this.toggleVehicleSiren();
+    }
     this.justPressed.clear();
 
     if (this.stuntBannerTimer > 0) {
@@ -3171,7 +3261,10 @@ export class GhanaWorldEngine {
       const kbSteer =
         (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft') ? 1 : 0) -
         (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight') ? 1 : 0);
-      const touchSteer = (this.touchInput.steerLeft ? 1 : 0) - (this.touchInput.steerRight ? 1 : 0);
+      const touchSteer =
+        (this.touchInput.steerLeft ? 1 : 0) -
+        (this.touchInput.steerRight ? 1 : 0) -
+        this.touchInput.moveX;
       const steer = THREE.MathUtils.clamp(kbSteer + touchSteer, -1, 1);
 
       const handbrake = this.keysHeld.has('Space') || this.touchInput.handbrake;
@@ -3554,11 +3647,15 @@ export class GhanaWorldEngine {
     const speedRatio = activeDriven
       ? Math.min(1, Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed)
       : 0;
+    const sirenLevel = Math.max(
+      this.player.wantedLevel,
+      activeDriven?.spec.isPolice && this.playerSirenOn ? 1 : 0,
+    );
     this.audio.updateContinuous(
       Boolean(activeDriven),
       speedRatio,
       Boolean(activeDriven?.drifting),
-      this.player.wantedLevel,
+      sirenLevel,
       false,
       this.elapsedSec,
     );
@@ -4540,10 +4637,13 @@ export class GhanaWorldEngine {
           w.rotation.x = v.wheelSpin;
         }
         if (rig.sirenRed && rig.sirenBlue) {
-          const active = !v.destroyed && (v.isPoliceChaser || (v.isPlayerDriven && v.spec.isPolice));
+          const active = !v.destroyed && (v.isPoliceChaser || (v.isPlayerDriven && v.spec.isPolice && this.playerSirenOn));
           const flash = active && Math.sin(this.elapsedSec * 16) > 0;
           (rig.sirenRed.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? (flash ? 3.5 : 0.2) : 0.4;
           (rig.sirenBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? (!flash ? 3.5 : 0.2) : 0.4;
+        }
+        for (const hm of rig.headlightMeshes) {
+          (hm.material as THREE.MeshStandardMaterial).emissiveIntensity = v.headlightsOn && !v.destroyed ? 2.6 : 0.25;
         }
       }
     }
@@ -4812,6 +4912,11 @@ export class GhanaWorldEngine {
       speedMph,
       gear: activeDriven ? speedToGear(speedMph, activeDriven.speed < -0.5) : 'N',
       vehicleName: activeDriven ? activeDriven.spec.name : null,
+      vehicleHealth: activeDriven ? Math.max(0, Math.min(100, Math.round((activeDriven.health / 130) * 100))) : 100,
+      vehicleIsPolice: Boolean(activeDriven?.spec.isPolice),
+      vehicleSirenOn: Boolean(activeDriven?.spec.isPolice && this.playerSirenOn),
+      vehicleHeadlightsOn: Boolean(activeDriven?.headlightsOn),
+      vehicleDrifting: Boolean(activeDriven?.drifting),
       nearbyVehicleName: near ? near.spec.name : null,
       nearbyVehicleNeedsKill: Boolean(near && near.hasDriver && !near.driverEliminated),
       enterableBuildingName: nearBldg ? (nearBldg.label ?? 'Enterable Building') : null,

@@ -4,8 +4,9 @@ import { GameMenuHub } from './components/GameMenuHub';
 import { InteractiveMapModal } from './components/InteractiveMapModal';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
 import { TouchControls } from './components/TouchControls';
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_POLICE_CAMPAIGN_LEVELS } from './game/storyData';
-import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay } from './game/types';
+import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -23,6 +24,11 @@ const INITIAL_HUD: HudSnapshot = {
   speedMph: 0,
   gear: 'N',
   vehicleName: null,
+  vehicleHealth: 100,
+  vehicleIsPolice: false,
+  vehicleSirenOn: false,
+  vehicleHeadlightsOn: false,
+  vehicleDrifting: false,
   nearbyVehicleName: null,
   nearbyVehicleNeedsKill: false,
   enterableBuildingName: null,
@@ -109,13 +115,18 @@ export default function App() {
   });
   const [touchModePref, setTouchModePref] = useState<TouchModePref>('auto');
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
+  const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
 
   const showTouchControls = touchModePref === 'on' || (touchModePref === 'auto' && isAutoTouch);
 
   useEffect(() => {
     const updateAutoTouch = () => setIsAutoTouch(detectPhoneOrTouchViewport());
     window.addEventListener('resize', updateAutoTouch);
-    return () => window.removeEventListener('resize', updateAutoTouch);
+    window.addEventListener('orientationchange', updateAutoTouch);
+    return () => {
+      window.removeEventListener('resize', updateAutoTouch);
+      window.removeEventListener('orientationchange', updateAutoTouch);
+    };
   }, []);
 
   useEffect(() => {
@@ -159,6 +170,11 @@ export default function App() {
     engineRef.current?.selectCharacter(charId, restartStory);
   };
 
+  const handleStartTutorial = (tutorialMode: TutorialModeId) => {
+    setActiveTutorial(tutorialMode);
+    engineRef.current?.startTutorialMode(tutorialMode);
+  };
+
   const handleTogglePause = () => {
     engineRef.current?.setPhase(phase === 'paused' ? 'playing' : 'paused');
   };
@@ -197,7 +213,11 @@ export default function App() {
           touchModePref={touchModePref}
           onStartCharacter={handleStartCharacter}
           onSwitchCharacter={handleSwitchCharacter}
-          onStartLevel={(lvl) => engineRef.current?.startPoliceLevel(lvl)}
+          onStartLevel={(lvl) => {
+            setActiveTutorial(null);
+            engineRef.current?.startPoliceLevel(lvl);
+          }}
+          onStartTutorial={handleStartTutorial}
           onResume={() => engineRef.current?.setPhase('playing')}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
           onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}
@@ -222,16 +242,35 @@ export default function App() {
         <GameHud
           hud={hud}
           showTouchControls={showTouchControls}
+          tutorialActive={Boolean(activeTutorial)}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onToggleMap={() => engineRef.current?.toggleMap()}
           onInteriorAction={(act) => engineRef.current?.interactInterior(act)}
           onTogglePause={handleTogglePause}
+          onToggleTutorial={() => {
+            if (activeTutorial) setActiveTutorial(null);
+            else handleStartTutorial(hud.mode === 'driving' ? 'driving-pursuit' : 'patrol-combat');
+          }}
           onCycleTime={handleCycleTime}
           onCycleCamera={() => engineRef.current?.cycleCameraMode()}
           onToggleRadio={() => engineRef.current?.toggleRadio()}
           onCycleRadioStation={() => engineRef.current?.cycleRadioStation()}
           onToggleMute={() => engineRef.current?.toggleMute()}
+          onToggleSiren={() => engineRef.current?.toggleVehicleSiren()}
+          onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
+          onHorn={() => engineRef.current?.triggerHorn()}
+          onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
+        />
+      )}
+
+      {phase === 'playing' && activeTutorial && (
+        <TutorialOverlay
+          tutorialMode={activeTutorial}
+          hud={hud}
+          showTouchControls={showTouchControls}
+          onSelectTutorial={handleStartTutorial}
+          onClose={() => setActiveTutorial(null)}
         />
       )}
 
@@ -261,6 +300,9 @@ export default function App() {
           weaponId={hud.weaponId}
           weaponName={hud.weaponName}
           ammo={hud.ammo}
+          vehicleIsPolice={hud.vehicleIsPolice}
+          vehicleSirenOn={hud.vehicleSirenOn}
+          vehicleHeadlightsOn={hud.vehicleHeadlightsOn}
           onMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
           onAction={(action, pressed) => engineRef.current?.setTouchAction(action, pressed)}
           onFire={(pressed) => engineRef.current?.setTouchFire(pressed)}
@@ -268,6 +310,9 @@ export default function App() {
           onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
           onInteract={() => engineRef.current?.triggerInteract()}
           onHorn={() => engineRef.current?.triggerHorn()}
+          onToggleSiren={() => engineRef.current?.toggleVehicleSiren()}
+          onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
+          onCycleCamera={() => engineRef.current?.cycleCameraMode()}
         />
       )}
     </main>
