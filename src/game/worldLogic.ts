@@ -207,6 +207,36 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
     height: 2.18,
     mass: 2650,
   },
+  okada: {
+    kind: 'okada',
+    name: 'Accra Okada 250',
+    bodyColor: 0x22c55e,
+    accentColor: 0x111827,
+    maxSpeed: 47,
+    accel: 30,
+    turnSpeed: 3.4,
+    grip: 8.5,
+    length: 2.3,
+    width: 0.88,
+    height: 1.15,
+    mass: 220,
+    isMotorcycle: true,
+  },
+  superbike: {
+    kind: 'superbike',
+    name: 'Black Star Superbike',
+    bodyColor: 0xd97706,
+    accentColor: 0x18181b,
+    maxSpeed: 62,
+    accel: 35,
+    turnSpeed: 3.6,
+    grip: 9.0,
+    length: 2.2,
+    width: 0.84,
+    height: 1.12,
+    mass: 195,
+    isMotorcycle: true,
+  },
 };
 
 export const ROAD_SEGMENTS: RoadSegment[] = [
@@ -1077,26 +1107,31 @@ export function createInitialVehicles(): VehicleState[] {
   });
 
   return [
-    // Hero & Starter Parked Cars (empty & ready to drive) across all cities
+    // Hero & Starter Parked Cars and Motorcycles across all cities
     make('hero-banshee', 'banshee', 5.5, 11, 0),
     make('accra-police-parked', 'interceptor', -5.5, 11, 0),
     make('hero-cheetah', 'cheetah', -5.5, -16, Math.PI),
     make('accra-taxi-parked', 'taxi', -74, 18, 0),
+    make('accra-okada-parked', 'okada', 9.5, -18, 0),
     make('kumasi-cruiser', 'cruiser', -325, 16, 0),
+    make('kumasi-superbike-parked', 'superbike', -314, 16, 0),
     make('tamale-cruiser', 'cruiser', 6, -420, Math.PI),
+    make('tamale-okada-parked', 'okada', -8, -420, Math.PI),
     make('takoradi-police', 'interceptor', -326, 344, Math.PI / 2),
     make('tema-trotro-parked', 'trotro', 366, 286, 0),
     make('aburi-cheetah', 'cheetah', 366, -246, 0),
 
-    // Live Moving Ghanaian Traffic (Taxis, Trotros, Sedans, SUVs, Sports, GPS Police)
+    // Live Moving Ghanaian Traffic (Taxis, Trotros, Sedans, SUVs, Okadas, Sports, GPS Police)
     // All occupied traffic vehicles have live drivers inside who must be neutralized before stealing!
     make('traf-accra-taxi-1', 'taxi', 3.5, -90, 0, true, false, 0, true, 'civilian'),
+    make('traf-accra-okada-1', 'okada', 3.5, -30, 0, true, false, 0, true, 'armed'),
     make('traf-accra-trotro-1', 'trotro', -3.5, 90, Math.PI, true, false, 2, true, 'armed'),
     make('traf-accra-sedan-1', 'sedan', -76.5, -60, 0, true, false, 1, true, 'civilian'),
     make('traf-accra-gps-1', 'interceptor', -151.5, 50, 0, true, false, 3, true, 'police'),
     make('traf-hwy-kumasi-1', 'trotro', -140, 3.5, -Math.PI / 2, true, false, 4, true, 'civilian'),
     make('traf-hwy-kumasi-2', 'taxi', -260, -3.5, Math.PI / 2, true, false, 5, true, 'civilian'),
     make('traf-kumasi-1', 'taxi', -316.5, -70, 0, true, false, 6, true, 'civilian'),
+    make('traf-kumasi-okada', 'okada', -316.5, 30, 0, true, false, 6, true, 'armed'),
     make('traf-kumasi-2', 'cruiser', -406.5, 70, Math.PI, true, false, 7, true, 'armed'),
     make('traf-kumasi-gps', 'interceptor', -323.5, 130, 0, true, false, 8, true, 'police'),
     make('traf-tamale-1', 'trotro', 3.5, -340, Math.PI, true, false, 9, true, 'civilian'),
@@ -2033,3 +2068,58 @@ export function dampAngle(current: number, target: number, lambda: number, dt: n
   while (diff < -Math.PI) diff += Math.PI * 2;
   return current + diff * (1 - Math.exp(-lambda * Math.min(dt, 0.05)));
 }
+
+export function computeStreetRouteWaypoints(
+  startX: number,
+  startZ: number,
+  targetX: number,
+  targetZ: number,
+): Array<{ x: number; z: number }> {
+  const dist = Math.hypot(targetX - startX, targetZ - startZ);
+  if (dist < 6) return [{ x: targetX, z: targetZ }];
+
+  let bestStartPt = { x: startX, z: startZ };
+  let bestStartDist = 999;
+  let bestTargetPt = { x: targetX, z: targetZ };
+  let bestTargetDist = 999;
+
+  for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
+    const r = ROAD_SEGMENTS[i];
+    const dx = r.x2 - r.x1;
+    const dz = r.z2 - r.z1;
+    const lenSq = dx * dx + dz * dz || 1;
+
+    const tStart = Math.max(0, Math.min(1, ((startX - r.x1) * dx + (startZ - r.z1) * dz) / lenSq));
+    const pxS = r.x1 + dx * tStart;
+    const pzS = r.z1 + dz * tStart;
+    const dS = Math.hypot(startX - pxS, startZ - pzS);
+    if (dS < bestStartDist) {
+      bestStartDist = dS;
+      bestStartPt = { x: pxS, z: pzS };
+    }
+
+    const tTarget = Math.max(0, Math.min(1, ((targetX - r.x1) * dx + (targetZ - r.z1) * dz) / lenSq));
+    const pxT = r.x1 + dx * tTarget;
+    const pzT = r.z1 + dz * tTarget;
+    const dT = Math.hypot(targetX - pxT, targetZ - pzT);
+    if (dT < bestTargetDist) {
+      bestTargetDist = dT;
+      bestTargetPt = { x: pxT, z: pzT };
+    }
+  }
+
+  const waypoints: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
+  if (bestStartDist < 48) {
+    waypoints.push(bestStartPt);
+  }
+  if (Math.abs(bestStartPt.x - bestTargetPt.x) > 14 && Math.abs(bestStartPt.z - bestTargetPt.z) > 14) {
+    // Elbow waypoint aligning with the Ghanaian road grid
+    waypoints.push({ x: bestTargetPt.x, z: bestStartPt.z });
+  }
+  if (bestTargetDist < 48) {
+    waypoints.push(bestTargetPt);
+  }
+  waypoints.push({ x: targetX, z: targetZ });
+  return waypoints;
+}
+

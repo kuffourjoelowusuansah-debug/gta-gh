@@ -241,6 +241,7 @@ export class GhanaAudioEngine {
     wantedLevel: number,
     paused: boolean,
     timeSec: number,
+    isMotorcycle = false,
   ) {
     if (
       !this.ctx ||
@@ -262,21 +263,39 @@ export class GhanaAudioEngine {
     }
 
     if (driving) {
-      const gearWave = (speedRatio * 4.5) % 1;
-      const freq = 46 + speedRatio * 125 + gearWave * 24;
-      this.engineOsc.frequency.setTargetAtTime(freq, now, 0.05);
-      this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.05);
-      this.engineGain.gain.setTargetAtTime(0.11 + speedRatio * 0.09, now, 0.07);
-      this.screechGain.gain.setTargetAtTime(drifting ? 0.095 : 0, now, 0.04);
+      if (isMotorcycle) {
+        // High-revving single-cylinder / okada engine buzz
+        const gearWave = (speedRatio * 5.2) % 1;
+        const freq = 78 + speedRatio * 185 + gearWave * 32;
+        this.engineOsc.type = 'sawtooth';
+        this.engineOsc.frequency.setTargetAtTime(freq, now, 0.04);
+        this.engineSubOsc.type = 'square';
+        this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.04);
+        this.engineGain.gain.setTargetAtTime(0.13 + speedRatio * 0.11, now, 0.05);
+        this.screechGain.gain.setTargetAtTime(drifting ? 0.08 : 0, now, 0.04);
+      } else {
+        const gearWave = (speedRatio * 4.5) % 1;
+        const freq = 46 + speedRatio * 125 + gearWave * 24;
+        this.engineOsc.type = 'sawtooth';
+        this.engineOsc.frequency.setTargetAtTime(freq, now, 0.05);
+        this.engineSubOsc.type = 'triangle';
+        this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.05);
+        this.engineGain.gain.setTargetAtTime(0.11 + speedRatio * 0.09, now, 0.07);
+        this.screechGain.gain.setTargetAtTime(drifting ? 0.095 : 0, now, 0.04);
+      }
     } else {
       this.engineGain.gain.setTargetAtTime(0, now, 0.08);
       this.screechGain.gain.setTargetAtTime(0, now, 0.05);
     }
 
     if (wantedLevel > 0) {
-      const wail = 640 + Math.sin(timeSec * 5.0) * 245;
-      this.sirenOsc.frequency.setTargetAtTime(wail, now, 0.04);
-      this.sirenGain.gain.setTargetAtTime(0.042, now, 0.08);
+      // Ghanaian Police dual-tone Yelp / Wail alternating siren
+      const cycle = (timeSec * 3.2) % 2;
+      const isHi = cycle > 1;
+      const wailBase = isHi ? 880 : 660;
+      const wailMod = Math.sin(timeSec * 12.0) * (isHi ? 60 : 40);
+      this.sirenOsc.frequency.setTargetAtTime(wailBase + wailMod, now, 0.035);
+      this.sirenGain.gain.setTargetAtTime(0.048, now, 0.06);
     } else {
       this.sirenGain.gain.setTargetAtTime(0, now, 0.08);
     }
@@ -288,42 +307,281 @@ export class GhanaAudioEngine {
     const now = ctx.currentTime;
 
     if (weapon === 'fists') {
+      // Punch swoosh + low air thump
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(185, now);
-      osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
-      gain.gain.setValueAtTime(0.19, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(45, now + 0.1);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       osc.connect(gain);
       gain.connect(this.masterGain);
       osc.start(now);
-      osc.stop(now + 0.11);
+      osc.stop(now + 0.12);
       return;
     }
 
-    const dur = weapon === 'shotgun' ? 0.28 : weapon === 'rifle' ? 0.17 : weapon === 'pistol' ? 0.14 : 0.095;
+    if (weapon === 'pistol') {
+      // Crisp 9mm slide crack + punchy transient
+      const dur = 0.13;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.16));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2400, now);
+      filter.Q.value = 1.6;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.38, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+
+      // Bottom pop
+      const kick = ctx.createOscillator();
+      const kg = ctx.createGain();
+      kick.type = 'triangle';
+      kick.frequency.setValueAtTime(140, now);
+      kick.frequency.exponentialRampToValueAtTime(38, now + 0.08);
+      kg.gain.setValueAtTime(0.3, now);
+      kg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      kick.connect(kg);
+      kg.connect(this.masterGain);
+      kick.start(now);
+      kick.stop(now + 0.1);
+      return;
+    }
+
+    if (weapon === 'smg') {
+      // Rapid, tight snappy burst crack
+      const dur = 0.085;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.22));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(3100, now);
+      filter.Q.value = 1.8;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+
+      const pop = ctx.createOscillator();
+      const pg = ctx.createGain();
+      pop.type = 'sawtooth';
+      pop.frequency.setValueAtTime(190, now);
+      pop.frequency.exponentialRampToValueAtTime(50, now + 0.06);
+      pg.gain.setValueAtTime(0.24, now);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      pop.connect(pg);
+      pg.connect(this.masterGain);
+      pop.start(now);
+      pop.stop(now + 0.07);
+      return;
+    }
+
+    if (weapon === 'shotgun') {
+      // Devastating heavy sub boom + wide dispersion blast + rack pump
+      const dur = 0.34;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.35));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1400, now);
+      filter.frequency.exponentialRampToValueAtTime(260, now + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.55, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+
+      // Deep sub thump
+      const sub = ctx.createOscillator();
+      const subG = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(95, now);
+      sub.frequency.exponentialRampToValueAtTime(26, now + 0.22);
+      subG.gain.setValueAtTime(0.48, now);
+      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      sub.connect(subG);
+      subG.connect(this.masterGain);
+      sub.start(now);
+      sub.stop(now + 0.25);
+
+      // Metallic pump action click at 0.16s
+      const clickOsc = ctx.createOscillator();
+      const clickG = ctx.createGain();
+      clickOsc.type = 'square';
+      clickOsc.frequency.setValueAtTime(1200, now + 0.16);
+      clickOsc.frequency.exponentialRampToValueAtTime(400, now + 0.2);
+      clickG.gain.setValueAtTime(0.12, now + 0.16);
+      clickG.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      clickOsc.connect(clickG);
+      clickG.connect(this.masterGain);
+      clickOsc.start(now + 0.16);
+      clickOsc.stop(now + 0.22);
+      return;
+    }
+
+    if (weapon === 'rifle') {
+      // Supersonic high-velocity snap + echoing slapback crack
+      const dur = 0.22;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.24));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(3800, now);
+      filter.Q.value = 1.4;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.42, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+
+      // Heavy rifle kick
+      const thump = ctx.createOscillator();
+      const tg = ctx.createGain();
+      thump.type = 'triangle';
+      thump.frequency.setValueAtTime(160, now);
+      thump.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+      tg.gain.setValueAtTime(0.38, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      thump.connect(tg);
+      tg.connect(this.masterGain);
+      thump.start(now);
+      thump.stop(now + 0.15);
+      return;
+    }
+  }
+
+  public playBulletImpactFlesh() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const now = ctx.currentTime;
+
+    // Visceral thud
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.11);
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    // Wet flesh squelch
+    const dur = 0.09;
     const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
     const ch = buf.getChannelData(0);
-    for (let i = 0; i < ch.length; i++) {
-      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.27));
-    }
+    for (let i = 0; i < ch.length; i++) ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.28));
     const src = ctx.createBufferSource();
     src.buffer = buf;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value =
-      weapon === 'shotgun' ? 1280 : weapon === 'rifle' ? 2300 : weapon === 'smg' ? 2600 : 1900;
-
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(weapon === 'shotgun' ? 0.36 : weapon === 'rifle' ? 0.28 : 0.24, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(this.masterGain);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920, now);
+    bp.Q.value = 2.4;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.26, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(sg);
+    sg.connect(this.masterGain);
     src.start(now);
+  }
+
+  public playPersonShout(tone: 'angry' | 'pain' | 'panic' = 'angry') {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+
+    // Vocal formant filters (simulating mouth cavity / resonant throat)
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+
+    const gain = ctx.createGain();
+
+    if (tone === 'angry') {
+      // Aggressive drop: "HEY! STOP!"
+      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.exponentialRampToValueAtTime(155, now + 0.42);
+      f1.frequency.setValueAtTime(740, now);
+      f1.Q.value = 3.6;
+      f2.frequency.setValueAtTime(1450, now);
+      f2.Q.value = 4.2;
+      gain.gain.setValueAtTime(0.28, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    } else if (tone === 'pain') {
+      // Sharp grunt of pain: "ARGH!"
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(105, now + 0.32);
+      f1.frequency.setValueAtTime(620, now);
+      f1.Q.value = 3.2;
+      f2.frequency.setValueAtTime(1750, now);
+      f2.Q.value = 4.5;
+      gain.gain.setValueAtTime(0.32, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    } else {
+      // Panic scream: "AAAHHH!"
+      osc.frequency.setValueAtTime(290, now);
+      osc.frequency.linearRampToValueAtTime(460, now + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.52);
+      f1.frequency.setValueAtTime(820, now);
+      f1.Q.value = 3.8;
+      f2.frequency.setValueAtTime(2150, now);
+      f2.Q.value = 4.0;
+      gain.gain.setValueAtTime(0.26, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    }
+
+    osc.connect(f1);
+    osc.connect(f2);
+    f1.connect(gain);
+    f2.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(now);
+    osc.stop(now + 0.55);
   }
 
   public playMeleeHit(heavy = false) {
@@ -344,28 +602,63 @@ export class GhanaAudioEngine {
   }
 
   public playExplosion() {
+    this.playMassiveExplosion();
+  }
+
+  public playMassiveExplosion() {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;
-    const dur = 0.68;
+    const dur = 1.25;
+
+    // Layer 1: Sub-bass shockwave drop
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(82, now);
+    sub.frequency.exponentialRampToValueAtTime(22, now + 0.95);
+    subGain.gain.setValueAtTime(0.55, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+    sub.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 1.1);
+
+    // Layer 2: Massive explosive noise fireball roar
     const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < ch.length; i++) {
-      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.32));
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.38));
     }
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(680, now);
-    filter.frequency.exponentialRampToValueAtTime(100, now + dur);
+    filter.frequency.setValueAtTime(820, now);
+    filter.frequency.exponentialRampToValueAtTime(95, now + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.44, now);
+    g.gain.setValueAtTime(0.62, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(filter);
     filter.connect(g);
     g.connect(this.masterGain);
     src.start(now);
+
+    // Layer 3: Metal debris & shattering glass crackle
+    for (let i = 0; i < 4; i++) {
+      const delay = 0.06 + i * 0.08 + Math.random() * 0.04;
+      const cOsc = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      cOsc.type = 'sawtooth';
+      cOsc.frequency.setValueAtTime(1400 + Math.random() * 800, now + delay);
+      cOsc.frequency.exponentialRampToValueAtTime(320, now + delay + 0.07);
+      cGain.gain.setValueAtTime(0.14, now + delay);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.08);
+      cOsc.connect(cGain);
+      cGain.connect(this.masterGain);
+      cOsc.start(now + delay);
+      cOsc.stop(now + delay + 0.09);
+    }
   }
 
   public playPlayerHurt() {

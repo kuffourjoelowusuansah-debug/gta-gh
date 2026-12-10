@@ -15,7 +15,19 @@ export type VehicleKind =
   | 'interceptor'
   | 'sedan'
   | 'taxi'
-  | 'trotro';
+  | 'trotro'
+  | 'okada'
+  | 'superbike';
+
+export interface TargetHudInfo {
+  id: string | number;
+  name: string;
+  kind: 'enemy' | 'boss' | 'ped' | 'vehicle';
+  hp: number;
+  maxHp: number;
+  distance: number;
+  isHostile?: boolean;
+}
 
 export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun' | 'rifle';
 
@@ -192,6 +204,7 @@ export interface VehicleSpec {
   height: number;
   mass: number;
   isPolice?: boolean;
+  isMotorcycle?: boolean;
 }
 
 export interface VehicleState {
@@ -340,6 +353,7 @@ export interface HudSnapshot {
   interior: ActiveInteriorState | null;
   mapOpen: boolean;
   health: number;
+  maxHealth: number;
   armor: number;
   stamina: number;
   cash: number;
@@ -360,6 +374,7 @@ export interface HudSnapshot {
   radioStationIdx: number;
   muted: boolean;
   stuntBanner: string | null;
+  targetHud: TargetHudInfo | null;
   story: ActiveStoryHud;
   minimap: {
     playerX: number;
@@ -368,6 +383,8 @@ export interface HudSnapshot {
     vehicles: Array<{ x: number; z: number; isPolice: boolean; isDriven: boolean; destroyed: boolean }>;
     collectibles: Array<{ x: number; z: number }>;
     enterables: Array<{ x: number; z: number; shopType: ShopType; label: string }>;
+    enemies: Array<{ x: number; z: number; isBoss?: boolean; isVehicle?: boolean; alive: boolean }>;
     waypoint: { x: number; z: number } | null;
+    routeWaypoints?: Array<{ x: number; z: number }>;
   };
 }

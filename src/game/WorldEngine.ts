@@ -50,6 +50,7 @@ import {
   baseTerrainHeightAt,
   buildSpatialIndex,
   computeCameraRelativeMoveAngle,
+  computeStreetRouteWaypoints,
   createInitialCollectibles,
   createInitialVehicles,
   createWorldBuildings,
@@ -3411,6 +3412,19 @@ export class GhanaWorldEngine {
           if (this.player.stepAccum > 2.3 && this.player.grounded) {
             this.player.stepAccum = 0;
             this.audio.playFootstep();
+            if (canSprint && !this.activeInterior) {
+              this.spawnParticle(
+                this.player.x + (Math.random() - 0.5) * 0.3,
+                this.player.y + 0.08,
+                this.player.z + (Math.random() - 0.5) * 0.3,
+                (Math.random() - 0.5) * 0.9,
+                0.5 + Math.random() * 0.4,
+                (Math.random() - 0.5) * 0.9,
+                0x94a3b8,
+                0.28,
+                0.32,
+              );
+            }
           }
         } else {
           this.player.speed = 0;
@@ -3457,6 +3471,13 @@ export class GhanaWorldEngine {
       this.triggerTapFire = false;
       if (wantsFire && this.fireCooldown <= 0) {
         this.attemptPlayerFire();
+      }
+    }
+
+    if (this.lastDamagedTarget) {
+      this.lastDamagedTarget.timer -= dt;
+      if (this.lastDamagedTarget.timer <= 0) {
+        this.lastDamagedTarget = null;
       }
     }
 
@@ -4922,6 +4943,114 @@ export class GhanaWorldEngine {
     const worldPlayerX = this.activeInterior ? this.activeInterior.exitWorldX : this.player.x;
     const worldPlayerZ = this.activeInterior ? this.activeInterior.exitWorldZ : this.player.z;
 
+    let targetHud: TargetHudInfo | null = null;
+    const activeTargetRef =
+      this.lockedTarget ||
+      (this.lastDamagedTarget && this.lastDamagedTarget.timer > 0 ? this.lastDamagedTarget : null);
+
+    if (activeTargetRef) {
+      if (activeTargetRef.kind === 'ped') {
+        const p = this.peds.find((ped) => ped.id === activeTargetRef.id);
+        if (p && (p.alive || (this.lastDamagedTarget && this.lastDamagedTarget.id === p.id && this.lastDamagedTarget.timer > 0))) {
+          const isMission = p.missionLevel !== undefined;
+          const name = p.isBoss
+            ? 'CRIME SYNDICATE BOSS'
+            : isMission
+              ? 'ARMED SUSPECT'
+              : p.personality === 'police'
+                ? 'POLICE OFFICER'
+                : p.personality === 'armed' || p.personality === 'enforcer'
+                  ? 'ROAD CRIMINAL'
+                  : 'CIVILIAN';
+          const dist = Math.round(Math.hypot(p.x - this.player.x, p.z - this.player.z));
+          targetHud = {
+            name,
+            kind: 'ped',
+            health: Math.max(0, Math.round((p.hp / p.maxHp) * 100)),
+            maxHealth: 100,
+            distance: dist,
+            isMissionTarget: isMission,
+            isBoss: Boolean(p.isBoss),
+            isHostile: p.hostile,
+            isLocked: this.lockedTarget?.id === p.id && this.lockedTarget.kind === 'ped',
+          };
+        } else if (this.lockedTarget?.id === activeTargetRef.id) {
+          this.lockedTarget = null;
+        }
+      } else if (activeTargetRef.kind === 'vehicle') {
+        const v = this.vehicles.find((veh) => veh.id === activeTargetRef.id);
+        if (v && (!v.destroyed || (this.lastDamagedTarget && this.lastDamagedTarget.id === v.id && this.lastDamagedTarget.timer > 0))) {
+          const dist = Math.round(Math.hypot(v.x - this.player.x, v.z - this.player.z));
+          targetHud = {
+            name: v.spec.name.toUpperCase(),
+            kind: 'vehicle',
+            health: Math.max(0, Math.min(100, Math.round((v.health / 130) * 100))),
+            maxHealth: 100,
+            distance: dist,
+            isMissionTarget: Boolean(v.isPoliceChaser),
+            isBoss: false,
+            isHostile: Boolean(v.isPoliceChaser),
+            isLocked: this.lockedTarget?.id === v.id && this.lockedTarget.kind === 'vehicle',
+          };
+        } else if (this.lockedTarget?.id === activeTargetRef.id) {
+          this.lockedTarget = null;
+        }
+      }
+    }
+
+    const enemiesOnMap = this.peds
+      .filter((p) => p.alive && (p.missionLevel === this.missionState.levelNumber || p.hostile))
+      .map((p) => ({
+        x: p.x,
+        z: p.z,
+        isBoss: Boolean(p.isBoss),
+        isVehicle: false,
+        alive: p.alive,
+      }));
+
+    for (const v of this.vehicles) {
+      if (
+        !v.destroyed &&
+        (v.isPoliceChaser ||
+          (v.hasDriver &&
+            !v.driverEliminated &&
+            this.peds.some(
+              (p) =>
+                p.linkedVehicleId === v.id &&
+                p.missionLevel === this.missionState.levelNumber,
+            )))
+      ) {
+        enemiesOnMap.push({
+          x: v.x,
+          z: v.z,
+          isBoss: false,
+          isVehicle: true,
+          alive: true,
+        });
+      }
+    }
+
+    let routeWaypoints: Array<{ x: number; z: number }> = [];
+    let navTargetPos: { x: number; z: number } | null = null;
+    if (wp) {
+      navTargetPos = { x: wp.x, z: wp.z };
+    } else if (activeTargetRef) {
+      if (activeTargetRef.kind === 'ped') {
+        const p = this.peds.find((ped) => ped.id === activeTargetRef.id && ped.alive);
+        if (p) navTargetPos = { x: p.x, z: p.z };
+      } else {
+        const v = this.vehicles.find((veh) => veh.id === activeTargetRef.id && !veh.destroyed);
+        if (v) navTargetPos = { x: v.x, z: v.z };
+      }
+    } else {
+      const firstEnemy = this.peds.find((p) => p.alive && p.missionLevel === this.missionState.levelNumber);
+      if (firstEnemy) navTargetPos = { x: firstEnemy.x, z: firstEnemy.z };
+    }
+
+    if (navTargetPos && Math.hypot(worldPlayerX - navTargetPos.x, worldPlayerZ - navTargetPos.z) > 10) {
+      routeWaypoints = computeStreetRouteWaypoints(worldPlayerX, worldPlayerZ, navTargetPos.x, navTargetPos.z);
+    }
+
     this.onHudUpdate({
       phase: this.phase,
       mode: activeDriven ? 'driving' : 'onfoot',
@@ -4950,7 +5079,9 @@ export class GhanaWorldEngine {
       nearbyTraderName: nearTrader ? (nearTrader.traderName ?? 'Market Trader') : null,
       interior: interiorHud,
       mapOpen: this.mapOpen,
-      health: Math.round((this.player.health / this.player.maxHealth) * 100),
+      health: Math.round(this.player.health),
+      maxHealth: Math.round(this.player.maxHealth),
+      targetHud,
       armor: Math.round(this.player.armor),
       stamina: Math.round(this.player.stamina),
       cash: this.player.cash,
@@ -5012,6 +5143,8 @@ export class GhanaWorldEngine {
         collectibles: this.collectibles.filter((c) => !c.collected).map((c) => ({ x: c.x, z: c.z })),
         enterables: this.enterableMinimapCache,
         waypoint: wp,
+        enemies: enemiesOnMap,
+        routeWaypoints,
       },
     });
   }

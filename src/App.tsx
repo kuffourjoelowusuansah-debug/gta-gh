@@ -36,6 +36,7 @@ const INITIAL_HUD: HudSnapshot = {
   interior: null,
   mapOpen: false,
   health: 100,
+  maxHealth: 100,
   armor: 50,
   stamina: 100,
   cash: 4500,
@@ -57,6 +58,7 @@ const INITIAL_HUD: HudSnapshot = {
   masterVolume: 0.72,
   muted: false,
   stuntBanner: null,
+  targetHud: null,
   story: {
     lifePathId: 'racer',
     lifeTitle: LIFE_PATHS.racer.title,
@@ -86,10 +88,12 @@ const INITIAL_HUD: HudSnapshot = {
     vehicles: [],
     collectibles: [],
     enterables: [],
+    enemies: [],
     waypoint: {
       x: LIFE_PATHS.racer.chapters[0].targetX,
       z: LIFE_PATHS.racer.chapters[0].targetZ,
     },
+    routeWaypoints: [],
   },
 };
 

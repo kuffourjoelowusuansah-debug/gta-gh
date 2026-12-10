@@ -13,6 +13,8 @@ export interface VehicleRig {
   sirenBlue?: THREE.Mesh;
   driverHead: THREE.Group;
   chassisGroup: THREE.Group;
+  targetMarker?: THREE.Group;
+  lockMarker?: THREE.Group;
 }
 
 export interface CharacterRig {
@@ -44,6 +46,8 @@ export interface CharacterRig {
   headgearMeshes: Record<string, THREE.Object3D>;
   hairMesh: THREE.Mesh;
   weaponGroup: THREE.Group;
+  targetMarker?: THREE.Group;
+  lockMarker?: THREE.Group;
   setWeapon: (weapon: WeaponId) => void;
   applyProfile: (profile: {
     shirtColor: number;
@@ -60,6 +64,64 @@ export interface CharacterRig {
     hasBeard: boolean;
     buildScale: number;
   }) => void;
+}
+
+export function createTargetMarker(height = 2.4): THREE.Group {
+  const group = new THREE.Group();
+  group.position.y = height;
+  group.visible = false;
+
+  const redMat = new THREE.MeshBasicMaterial({
+    color: 0xff1e38,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  // Glowing red inverted pointer cone
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.58, 6), redMat);
+  cone.rotation.x = Math.PI;
+  cone.position.y = 0.32;
+  group.add(cone);
+
+  // Red beacon ring
+  const ringGeo = new THREE.RingGeometry(0.24, 0.42, 14);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ring = new THREE.Mesh(ringGeo, redMat);
+  ring.position.y = 0.72;
+  group.add(ring);
+
+  return group;
+}
+
+export function createLockMarker(height = 0.25, radius = 0.75): THREE.Group {
+  const group = new THREE.Group();
+  group.position.y = height;
+  group.visible = false;
+
+  const reticleMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const ringGeo = new THREE.RingGeometry(radius * 0.82, radius, 16);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ring = new THREE.Mesh(ringGeo, reticleMat);
+  group.add(ring);
+
+  for (let i = 0; i < 4; i++) {
+    const angle = (i * Math.PI) / 2 + Math.PI / 4;
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, radius * 0.4), reticleMat);
+    bracket.position.set(Math.sin(angle) * radius, 0.02, Math.cos(angle) * radius);
+    bracket.rotation.y = angle;
+    group.add(bracket);
+  }
+
+  return group;
 }
 
 export function createContactShadowDisc(
@@ -97,6 +159,152 @@ export function createVehicleMesh(
 
   const halfL = spec.length * 0.5;
   const halfW = spec.width * 0.5;
+
+  if (spec.isMotorcycle) {
+    const wheelRadius = 0.33;
+    const groundClearance = 0.16;
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.88 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.18, metalness: 0.85 });
+    const darkTrimMat = new THREE.MeshStandardMaterial({ color: spec.accentColor, roughness: 0.55, metalness: 0.35 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.94, roughness: 0.12 });
+    const leatherSeatMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.75 });
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: spec.bodyColor,
+      metalness: 0.72,
+      roughness: 0.22,
+      clearcoat: 0.95,
+    });
+
+    const engineBlock = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.46), darkTrimMat);
+    engineBlock.position.set(0, groundClearance + 0.24, -0.05);
+    chassisGroup.add(engineBlock);
+
+    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.26, 0.65), paintMat);
+    tank.position.set(0, groundClearance + 0.52, 0.18);
+    tank.rotation.x = -0.08;
+    chassisGroup.add(tank);
+
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.56), leatherSeatMat);
+    seat.position.set(0, groundClearance + 0.48, -0.32);
+    chassisGroup.add(seat);
+
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.42), paintMat);
+    tail.position.set(0, groundClearance + 0.5, -0.66);
+    chassisGroup.add(tail);
+
+    const bars = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.04, 0.06), darkTrimMat);
+    bars.position.set(0, groundClearance + 0.72, 0.44);
+    chassisGroup.add(bars);
+
+    const headlightMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfff7ed,
+      emissiveIntensity: 2.4,
+      roughness: 0.1,
+    });
+    const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.14, 10), headlightMat);
+    hl.rotation.x = Math.PI / 2;
+    hl.position.set(0, groundClearance + 0.62, halfL * 0.72 + 0.15);
+    chassisGroup.add(hl);
+    const headlightMeshes: THREE.Mesh[] = [hl];
+
+    const taillightMat = new THREE.MeshStandardMaterial({
+      color: 0xff1e42,
+      emissive: 0xff1e42,
+      emissiveIntensity: 1.8,
+      roughness: 0.15,
+    });
+    const tailLamp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.06), taillightMat);
+    tailLamp.position.set(0, groundClearance + 0.5, -halfL * 0.72 - 0.15);
+    chassisGroup.add(tailLamp);
+
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.88, 8), chromeMat);
+    exhaust.rotation.x = Math.PI / 2;
+    exhaust.position.set(0.22, groundClearance + 0.18, -0.35);
+    chassisGroup.add(exhaust);
+
+    const driverHead = new THREE.Group();
+    const dSkin = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.65 });
+    const dShirt = new THREE.MeshStandardMaterial({
+      color: spec.isPolice ? 0x1e3a8a : spec.bodyColor,
+      roughness: 0.75,
+    });
+    const dTorso = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 0.22), dShirt);
+    const dHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), dSkin);
+    dHead.position.y = 0.32;
+    const dHelmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.165, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 }),
+    );
+    dHelmet.position.y = 0.34;
+    driverHead.add(dTorso, dHead, dHelmet);
+    driverHead.position.set(0, groundClearance + 0.64, -0.16);
+    driverHead.rotation.x = 0.16;
+    chassisGroup.add(driverHead);
+
+    const wheels: THREE.Group[] = [];
+    const frontSteerPivots: THREE.Group[] = [];
+
+    const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.14, 14);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(wheelRadius * 0.66, wheelRadius * 0.66, 0.15, 10);
+    rimGeo.rotateZ(Math.PI / 2);
+    const spokeGeo = new THREE.BoxGeometry(0.15, 0.03, wheelRadius * 1.15);
+
+    const frontPivot = new THREE.Group();
+    frontPivot.position.set(0, wheelRadius, halfL * 0.72);
+    const forkL = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.58, 6), chromeMat);
+    forkL.position.set(-0.11, 0.18, -0.04);
+    forkL.rotation.x = -0.22;
+    const forkR = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.58, 6), chromeMat);
+    forkR.position.set(0.11, 0.18, -0.04);
+    forkR.rotation.x = -0.22;
+    frontPivot.add(forkL, forkR);
+
+    const frontWheelSpin = new THREE.Group();
+    frontWheelSpin.add(new THREE.Mesh(tireGeo, tireMat), new THREE.Mesh(rimGeo, darkTrimMat));
+    for (let s = 0; s < 3; s++) {
+      const spoke = new THREE.Mesh(spokeGeo, rimMat);
+      spoke.rotation.x = (s * Math.PI) / 3;
+      frontWheelSpin.add(spoke);
+    }
+    frontPivot.add(frontWheelSpin);
+    root.add(frontPivot);
+    wheels.push(frontWheelSpin);
+    frontSteerPivots.push(frontPivot);
+
+    const rearWheelSpin = new THREE.Group();
+    rearWheelSpin.position.set(0, wheelRadius, -halfL * 0.72);
+    rearWheelSpin.add(new THREE.Mesh(tireGeo, tireMat), new THREE.Mesh(rimGeo, darkTrimMat));
+    for (let s = 0; s < 3; s++) {
+      const spoke = new THREE.Mesh(spokeGeo, rimMat);
+      spoke.rotation.x = (s * Math.PI) / 3;
+      rearWheelSpin.add(spoke);
+    }
+    root.add(rearWheelSpin);
+    wheels.push(rearWheelSpin);
+
+    root.add(createContactShadowDisc(shadowTex, 0.44, halfL * 0.88, 0.54));
+
+    const targetMarker = createTargetMarker(2.2);
+    root.add(targetMarker);
+    const lockMarker = createLockMarker(0.24, 0.78);
+    root.add(lockMarker);
+
+    return {
+      group: root,
+      wheels,
+      frontSteerPivots,
+      headlightMeshes,
+      taillightMat,
+      paintMat,
+      driverHead,
+      chassisGroup,
+      targetMarker,
+      lockMarker,
+    };
+  }
+
   const isSuv = spec.kind === 'cruiser';
   const isTrotro = spec.kind === 'trotro';
   const isTaxi = spec.kind === 'taxi';
@@ -403,6 +611,11 @@ export function createVehicleMesh(
 
   root.add(createContactShadowDisc(shadowTex, spec.width * 0.68, spec.length * 0.58, 0.58));
 
+  const targetMarker = createTargetMarker(spec.height + 0.95);
+  root.add(targetMarker);
+  const lockMarker = createLockMarker(0.24, Math.max(spec.width, spec.length) * 0.44);
+  root.add(lockMarker);
+
   return {
     group: root,
     wheels,
@@ -414,6 +627,8 @@ export function createVehicleMesh(
     sirenBlue,
     driverHead,
     chassisGroup,
+    targetMarker,
+    lockMarker,
   };
 }
 
@@ -745,6 +960,11 @@ export function createCharacterMesh(
 
   root.add(createContactShadowDisc(shadowTex, 0.44, 0.44, 0.48));
 
+  const targetMarker = createTargetMarker(2.25);
+  root.add(targetMarker);
+  const lockMarker = createLockMarker(0.18, 0.62);
+  root.add(lockMarker);
+
   return {
     group: root,
     hips,
@@ -774,6 +994,8 @@ export function createCharacterMesh(
     headgearMeshes,
     hairMesh,
     weaponGroup,
+    targetMarker,
+    lockMarker,
     setWeapon,
     applyProfile,
   };
