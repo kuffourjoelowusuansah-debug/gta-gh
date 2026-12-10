@@ -15,7 +15,7 @@ export const StoryChoiceModal: React.FC<StoryChoiceModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[#060a14]/78 pointer-events-auto p-4"
+      className="absolute inset-0 z-30 flex items-center justify-center bg-[#060a14]/78 pointer-events-auto p-4"
       role="dialog"
       aria-modal="true"
       aria-label={beat.beatTitle}

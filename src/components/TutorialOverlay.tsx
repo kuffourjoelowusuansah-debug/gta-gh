@@ -150,9 +150,9 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
   return (
     <div
       data-testid="tutorial-overlay"
-      className={`fixed z-20 pointer-events-auto ${
+      className={`absolute z-20 pointer-events-auto ${
         showTouchControls
-          ? 'top-[96px] left-2 right-2 sm:max-w-[330px] landscape:top-2 landscape:left-[80px] landscape:right-[196px] landscape:max-w-[290px]'
+          ? 'top-[calc(env(safe-area-inset-top)+88px)] left-2 right-2 sm:max-w-[330px] landscape:top-[max(8px,env(safe-area-inset-top))] landscape:left-[80px] landscape:right-[196px] landscape:max-w-[290px]'
           : 'top-20 left-1/2 -translate-x-1/2 w-[380px] max-w-[92vw]'
       }`}
     >

@@ -454,6 +454,8 @@ export class GhanaWorldEngine {
   private hudAccumSec = 0;
   private stuntBanner: string | null = null;
   private stuntBannerTimer = 0;
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeTimers: number[] = [];
 
   constructor(
     container: HTMLElement,
@@ -496,14 +498,14 @@ export class GhanaWorldEngine {
     const focus = this.getPlayerWorldFocus();
     const yaw = activeDriven ? activeDriven.heading + this.camState.driveYawOffset : this.camState.yaw;
     this.camState.pos.set(
-      focus.x - Math.sin(yaw) * 5.4,
-      focus.y + 2.35,
-      focus.z - Math.cos(yaw) * 5.4,
+      focus.x - Math.sin(yaw) * 4.6,
+      focus.y + 1.95,
+      focus.z - Math.cos(yaw) * 4.6,
     );
     this.camState.look.set(
-      focus.x + Math.sin(yaw) * 3.0,
-      focus.y + 0.35,
-      focus.z + Math.cos(yaw) * 3.0,
+      focus.x + Math.sin(yaw) * 1.6,
+      focus.y - 0.15,
+      focus.z + Math.cos(yaw) * 1.6,
     );
     this.camera.position.copy(this.camState.pos);
     this.camera.lookAt(this.camState.look);
@@ -529,7 +531,7 @@ export class GhanaWorldEngine {
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.4));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2849,7 +2851,13 @@ export class GhanaWorldEngine {
   }
 
   private bindEvents() {
-    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('resize', this.scheduleSettledResize);
+    window.addEventListener('orientationchange', this.scheduleSettledResize);
+    window.visualViewport?.addEventListener('resize', this.scheduleSettledResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
@@ -2874,13 +2882,26 @@ export class GhanaWorldEngine {
     this.cycleWeapon(e.deltaY > 0 ? 1 : -1);
   };
 
+  private scheduleSettledResize = () => {
+    this.handleResize();
+    for (const id of this.resizeTimers) clearTimeout(id);
+    this.resizeTimers = [
+      window.setTimeout(() => this.handleResize(), 120),
+      window.setTimeout(() => this.handleResize(), 340),
+    ];
+  };
+
   private handleResize = () => {
     if (this.disposed) return;
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    if (typeof window !== 'undefined' && window.scrollY !== 0) {
+      window.scrollTo(0, 0);
+    }
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const w = Math.max(1, Math.round(this.container.clientWidth || vv?.width || window.innerWidth));
+    const h = Math.max(1, Math.round(this.container.clientHeight || vv?.height || window.innerHeight));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
   };
 
   private handleBlur = () => {
@@ -4737,8 +4758,10 @@ export class GhanaWorldEngine {
         : null;
 
     const focus = this.getPlayerWorldFocus();
-    let dist = 5.4;
-    let height = 2.25;
+    const isShortLandscape = this.camera.aspect > 1.35 && (this.container.clientHeight || 800) <= 520;
+    const isPortrait = this.camera.aspect < 0.95;
+    let dist = isPortrait ? 5.0 : isShortLandscape ? 4.1 : 4.6;
+    let height = isShortLandscape ? 1.8 : 2.1;
     let targetYaw = this.camState.yaw;
 
     if (activeDriven) {
@@ -4747,29 +4770,31 @@ export class GhanaWorldEngine {
       }
       targetYaw = activeDriven.heading + this.camState.driveYawOffset;
       if (this.cameraMode === 'chase-far') {
-        dist = 8.4;
-        height = 3.1;
+        dist = isShortLandscape ? 5.3 : 6.0;
+        height = isShortLandscape ? 2.05 : 2.35;
       } else if (this.cameraMode === 'chase-close') {
-        dist = 5.8;
-        height = 2.2;
+        dist = isShortLandscape ? 4.2 : 4.7;
+        height = isShortLandscape ? 1.7 : 1.9;
       } else if (this.cameraMode === 'hood') {
         dist = -0.35;
         height = 1.45;
       } else {
-        dist = 11.2;
-        height = 4.6;
+        dist = isShortLandscape ? 8.2 : 9.4;
+        height = isShortLandscape ? 3.5 : 4.0;
         targetYaw = activeDriven.heading + 0.55;
       }
-      const speedFov = this.cameraFov + Math.min(18, (Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed) * 18);
+      const baseFov = isPortrait ? Math.min(82, this.cameraFov + 5) : this.cameraFov;
+      const speedFov = baseFov + Math.min(13, (Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed) * 13);
       this.camState.fov = THREE.MathUtils.damp(this.camState.fov, speedFov, 5, dt);
     } else if (this.activeInterior) {
-      dist = 3.6;
-      height = 1.55 + this.camState.pitchOffset * 1.8;
+      dist = isShortLandscape ? 3.2 : 3.6;
+      height = 1.5 + this.camState.pitchOffset * 1.6;
       this.camState.fov = THREE.MathUtils.damp(this.camState.fov, Math.min(82, this.cameraFov + 4), 6, dt);
     } else {
-      dist = 4.9;
-      height = 2.1 + this.camState.pitchOffset * 3.5;
-      this.camState.fov = THREE.MathUtils.damp(this.camState.fov, this.cameraFov, 6, dt);
+      dist = isPortrait ? 4.9 : isShortLandscape ? 3.9 : 4.5;
+      height = (isShortLandscape ? 1.72 : 1.98) + this.camState.pitchOffset * 2.8;
+      const footFov = isPortrait ? Math.min(82, this.cameraFov + 5) : isShortLandscape ? Math.min(82, this.cameraFov + 4) : this.cameraFov;
+      this.camState.fov = THREE.MathUtils.damp(this.camState.fov, footFov, 6, dt);
     }
 
     if (Math.abs(this.camera.fov - this.camState.fov) > 0.14) {
@@ -4801,10 +4826,12 @@ export class GhanaWorldEngine {
     this.camState.pos.y = THREE.MathUtils.damp(this.camState.pos.y, desiredY, dampK, dt);
     this.camState.pos.z = THREE.MathUtils.damp(this.camState.pos.z, desiredZ, dampK, dt);
 
-    const lookAheadX = focus.x + Math.sin(targetYaw) * (this.cameraMode === 'hood' ? 14 : 2.5);
-    const lookAheadZ = focus.z + Math.cos(targetYaw) * (this.cameraMode === 'hood' ? 14 : 2.5);
+    const lookAheadDist = this.cameraMode === 'hood' ? 14 : activeDriven ? 1.8 : 1.5;
+    const lookYOffset = activeDriven ? (isShortLandscape ? -0.22 : -0.1) : isShortLandscape ? -0.35 : -0.18;
+    const lookAheadX = focus.x + Math.sin(targetYaw) * lookAheadDist;
+    const lookAheadZ = focus.z + Math.cos(targetYaw) * lookAheadDist;
     this.camState.look.x = THREE.MathUtils.damp(this.camState.look.x, lookAheadX, 15, dt);
-    this.camState.look.y = THREE.MathUtils.damp(this.camState.look.y, focus.y + 0.35, 15, dt);
+    this.camState.look.y = THREE.MathUtils.damp(this.camState.look.y, focus.y + lookYOffset, 15, dt);
     this.camState.look.z = THREE.MathUtils.damp(this.camState.look.z, lookAheadZ, 15, dt);
 
     this.camera.position.copy(this.camState.pos);
@@ -5049,7 +5076,11 @@ export class GhanaWorldEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
 
-    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('resize', this.scheduleSettledResize);
+    window.removeEventListener('orientationchange', this.scheduleSettledResize);
+    window.visualViewport?.removeEventListener('resize', this.scheduleSettledResize);
+    this.resizeObserver?.disconnect();
+    for (const id of this.resizeTimers) clearTimeout(id);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);

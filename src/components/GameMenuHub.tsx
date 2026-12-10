@@ -255,13 +255,13 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex flex-col bg-[#060a14]/88 backdrop-blur-md pointer-events-auto"
+      className="absolute inset-0 z-30 flex flex-col bg-[#060a14]/88 backdrop-blur-md pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Black Star Ghana Menu Hub"
     >
       {/* Top 3-Zone Navigation Bar */}
-      <header className="shrink-0 border-b border-white/10 bg-[#080d1a]/95 px-4 sm:px-6 py-2.5 landscape:py-1.5">
+      <header className="shrink-0 border-b border-white/10 bg-[#080d1a]/95 px-4 sm:px-6 pt-[max(10px,env(safe-area-inset-top))] pb-2.5 landscape:pt-[max(6px,env(safe-area-inset-top))] landscape:pb-1.5">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
@@ -1295,7 +1295,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
       </main>
 
       {/* Mobile Sticky Bottom CTA Bar (Always Reachable without Scrolling in Portrait & Landscape) */}
-      <footer className="sm:hidden shrink-0 border-t border-white/10 bg-[#080d1a]/95 px-4 pt-2 landscape:pt-1.5 pb-[max(0.7rem,env(safe-area-inset-bottom))] landscape:pb-1.5 flex items-center gap-2">
+      <footer className="sm:hidden shrink-0 border-t border-white/10 bg-[#080d1a]/95 px-4 pt-2 landscape:pt-1.5 pb-[max(16px,env(safe-area-inset-bottom))] landscape:pb-[max(10px,env(safe-area-inset-bottom))] flex items-center gap-2">
         {mode === 'paused' && (
           <button
             type="button"

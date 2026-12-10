@@ -184,7 +184,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#060a14]/88 pointer-events-auto p-3 sm:p-4"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-[#060a14]/88 pointer-events-auto p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Ghana National Map"

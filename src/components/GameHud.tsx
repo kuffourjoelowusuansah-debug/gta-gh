@@ -248,11 +248,11 @@ export const GameHud: React.FC<GameHudProps> = ({
   const speedPct = Math.min(100, Math.round((hud.speedMph / 135) * 100));
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none select-none">
+    <div className="absolute inset-0 z-10 pointer-events-none select-none">
       {/* Peripheral Damage Flash */}
       {hud.damageFlash > 0.04 && (
         <div
-          className="fixed inset-0 pointer-events-none"
+          className="absolute inset-0 pointer-events-none"
           style={{
             background: 'radial-gradient(circle, transparent 52%, rgba(239, 68, 68, 0.72) 100%)',
             opacity: Math.min(0.88, hud.damageFlash * 0.88),
@@ -264,7 +264,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {hud.phase === 'playing' && hud.mode === 'onfoot' && hud.weaponId !== 'fists' && (
         <div
           aria-hidden="true"
-          className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
         >
           <div className="relative w-6 h-6 flex items-center justify-center">
             <span
@@ -283,7 +283,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Minimap + Clean Vital Bars */}
       <div
         className={`absolute flex flex-col gap-1 ${
-          showTouchControls ? 'top-2 left-2' : 'bottom-4 left-4 md:bottom-5 md:left-6'
+          showTouchControls ? 'top-[max(8px,env(safe-area-inset-top))] left-2' : 'bottom-4 left-4 md:bottom-5 md:left-6'
         }`}
       >
         <MinimapRadar minimap={hud.minimap} compact={showTouchControls} />
@@ -319,7 +319,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           data-testid="story-tracker"
           className={`absolute ${
             showTouchControls
-              ? 'top-[96px] left-2 right-2 sm:max-w-[290px] landscape:top-2 landscape:left-[80px] landscape:right-auto landscape:max-w-[215px]'
+              ? 'top-[calc(env(safe-area-inset-top)+88px)] left-2 right-2 sm:max-w-[290px] landscape:top-[max(8px,env(safe-area-inset-top))] landscape:left-[80px] landscape:right-auto landscape:max-w-[215px]'
               : 'top-5 left-6 max-w-sm'
           }`}
         >
@@ -349,7 +349,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Top-Right Cluster: Wanted Stars + Action Buttons + Cash/District */}
-      <div className="absolute top-2 right-2 md:top-5 md:right-6 flex flex-col items-end gap-1">
+      <div className="absolute top-[max(8px,env(safe-area-inset-top))] right-2 md:top-5 md:right-6 flex flex-col items-end gap-1">
         <div className="flex items-center gap-1.5 md:gap-2.5">
           {/* Wanted Stars (only show when wanted > 0 on mobile to keep top bar clean; always show on desktop) */}
           <div
@@ -546,7 +546,9 @@ export const GameHud: React.FC<GameHudProps> = ({
       {hud.stuntBanner && (
         <div
           className={`absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#090f1d]/94 border border-amber-400/60 text-amber-300 font-display text-base sm:text-xl md:text-2xl tracking-wider shadow-lg whitespace-nowrap max-w-[90vw] truncate ${
-            showTouchControls ? 'top-[144px] landscape:top-[58px]' : 'top-16'
+            showTouchControls
+              ? 'top-[calc(env(safe-area-inset-top)+138px)] landscape:top-[calc(env(safe-area-inset-top)+56px)]'
+              : 'top-16'
           }`}
         >
           {hud.stuntBanner}
@@ -558,7 +560,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         <div
           className={`absolute left-1/2 -translate-x-1/2 pointer-events-auto px-3 py-2 rounded-xl bg-[#090f1d]/94 border border-amber-400/50 shadow-2xl flex flex-col items-center gap-1.5 ${
             showTouchControls
-              ? 'bottom-[120px] landscape:bottom-2.5 max-w-[92vw] landscape:max-w-[270px]'
+              ? 'bottom-[138px] landscape:bottom-3.5 max-w-[92vw] landscape:max-w-[270px]'
               : 'bottom-20 max-w-[92vw]'
           }`}
         >
@@ -723,7 +725,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {showTouchControls && hud.mode === 'driving' && hud.phase === 'playing' && (
         <div
           data-testid="mobile-car-dash"
-          className="absolute bottom-[132px] landscape:bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#090f1d]/88 border border-white/18 shadow-lg flex items-center gap-2"
+          className="absolute bottom-[148px] landscape:bottom-3.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#090f1d]/88 border border-white/18 shadow-lg flex items-center gap-2"
         >
           <span className="font-mono-tabular text-base font-bold text-white leading-none">
             {hud.speedMph}
@@ -942,7 +944,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Knocked Out / Respawn Modal */}
       {isGameOver && (
         <div
-          className="fixed inset-0 z-30 flex items-center justify-center bg-[#14040a]/82 pointer-events-auto p-4"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#14040a]/82 pointer-events-auto p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Knocked Out"

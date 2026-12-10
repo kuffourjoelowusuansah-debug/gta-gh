@@ -116,16 +116,47 @@ export default function App() {
   const [touchModePref, setTouchModePref] = useState<TouchModePref>('auto');
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
   const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
+  const [viewportRect, setViewportRect] = useState<{ top: number; height: number }>(() => {
+    if (typeof window === 'undefined') return { top: 0, height: 800 };
+    const vv = window.visualViewport;
+    return {
+      top: Math.round(vv?.offsetTop ?? 0),
+      height: Math.round(vv?.height ?? window.innerHeight),
+    };
+  });
 
   const showTouchControls = touchModePref === 'on' || (touchModePref === 'auto' && isAutoTouch);
 
   useEffect(() => {
-    const updateAutoTouch = () => setIsAutoTouch(detectPhoneOrTouchViewport());
-    window.addEventListener('resize', updateAutoTouch);
-    window.addEventListener('orientationchange', updateAutoTouch);
+    let timers: number[] = [];
+    const updateViewport = () => {
+      setIsAutoTouch(detectPhoneOrTouchViewport());
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      const vv = window.visualViewport;
+      setViewportRect({
+        top: Math.round(vv?.offsetTop ?? 0),
+        height: Math.max(240, Math.round(vv?.height ?? window.innerHeight)),
+      });
+    };
+    const handleSettledViewport = () => {
+      updateViewport();
+      for (const id of timers) clearTimeout(id);
+      timers = [
+        window.setTimeout(updateViewport, 120),
+        window.setTimeout(updateViewport, 340),
+      ];
+    };
+    updateViewport();
+    window.addEventListener('resize', handleSettledViewport);
+    window.addEventListener('orientationchange', handleSettledViewport);
+    window.visualViewport?.addEventListener('resize', handleSettledViewport);
+    window.visualViewport?.addEventListener('scroll', updateViewport);
     return () => {
-      window.removeEventListener('resize', updateAutoTouch);
-      window.removeEventListener('orientationchange', updateAutoTouch);
+      for (const id of timers) clearTimeout(id);
+      window.removeEventListener('resize', handleSettledViewport);
+      window.removeEventListener('orientationchange', handleSettledViewport);
+      window.visualViewport?.removeEventListener('resize', handleSettledViewport);
+      window.visualViewport?.removeEventListener('scroll', updateViewport);
     };
   }, []);
 
@@ -201,7 +232,10 @@ export default function App() {
       : 'Trade';
 
   return (
-    <main className="relative w-full h-[100dvh] overflow-hidden bg-slate-950">
+    <main
+      className="fixed inset-x-0 overflow-hidden bg-slate-950"
+      style={{ top: `${viewportRect.top}px`, height: `${viewportRect.height}px` }}
+    >
       {/* Isolated WebGL Viewport Container */}
       <div ref={canvasMountRef} data-testid="ghana-canvas-container" className="w-full h-full touch-none" />
 
