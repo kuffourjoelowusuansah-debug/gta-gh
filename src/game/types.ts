@@ -1,3 +1,5 @@
+import type { GamepadButtonsState } from './gamepad';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'story-choice' | 'gameover';
 
 export type TimeOfDay = 'golden' | 'noon' | 'night' | 'dawn';
@@ -349,6 +351,8 @@ export interface HudSnapshot {
   characterName: string;
   district: string;
   timeOfDay: TimeOfDay;
+  timeString: string;
+  weather: 'clear' | 'rain' | 'storm';
   cameraMode: CameraMode;
   graphicsQuality: GraphicsQuality;
   shadowsEnabled: boolean;
@@ -392,6 +396,17 @@ export interface HudSnapshot {
   muted: boolean;
   stuntBanner: string | null;
   targetHud: TargetHudInfo | null;
+  gamepad: {
+    connected: boolean;
+    name: string | null;
+    leftX: number;
+    leftY: number;
+    rightX: number;
+    rightY: number;
+    ltValue: number;
+    rtValue: number;
+    buttons: GamepadButtonsState;
+  };
   story: ActiveStoryHud;
   minimap: {
     playerX: number;

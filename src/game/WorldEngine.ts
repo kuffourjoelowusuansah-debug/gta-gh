@@ -4,6 +4,21 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GhanaAudioEngine } from './audio';
 import {
+  createDisconnectedGamepadSnapshot,
+  createEmptyButtonsState,
+  diffGamepadButtons,
+  type GamepadButtonsState,
+  type GamepadEdgeMap,
+  type GamepadLike,
+  type GamepadMenuAction,
+  type GamepadSnapshot,
+  mapGamepadGameplayIntent,
+  mapGamepadToMenuAction,
+  mergeGamepadSnapshots,
+  readStandardGamepadState,
+  shortenGamepadName,
+} from './gamepad';
+import {
   CharacterRig,
   createBuildingGroup,
   createCharacterMesh,
@@ -323,6 +338,11 @@ export class GhanaWorldEngine {
   private audio = new GhanaAudioEngine();
   private phase: GamePhase = 'title';
   private timeOfDay: TimeOfDay = 'golden';
+  private gameTimeSeconds: number = 28800; // 08:00 AM
+  private weather: 'clear' | 'rain' | 'storm' = 'clear';
+  private weatherTimer: number = 180;
+  private rainPoints: THREE.Points | null = null;
+  private lightningTimer: number = 0;
   private cameraMode: CameraMode = 'chase-far';
   private characterId: CharacterId = 'kwame';
 
@@ -453,6 +473,14 @@ export class GhanaWorldEngine {
     sprint: false,
     jump: false,
   };
+
+  private physicalGamepad: GamepadSnapshot = createDisconnectedGamepadSnapshot();
+  private virtualGamepad: GamepadSnapshot | null = null;
+  private mergedGamepad: GamepadSnapshot = createDisconnectedGamepadSnapshot();
+  private prevGamepadButtons: GamepadButtonsState = createEmptyButtonsState();
+  private pendingGamepadEdges: GamepadEdgeMap = {};
+  private gamepadMenuHandler: ((action: GamepadMenuAction) => void) | null = null;
+  private gamepadHudAccumSec = 0;
 
   private particlePool: ParticleSlot[] = [];
   private particleInstanced!: THREE.InstancedMesh;
@@ -691,6 +719,25 @@ export class GhanaWorldEngine {
     this.localTerrainMesh.receiveShadow = true;
     this.worldGroup.add(this.localTerrainMesh);
     this.rebuildLocalTerrain(0, 0);
+
+    const rainGeo = new THREE.BufferGeometry();
+    const rainCount = 1000;
+    const rainPositions = new Float32Array(rainCount * 3);
+    for (let i = 0; i < rainCount * 3; i += 3) {
+      rainPositions[i] = (Math.random() - 0.5) * 100;
+      rainPositions[i + 1] = Math.random() * 35;
+      rainPositions[i + 2] = (Math.random() - 0.5) * 100;
+    }
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.PointsMaterial({
+      color: 0x93c5fd,
+      size: 0.32,
+      transparent: true,
+      opacity: 0,
+    });
+    this.rainPoints = new THREE.Points(rainGeo, rainMat);
+    this.rainPoints.frustumCulled = false;
+    this.worldGroup.add(this.rainPoints);
 
     // 2. Extended Winding Volta River Water Surface (X ~ 245, Z: -6700..+6700)
     const riverGeo = new THREE.PlaneGeometry(88, 13400, 8, 180);
@@ -2542,12 +2589,7 @@ export class GhanaWorldEngine {
   }
 
   public cycleTimeOfDay(target?: TimeOfDay) {
-    const order: TimeOfDay[] = ['golden', 'noon', 'dawn', 'night'];
-    const next = target ?? order[(order.indexOf(this.timeOfDay) + 1) % order.length];
-    this.applyTimeOfDay(next);
-    this.updateSceneVisuals(0.016);
-    this.renderer.render(this.scene, this.camera);
-    this.emitHud();
+    // Manual time selection disabled: autonomous continuous time & weather active
   }
 
   private applyTimeOfDay(tod: TimeOfDay) {
@@ -2757,6 +2799,88 @@ export class GhanaWorldEngine {
     this.lockedTarget = null;
     this.lastDamagedTarget = null;
     this.emitHud();
+  }
+
+  public setGamepadMenuHandler(handler: ((action: GamepadMenuAction) => void) | null) {
+    this.gamepadMenuHandler = handler;
+  }
+
+  public setVirtualGamepad(
+    patch: {
+      active: boolean;
+      leftX?: number;
+      leftY?: number;
+      rightX?: number;
+      rightY?: number;
+      ltValue?: number;
+      rtValue?: number;
+      buttons?: Partial<GamepadButtonsState>;
+    } | null,
+  ) {
+    if (!patch || !patch.active) {
+      this.virtualGamepad = null;
+      return;
+    }
+    const base = this.virtualGamepad ?? {
+      ...createDisconnectedGamepadSnapshot(),
+      connected: true,
+      id: 'Virtual Desktop Gamepad',
+    };
+    const nextButtons: GamepadButtonsState = {
+      ...base.buttons,
+      ...(patch.buttons ?? {}),
+    };
+    if (patch.ltValue !== undefined) nextButtons.lt = patch.ltValue > 0.45;
+    if (patch.rtValue !== undefined) nextButtons.rt = patch.rtValue > 0.45;
+    this.virtualGamepad = {
+      connected: true,
+      id: 'Virtual Desktop Gamepad',
+      leftX: patch.leftX !== undefined ? THREE.MathUtils.clamp(patch.leftX, -1, 1) : base.leftX,
+      leftY: patch.leftY !== undefined ? THREE.MathUtils.clamp(patch.leftY, -1, 1) : base.leftY,
+      rightX: patch.rightX !== undefined ? THREE.MathUtils.clamp(patch.rightX, -1, 1) : base.rightX,
+      rightY: patch.rightY !== undefined ? THREE.MathUtils.clamp(patch.rightY, -1, 1) : base.rightY,
+      ltValue: patch.ltValue !== undefined ? THREE.MathUtils.clamp(patch.ltValue, 0, 1) : base.ltValue,
+      rtValue: patch.rtValue !== undefined ? THREE.MathUtils.clamp(patch.rtValue, 0, 1) : base.rtValue,
+      buttons: nextButtons,
+    };
+  }
+
+  public lockNearestFrontTarget() {
+    if (this.phase !== 'playing' || this.activeInterior) return;
+    if (this.lockedTarget) {
+      this.lockedTarget = null;
+      this.lastDamagedTarget = null;
+      this.emitHud();
+      return;
+    }
+    const camFwdX = Math.sin(this.camState.yaw);
+    const camFwdZ = Math.cos(this.camState.yaw);
+    let bestPed: PedActor | null = null;
+    let bestScore = Infinity;
+
+    for (const p of this.peds) {
+      if (!p.alive || !p.rig.group.visible) continue;
+      const dx = p.x - this.player.x;
+      const dz = p.z - this.player.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 60 || dist < 0.8) continue;
+      const dot = (dx * camFwdX + dz * camFwdZ) / dist;
+      if (dot < 0.15) continue;
+      const priorityBias = p.hostile || p.missionLevel !== undefined ? 0.55 : 1.35;
+      const score = dist * (1.35 - dot * 0.6) * priorityBias;
+      if (score < bestScore) {
+        bestScore = score;
+        bestPed = p;
+      }
+    }
+
+    if (bestPed) {
+      this.lockedTarget = { kind: 'ped', id: bestPed.id };
+      this.lastDamagedTarget = { kind: 'ped', id: bestPed.id, timer: 5.5 };
+      this.stuntBanner = bestPed.isBoss ? 'LOCKED ON CRIME BOSS!' : 'TARGET LOCKED — FIRE!';
+      this.stuntBannerTimer = 1.4;
+      this.emitHud();
+    }
   }
 
   private findNearestEnterableBuilding(maxDist = 5.4): BuildingCollider | null {
@@ -3181,7 +3305,23 @@ export class GhanaWorldEngine {
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
+    window.addEventListener('gamepadconnected', this.handleGamepadConnected);
+    window.addEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
   }
+
+  private handleGamepadConnected = (e: GamepadEvent) => {
+    this.physicalGamepad = readStandardGamepadState(e.gamepad);
+    this.stuntBanner = `GAMEPAD CONNECTED: ${shortenGamepadName(e.gamepad.id).toUpperCase()}`;
+    this.stuntBannerTimer = 2.4;
+    this.emitHud();
+  };
+
+  private handleGamepadDisconnected = () => {
+    this.physicalGamepad = createDisconnectedGamepadSnapshot();
+    this.stuntBanner = 'GAMEPAD DISCONNECTED';
+    this.stuntBannerTimer = 1.8;
+    this.emitHud();
+  };
 
   private handleContextMenu = (e: MouseEvent) => {
     e.preventDefault();
@@ -3582,11 +3722,35 @@ export class GhanaWorldEngine {
   }
 
   private stepSimulation(dt: number) {
-    // One-shot keys
-    if (this.justPressed.has('KeyF')) {
+    const gpIntent = mapGamepadGameplayIntent(
+      this.mergedGamepad,
+      this.pendingGamepadEdges,
+      this.player.drivenVehicleId ? 'driving' : 'onfoot',
+    );
+    this.pendingGamepadEdges = {};
+
+    // Gamepad Right-Stick Analog Camera Look
+    if (Math.abs(gpIntent.lookYawRate) > 0.01 || Math.abs(gpIntent.lookPitchRate) > 0.01) {
+      const lookSpeed = 2.65 * this.cameraSensitivity;
+      if (this.player.drivenVehicleId) {
+        this.camState.driveYawOffset -= gpIntent.lookYawRate * lookSpeed * dt;
+      } else {
+        this.camState.yaw -= gpIntent.lookYawRate * lookSpeed * dt;
+      }
+      this.camState.pitchOffset = THREE.MathUtils.clamp(
+        this.camState.pitchOffset - gpIntent.lookPitchRate * 1.45 * this.cameraSensitivity * dt,
+        -0.05,
+        0.72,
+      );
+    }
+
+    // One-shot keys + Gamepad edge actions
+    if (this.justPressed.has('KeyF') || gpIntent.enterVehiclePressed) {
+      this.audio.unlock();
       this.tryToggleVehicle();
     }
-    if (this.justPressed.has('KeyE')) {
+    if (this.justPressed.has('KeyE') || gpIntent.interactPressed) {
+      this.audio.unlock();
       this.tryContextInteract();
     }
     if (this.justPressed.has('Digit1')) this.selectWeapon('fists');
@@ -3594,24 +3758,29 @@ export class GhanaWorldEngine {
     if (this.justPressed.has('Digit3')) this.selectWeapon('smg');
     if (this.justPressed.has('Digit4')) this.selectWeapon('shotgun');
     if (this.justPressed.has('Digit5')) this.selectWeapon('rifle');
-    if (this.justPressed.has('KeyC')) this.cycleCameraMode();
+    if (gpIntent.prevWeaponPressed) this.cycleWeapon(-1);
+    if (gpIntent.nextWeaponPressed) this.cycleWeapon(1);
+    if (gpIntent.lockTargetPressed) this.lockNearestFrontTarget();
+    if (this.justPressed.has('KeyC') || gpIntent.cycleCameraPressed) this.cycleCameraMode();
     if (this.justPressed.has('KeyT')) this.cycleTimeOfDay();
-    if (this.justPressed.has('KeyV') && !this.player.drivenVehicleId && this.player.dodgeTimer <= 0) {
+    if (gpIntent.dodgePressed && this.lockedTarget) {
+      this.unlockTarget();
+    } else if ((this.justPressed.has('KeyV') || gpIntent.dodgePressed) && !this.player.drivenVehicleId && this.player.dodgeTimer <= 0) {
       this.player.dodgeTimer = 0.24;
       const moveAng = this.player.heading + Math.PI * 0.5;
       this.player.dodgeDirX = Math.sin(moveAng);
       this.player.dodgeDirZ = Math.cos(moveAng);
       this.player.squashY = 0.85;
     }
-    if (this.justPressed.has('KeyR')) this.toggleRadio();
-    if (this.justPressed.has('KeyN')) this.cycleRadioStation();
-    if (this.justPressed.has('KeyH') && this.player.drivenVehicleId) {
+    if (this.justPressed.has('KeyR') || gpIntent.toggleRadioPressed) this.toggleRadio();
+    if (this.justPressed.has('KeyN') || gpIntent.nextRadioPressed) this.cycleRadioStation();
+    if ((this.justPressed.has('KeyH') || gpIntent.hornPressed) && this.player.drivenVehicleId) {
       this.audio.playHorn();
     }
-    if (this.justPressed.has('KeyL') && this.player.drivenVehicleId) {
+    if ((this.justPressed.has('KeyL') || gpIntent.headlightsPressed) && this.player.drivenVehicleId) {
       this.toggleVehicleHeadlights();
     }
-    if (this.justPressed.has('KeyX') && this.player.drivenVehicleId) {
+    if ((this.justPressed.has('KeyX') || gpIntent.sirenPressed) && this.player.drivenVehicleId) {
       this.toggleVehicleSiren();
     }
     this.justPressed.clear();
@@ -3655,7 +3824,7 @@ export class GhanaWorldEngine {
         (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') ? 1 : 0) -
         (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown') ? 1 : 0);
       const touchThrottle = (this.touchInput.gas ? 1 : 0) - (this.touchInput.brake ? 1 : 0);
-      const throttle = THREE.MathUtils.clamp(kbThrottle + touchThrottle, -1, 1);
+      const throttle = THREE.MathUtils.clamp(kbThrottle + touchThrottle + gpIntent.throttle, -1, 1);
 
       const kbSteer =
         (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft') ? 1 : 0) -
@@ -3664,9 +3833,9 @@ export class GhanaWorldEngine {
         (this.touchInput.steerLeft ? 1 : 0) -
         (this.touchInput.steerRight ? 1 : 0) -
         this.touchInput.moveX;
-      const steer = THREE.MathUtils.clamp(kbSteer + touchSteer, -1, 1);
+      const steer = THREE.MathUtils.clamp(kbSteer + touchSteer + gpIntent.steer, -1, 1);
 
-      const handbrake = this.keysHeld.has('Space') || this.touchInput.handbrake;
+      const handbrake = this.keysHeld.has('Space') || this.touchInput.handbrake || gpIntent.handbrake;
 
       const res = stepVehiclePhysics(
         activeDriven,
@@ -3752,14 +3921,20 @@ export class GhanaWorldEngine {
           (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight') ? 1 : 0) -
           (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft') ? 1 : 0);
 
-        const forwardInput = THREE.MathUtils.clamp(kbForward + this.touchInput.moveY, -1, 1);
-        const strafeInput = THREE.MathUtils.clamp(kbStrafe + this.touchInput.moveX, -1, 1);
-        const analogMag = Math.hypot(this.touchInput.moveX, this.touchInput.moveY);
+        const gpForward = this.mergedGamepad.leftY;
+        const gpStrafe = this.mergedGamepad.leftX;
+        const forwardInput = THREE.MathUtils.clamp(kbForward + this.touchInput.moveY + gpForward, -1, 1);
+        const strafeInput = THREE.MathUtils.clamp(kbStrafe + this.touchInput.moveX + gpStrafe, -1, 1);
+        const analogMag = Math.max(
+          Math.hypot(this.touchInput.moveX, this.touchInput.moveY),
+          Math.hypot(gpStrafe, gpForward),
+        );
 
         const sprinting =
           this.keysHeld.has('ShiftLeft') ||
           this.keysHeld.has('ShiftRight') ||
           this.touchInput.sprint ||
+          this.mergedGamepad.buttons.l3 ||
           analogMag > 0.82;
         const canSprint = sprinting && this.player.stamina > 4;
         const moveSpeed = (canSprint ? 11.2 : 6.2) * charProfile.speedMult;
@@ -3809,7 +3984,7 @@ export class GhanaWorldEngine {
         }
       }
 
-      if ((this.keysHeld.has('Space') || this.touchInput.jump) && this.player.grounded) {
+      if ((this.keysHeld.has('Space') || this.touchInput.jump || this.mergedGamepad.buttons.a) && this.player.grounded) {
         this.player.vy = 7.5;
         this.player.grounded = false;
         this.player.squashY = 1.18;
@@ -3844,7 +4019,8 @@ export class GhanaWorldEngine {
         this.keysHeld.has('KeyJ') ||
         this.rightMouseFire ||
         this.fireButtonHeld ||
-        this.triggerTapFire;
+        this.triggerTapFire ||
+        gpIntent.fireHeld;
       this.triggerTapFire = false;
       if (wantsFire && this.fireCooldown <= 0) {
         this.attemptPlayerFire();
@@ -4986,6 +5162,58 @@ export class GhanaWorldEngine {
     if (this.sky) {
       this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
     }
+
+    // Autonomous Day/Night Time & Weather Progression
+    this.gameTimeSeconds += dt * 90; // 90x real-time speed
+    this.gameTimeSeconds %= 86400;
+    const totalMin = Math.floor(this.gameTimeSeconds / 60);
+    const hours = Math.floor(totalMin / 60) % 24;
+
+    let computedTod: TimeOfDay = 'noon';
+    if (hours >= 5 && hours < 7) computedTod = 'dawn';
+    else if (hours >= 7 && hours < 17) computedTod = 'noon';
+    else if (hours >= 17 && hours < 19.5) computedTod = 'golden';
+    else computedTod = 'night';
+
+    if (computedTod !== this.timeOfDay) {
+      this.applyTimeOfDay(computedTod);
+    }
+
+    this.weatherTimer -= dt;
+    if (this.weatherTimer <= 0) {
+      this.weatherTimer = 180 + Math.random() * 180;
+      const roll = Math.random();
+      if (roll < 0.58) this.weather = 'clear';
+      else if (roll < 0.84) this.weather = 'rain';
+      else this.weather = 'storm';
+    }
+
+    if (this.rainPoints) {
+      this.rainPoints.position.set(this.camera.position.x, 0, this.camera.position.z);
+      const mat = this.rainPoints.material as THREE.PointsMaterial;
+      const targetOpacity = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.75 : 0.95;
+      mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 3, dt);
+
+      const posAttr = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 1; i < arr.length; i += 3) {
+        arr[i] -= dt * 38;
+        if (arr[i] < 0) arr[i] = 35 + Math.random() * 10;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    if (this.weather === 'storm') {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningTimer = 9 + Math.random() * 15;
+        this.sunLight.intensity = 5.2;
+        setTimeout(() => {
+          this.sunLight.intensity = TIME_PRESETS[this.timeOfDay].sunIntensity;
+        }, 110);
+        this.audio.playExplosion();
+      }
+    }
     if (!this.activeInterior) {
       this.updateShadowFrustumCenter();
     } else {
@@ -5541,6 +5769,13 @@ export class GhanaWorldEngine {
       routeWaypoints = computeStreetRouteWaypoints(worldPlayerX, worldPlayerZ, navTargetPos.x, navTargetPos.z);
     }
 
+    const totalMin = Math.floor(this.gameTimeSeconds / 60);
+    const hours = Math.floor(totalMin / 60) % 24;
+    const mins = totalMin % 60;
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    const h12 = hours % 12 === 0 ? 12 : hours % 12;
+    const timeString = `${String(h12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${ampm}`;
+
     this.onHudUpdate({
       phase: this.phase,
       mode: activeDriven ? 'driving' : 'onfoot',
@@ -5550,6 +5785,8 @@ export class GhanaWorldEngine {
         ? `${this.activeInterior.building.label ?? 'Indoor'} · Inside`
         : getDistrictName(this.player.x, this.player.z),
       timeOfDay: this.timeOfDay,
+      timeString,
+      weather: this.weather,
       cameraMode: this.cameraMode,
       graphicsQuality: this.graphicsQuality,
       shadowsEnabled: this.shadowsEnabled,
@@ -5595,6 +5832,17 @@ export class GhanaWorldEngine {
       masterVolume: this.audio.masterVolume,
       muted: this.audio.muted,
       stuntBanner: this.stuntBanner,
+      gamepad: {
+        connected: this.mergedGamepad.connected,
+        name: shortenGamepadName(this.mergedGamepad.id),
+        leftX: Number(this.mergedGamepad.leftX.toFixed(2)),
+        leftY: Number(this.mergedGamepad.leftY.toFixed(2)),
+        rightX: Number(this.mergedGamepad.rightX.toFixed(2)),
+        rightY: Number(this.mergedGamepad.rightY.toFixed(2)),
+        ltValue: Number(this.mergedGamepad.ltValue.toFixed(2)),
+        rtValue: Number(this.mergedGamepad.rtValue.toFixed(2)),
+        buttons: { ...this.mergedGamepad.buttons },
+      },
       story: {
         lifePathId: this.story.lifePathId,
         lifeTitle: lifeCfg.title,
@@ -5656,12 +5904,77 @@ export class GhanaWorldEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  private pollGamepadInputs() {
+    let firstPhysical: GamepadLike | null = null;
+    try {
+      const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+      for (let i = 0; i < pads.length; i++) {
+        const gp = pads[i];
+        if (gp && gp.connected) {
+          firstPhysical = gp;
+          break;
+        }
+      }
+    } catch {
+      firstPhysical = null;
+    }
+
+    this.physicalGamepad = readStandardGamepadState(firstPhysical);
+    this.mergedGamepad = mergeGamepadSnapshots(this.physicalGamepad, this.virtualGamepad);
+    const { justPressed } = diffGamepadButtons(this.prevGamepadButtons, this.mergedGamepad.buttons);
+    this.prevGamepadButtons = { ...this.mergedGamepad.buttons };
+
+    for (const [k, v] of Object.entries(justPressed)) {
+      if (v) this.pendingGamepadEdges[k as keyof GamepadButtonsState] = true;
+    }
+
+    if (this.phase === 'title' || this.phase === 'paused') {
+      if (justPressed.back) {
+        this.toggleMap();
+      } else {
+        const action = mapGamepadToMenuAction(justPressed);
+        if (action && this.gamepadMenuHandler) {
+          this.gamepadMenuHandler(action);
+        }
+      }
+      return;
+    }
+
+    if (this.phase === 'story-choice') {
+      if (justPressed.a) this.selectStoryChoice(0);
+      else if (justPressed.b || justPressed.x) this.selectStoryChoice(1);
+      return;
+    }
+
+    if (this.phase === 'gameover') {
+      if (justPressed.a || justPressed.start) {
+        this.respawnAtBeach();
+      }
+      return;
+    }
+
+    if (this.phase === 'playing') {
+      if (justPressed.start) {
+        if (this.mapOpen) {
+          this.mapOpen = false;
+          this.emitHud();
+        } else {
+          this.setPhase('paused');
+        }
+      } else if (justPressed.back) {
+        this.toggleMap();
+      }
+    }
+  }
+
   private tick = () => {
     if (this.disposed) return;
     const now = performance.now();
     const rawDt = (now - this.lastTimeMs) * 0.001;
     this.lastTimeMs = now;
     const dt = Math.min(rawDt, 0.05);
+
+    this.pollGamepadInputs();
 
     if (this.phase !== 'paused' && this.phase !== 'story-choice' && this.phase !== 'gameover') {
       this.elapsedSec += dt;
@@ -5679,10 +5992,24 @@ export class GhanaWorldEngine {
         }
       } else {
         this.audio.updateContinuous(false, 0, false, 0, true, this.elapsedSec);
+        if (this.physicalGamepad.connected) {
+          this.gamepadHudAccumSec += dt;
+          if (this.gamepadHudAccumSec >= 0.12) {
+            this.gamepadHudAccumSec = 0;
+            this.emitHud();
+          }
+        }
       }
       this.updateSceneVisuals(dt);
     } else {
       this.audio.updateContinuous(false, 0, false, 0, true, this.elapsedSec);
+      if (this.physicalGamepad.connected) {
+        this.gamepadHudAccumSec += dt;
+        if (this.gamepadHudAccumSec >= 0.12) {
+          this.gamepadHudAccumSec = 0;
+          this.emitHud();
+        }
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -5714,6 +6041,8 @@ export class GhanaWorldEngine {
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerUp);
+    window.removeEventListener('gamepadconnected', this.handleGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
 
     this.audio.dispose();
     this.textures.dispose();

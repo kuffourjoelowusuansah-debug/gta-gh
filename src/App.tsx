@@ -6,6 +6,7 @@ import { InteractiveMapModal } from './components/InteractiveMapModal';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
 import { TouchControls } from './components/TouchControls';
 import { TutorialOverlay } from './components/TutorialOverlay';
+import { createEmptyButtonsState } from './game/gamepad';
 import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_POLICE_CAMPAIGN_LEVELS } from './game/storyData';
 import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
@@ -18,6 +19,8 @@ const INITIAL_HUD: HudSnapshot = {
   characterName: CHARACTER_PROFILES.kwame.name,
   district: 'Osu Oxford St · Accra',
   timeOfDay: 'golden',
+  timeString: '08:00 AM',
+  weather: 'clear',
   cameraMode: 'chase-far',
   graphicsQuality: 'balanced',
   shadowsEnabled: true,
@@ -97,6 +100,17 @@ const INITIAL_HUD: HudSnapshot = {
     },
     routeWaypoints: [],
   },
+  gamepad: {
+    connected: false,
+    name: null,
+    leftX: 0,
+    leftY: 0,
+    rightX: 0,
+    rightY: 0,
+    ltValue: 0,
+    rtValue: 0,
+    buttons: createEmptyButtonsState(),
+  },
 };
 
 function detectPhoneOrTouchViewport(): boolean {
@@ -120,6 +134,7 @@ export default function App() {
     phase: autostart ? 'playing' : 'title',
   });
   const [touchModePref, setTouchModePref] = useState<TouchModePref>('auto');
+  const [showDesktopGamepad, setShowDesktopGamepad] = useState<boolean>(false);
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
   const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
   const [bootLoading, setBootLoading] = useState<boolean>(!autostart);
@@ -378,6 +393,7 @@ export default function App() {
         <GameHud
           hud={hud}
           showTouchControls={showTouchControls}
+          showDesktopGamepad={showDesktopGamepad}
           tutorialActive={Boolean(activeTutorial)}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onToggleMap={() => engineRef.current?.toggleMap()}
@@ -387,6 +403,7 @@ export default function App() {
             if (activeTutorial) setActiveTutorial(null);
             else handleStartTutorial(hud.mode === 'driving' ? 'driving-pursuit' : 'patrol-combat');
           }}
+          onToggleDesktopGamepad={() => setShowDesktopGamepad(!showDesktopGamepad)}
           onCycleTime={handleCycleTime}
           onCycleCamera={() => engineRef.current?.cycleCameraMode()}
           onToggleRadio={() => engineRef.current?.toggleRadio()}
@@ -400,6 +417,8 @@ export default function App() {
           onRespawn={() => engineRef.current?.respawnAtBeach()}
         />
       )}
+
+
 
       {phase === 'playing' && activeTutorial && (
         <TutorialOverlay
