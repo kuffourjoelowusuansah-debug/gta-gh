@@ -45,6 +45,7 @@ interface GameHudProps {
   onToggleHeadlights: () => void;
   onHorn: () => void;
   onEnterExitVehicle: () => void;
+  onUnlockTarget: () => void;
   onRespawn: () => void;
 }
 
@@ -80,7 +81,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
     const scale = compact ? 0.21 : 0.34;
 
     ctx.clearRect(0, 0, size, size);
-    ctx.fillStyle = '#18222d';
+    ctx.fillStyle = '#141e2b';
     ctx.fillRect(0, 0, size, size);
 
     ctx.save();
@@ -89,24 +90,21 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
     const toMapX = (wx: number) => (wx - minimap.playerX) * scale;
     const toMapY = (wz: number) => (wz - minimap.playerZ) * scale;
 
-    ctx.fillStyle = '#6f3e22';
-    ctx.fillRect(toMapX(-620), toMapY(-620), 860 * scale, 390 * scale);
+    ctx.fillStyle = '#4e2d1a';
+    ctx.fillRect(toMapX(-6500), toMapY(-6500), 13000 * scale, 4700 * scale);
 
-    ctx.fillStyle = '#23532c';
-    ctx.fillRect(toMapX(265), toMapY(-620), 355 * scale, 720 * scale);
+    ctx.fillStyle = '#1c4428';
+    ctx.fillRect(toMapX(-6500), toMapY(-1800), 13000 * scale, 4800 * scale);
 
-    ctx.fillStyle = '#2a3747';
-    ctx.fillRect(toMapX(265), toMapY(100), 355 * scale, 520 * scale);
-
-    ctx.fillStyle = '#212c3b';
-    ctx.fillRect(toMapX(-600), toMapY(-210), 820 * scale, 780 * scale);
+    ctx.fillStyle = '#1f2b3a';
+    ctx.fillRect(toMapX(-6500), toMapY(1400), 13000 * scale, 2600 * scale);
 
     ctx.strokeStyle = '#0e7490';
     ctx.lineWidth = Math.max(4, 48 * scale);
     ctx.beginPath();
-    for (let wz = -620; wz <= 600; wz += 40) {
-      const wx = 245 + Math.sin(wz * 0.012) * 16;
-      if (wz === -620) ctx.moveTo(toMapX(wx), toMapY(wz));
+    for (let wz = -6500; wz <= 6500; wz += 140) {
+      const wx = 245 + Math.sin(wz * 0.008) * 32;
+      if (wz === -6500) ctx.moveTo(toMapX(wx), toMapY(wz));
       else ctx.lineTo(toMapX(wx), toMapY(wz));
     }
     ctx.stroke();
@@ -114,18 +112,55 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
     ctx.strokeStyle = '#64748b';
     ctx.lineCap = 'round';
     for (const r of ROAD_SEGMENTS) {
+      const x1 = toMapX(r.x1);
+      const y1 = toMapY(r.z1);
+      const x2 = toMapX(r.x2);
+      const y2 = toMapY(r.z2);
+      if (
+        (x1 < -half - 20 && x2 < -half - 20) ||
+        (x1 > half + 20 && x2 > half + 20) ||
+        (y1 < -half - 20 && y2 < -half - 20) ||
+        (y1 > half + 20 && y2 > half + 20)
+      ) {
+        continue;
+      }
       ctx.lineWidth = Math.max(1.8, r.width * scale * 0.72);
       ctx.beginPath();
-      ctx.moveTo(toMapX(r.x1), toMapY(r.z1));
-      ctx.lineTo(toMapX(r.x2), toMapY(r.z2));
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
+    }
+
+    const routeWaypoints = minimap.routeWaypoints ?? [];
+    if (routeWaypoints.length > 1) {
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+      ctx.lineWidth = compact ? 1.6 : 2.1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      routeWaypoints.forEach((pt, idx) => {
+        const px = toMapX(pt.x);
+        const py = toMapY(pt.z);
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
 
     for (const e of minimap.enterables) {
       const ex = toMapX(e.x);
       const ey = toMapY(e.z);
       if (Math.abs(ex) <= half && Math.abs(ey) <= half) {
-        ctx.fillStyle = e.shopType === 'garage' ? '#22c55e' : e.shopType === 'armory' ? '#ef4444' : '#38bdf8';
+        ctx.fillStyle =
+          e.shopType === 'garage'
+            ? '#22c55e'
+            : e.shopType === 'armory'
+              ? '#ef4444'
+              : e.shopType === 'church'
+                ? '#a855f7'
+                : e.shopType === 'bank'
+                  ? '#facc15'
+                  : '#38bdf8';
         ctx.fillRect(ex - 2, ey - 2, 4, 4);
       }
     }
@@ -149,15 +184,6 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       const maxC = Math.max(Math.abs(rawX), Math.abs(rawY));
       const wx = maxC > edge ? (rawX / maxC) * edge : rawX;
       const wy = maxC > edge ? (rawY / maxC) * edge : rawY;
-
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(wx, wy);
-      ctx.stroke();
-      ctx.setLineDash([]);
 
       ctx.fillStyle = '#fde047';
       ctx.strokeStyle = '#0f172a';
@@ -183,10 +209,28 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       }
     }
 
+    // Red Enemy & Target Indicators (clamp to edge so player sees which way to go)
+    for (const enemy of minimap.enemies) {
+      const rawX = toMapX(enemy.x);
+      const rawY = toMapY(enemy.z);
+      const pad = 5;
+      const edge = half - pad;
+      const maxC = Math.max(Math.abs(rawX), Math.abs(rawY));
+      const ex = maxC > edge ? (rawX / maxC) * edge : rawX;
+      const ey = maxC > edge ? (rawY / maxC) * edge : rawY;
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = enemy.isBoss ? '#fde047' : '#ffffff';
+      ctx.lineWidth = enemy.isBoss ? 1.6 : 1.1;
+      ctx.beginPath();
+      ctx.arc(ex, ey, enemy.isBoss ? (compact ? 3.5 : 4.8) : compact ? 2.6 : 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
     ctx.save();
     const screenAngle = Math.atan2(Math.sin(minimap.heading), Math.cos(minimap.heading));
     ctx.rotate(-screenAngle + Math.PI);
-    ctx.fillStyle = '#fb7185';
+    ctx.fillStyle = '#38bdf8';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -240,6 +284,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleHeadlights,
   onHorn,
   onEnterExitVehicle,
+  onUnlockTarget,
   onRespawn,
 }) => {
   const isPaused = hud.phase === 'paused';
@@ -280,7 +325,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Minimap + Clean Vital Bars */}
+      {/* Minimap + Explicit Player LIFE Bar */}
       <div
         className={`absolute flex flex-col gap-1 ${
           showTouchControls ? 'top-[max(8px,env(safe-area-inset-top))] left-2' : 'bottom-4 left-4 md:bottom-5 md:left-6'
@@ -288,27 +333,39 @@ export const GameHud: React.FC<GameHudProps> = ({
       >
         <MinimapRadar minimap={hud.minimap} compact={showTouchControls} />
         <div
-          className={`grid grid-cols-3 gap-0.5 ${
+          data-testid="player-life-panel"
+          className={`px-1.5 py-1 rounded-lg bg-[#090f1d]/92 border border-white/20 shadow-lg flex flex-col gap-1 ${
             showTouchControls ? 'w-[72px] landscape:w-[64px]' : 'w-[148px]'
           }`}
         >
-          <div
-            className="h-1.5 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
-            title={`Health ${hud.health}%`}
-          >
-            <div className="h-full bg-emerald-400 transition-all duration-150" style={{ width: `${hud.health}%` }} />
+          <div className="flex items-center justify-between text-[9px] md:text-[10px] font-bold leading-none">
+            <span className="text-rose-400 tracking-wider">LIFE</span>
+            <span className="font-mono-tabular text-white">{hud.health}</span>
           </div>
           <div
-            className="h-1.5 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
-            title={`Armor ${hud.armor}%`}
+            className="h-2 rounded-full bg-slate-900 overflow-hidden border border-white/15"
+            title={`Life ${hud.health}/${hud.maxHealth}`}
           >
-            <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
+            <div
+              className={`h-full transition-all duration-150 ${
+                hud.health > 50 ? 'bg-emerald-400' : hud.health > 25 ? 'bg-amber-400' : 'bg-rose-500'
+              }`}
+              style={{ width: `${Math.max(0, Math.min(100, Math.round((hud.health / Math.max(1, hud.maxHealth)) * 100)))}%` }}
+            />
           </div>
-          <div
-            className="h-1.5 rounded-sm bg-[#0b1220]/90 overflow-hidden border border-white/15"
-            title={`Stamina ${hud.stamina}%`}
-          >
-            <div className="h-full bg-amber-300 transition-all duration-150" style={{ width: `${hud.stamina}%` }} />
+          <div className="grid grid-cols-2 gap-1">
+            <div
+              className="h-1 rounded-full bg-slate-900 overflow-hidden"
+              title={`Armor ${hud.armor}%`}
+            >
+              <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
+            </div>
+            <div
+              className="h-1 rounded-full bg-slate-900 overflow-hidden"
+              title={`Stamina ${hud.stamina}%`}
+            >
+              <div className="h-full bg-amber-300 transition-all duration-150" style={{ width: `${hud.stamina}%` }} />
+            </div>
           </div>
         </div>
       </div>
@@ -319,11 +376,11 @@ export const GameHud: React.FC<GameHudProps> = ({
           data-testid="story-tracker"
           className={`absolute ${
             showTouchControls
-              ? 'top-[calc(env(safe-area-inset-top)+88px)] left-2 right-2 sm:max-w-[290px] landscape:top-[max(8px,env(safe-area-inset-top))] landscape:left-[80px] landscape:right-auto landscape:max-w-[215px]'
+              ? 'top-[calc(env(safe-area-inset-top)+128px)] left-2 right-2 sm:max-w-[290px] landscape:top-[max(8px,env(safe-area-inset-top))] landscape:left-[80px] landscape:right-auto landscape:max-w-[215px]'
               : 'top-5 left-6 max-w-sm'
           }`}
         >
-          <div className="px-2.5 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/86 border border-white/15 shadow-lg flex items-center justify-between gap-2">
+          <div className="px-2.5 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/90 border border-amber-400/25 shadow-lg flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-300 uppercase truncate">
                 LVL {hud.story.levelNumber} · {hud.story.enemiesRemaining} Left
@@ -542,13 +599,62 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
+      {/* Target Lock / Enemy Life Bar Card */}
+      {hud.targetHud && hud.phase === 'playing' && (
+        <div
+          data-testid="target-health-card"
+          className={`absolute left-1/2 -translate-x-1/2 pointer-events-auto px-3 py-1.5 rounded-xl bg-[#0c1222]/94 border border-rose-500/65 shadow-xl min-w-[195px] max-w-[260px] flex flex-col gap-1 ${
+            showTouchControls
+              ? 'top-[calc(env(safe-area-inset-top)+176px)] landscape:top-[calc(env(safe-area-inset-top)+60px)]'
+              : 'top-5'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white uppercase tracking-wider text-[9px] shrink-0">
+                {hud.targetHud.isBoss ? 'BOSS' : hud.targetHud.isLocked ? 'LOCKED' : 'TARGET'}
+              </span>
+              <span className="text-white truncate">{hud.targetHud.name}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-mono-tabular text-amber-300">{hud.targetHud.distance}m</span>
+              {hud.targetHud.isLocked && (
+                <button
+                  type="button"
+                  aria-label="Unlock target"
+                  onClick={onUnlockTarget}
+                  className="px-1.5 py-0.5 rounded bg-white/15 hover:bg-rose-500 text-white text-[9px] font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex-1 h-2 rounded-full bg-slate-900 overflow-hidden border border-white/15">
+              <div
+                className="h-full bg-rose-500 transition-all duration-100"
+                style={{ width: `${hud.targetHud.health}%` }}
+              />
+            </div>
+            <span className="font-mono-tabular text-[10px] font-bold text-rose-300 shrink-0">
+              {hud.targetHud.health}%
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Transient Stunt / Story / Combat Banner */}
       {hud.stuntBanner && (
         <div
           className={`absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#090f1d]/94 border border-amber-400/60 text-amber-300 font-display text-base sm:text-xl md:text-2xl tracking-wider shadow-lg whitespace-nowrap max-w-[90vw] truncate ${
             showTouchControls
-              ? 'top-[calc(env(safe-area-inset-top)+138px)] landscape:top-[calc(env(safe-area-inset-top)+56px)]'
-              : 'top-16'
+              ? hud.targetHud
+                ? 'top-[calc(env(safe-area-inset-top)+226px)] landscape:top-[calc(env(safe-area-inset-top)+112px)]'
+                : 'top-[calc(env(safe-area-inset-top)+176px)] landscape:top-[calc(env(safe-area-inset-top)+58px)]'
+              : hud.targetHud
+                ? 'top-20'
+                : 'top-16'
           }`}
         >
           {hud.stuntBanner}
@@ -573,7 +679,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   : `${hud.interior.label} · Walk to Red Ring & Press [E]`
               : hud.interior.shopType === 'chopbar'
                 ? `${hud.interior.label} · Eat Jollof or Relax in Lounge`
-                : `${hud.interior.label}`}
+                : hud.interior.shopType === 'church'
+                  ? `${hud.interior.label} · Pray, Sanctuary Blessings & Peace`
+                  : `${hud.interior.label}`}
           </div>
 
           {hud.interior.activeActivity !== 'none' && (
@@ -706,6 +814,31 @@ export const GameHud: React.FC<GameHudProps> = ({
                   className="px-3 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
                   Clear Heat (₵1,200)
+                </button>
+              </>
+            )}
+            {hud.interior.shopType === 'church' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onInteriorAction('heal')}
+                  className="px-3 py-1.5 rounded bg-purple-500 hover:bg-purple-400 text-white font-bold text-xs cursor-pointer"
+                >
+                  Pray &amp; Bless (Free)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInteriorAction('relax')}
+                  className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Sanctuary Rest (Free)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInteriorAction('clearheat')}
+                  className="px-3 py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Clear Stars
                 </button>
               </>
             )}

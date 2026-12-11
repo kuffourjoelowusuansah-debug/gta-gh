@@ -31,6 +31,7 @@ import type {
   PropCollider,
   ShopType,
   StoryChapter,
+  TargetHudInfo,
   TimeOfDay,
   TutorialModeId,
   VehicleState,
@@ -132,6 +133,7 @@ interface PedActor {
   respawnTimer: number;
   missionLevel?: number;
   isBoss?: boolean;
+  isAmbient?: boolean;
 }
 
 interface CombatDrop {
@@ -332,6 +334,12 @@ export class GhanaWorldEngine {
   private collectibles: CollectibleItem[] = [];
   private collectibleMeshes = new Map<string, THREE.Group>();
   private enterableMinimapCache: Array<{ x: number; z: number; shopType: ShopType; label: string }> = [];
+  private activeBuildingGroups = new Map<string, THREE.Group>();
+  private localTerrainMesh!: THREE.Mesh;
+  private lastTerrainSnapX = 999999;
+  private lastTerrainSnapZ = 999999;
+  private lastStreamX = 999999;
+  private lastStreamZ = 999999;
   private peds: PedActor[] = [];
   private nextPedId = 100;
   private drops: CombatDrop[] = [];
@@ -407,6 +415,13 @@ export class GhanaWorldEngine {
   private rightMouseFire = false;
   private triggerTapFire = false;
   private fireButtonHeld = false;
+  private raycaster = new THREE.Raycaster();
+  private pointerNdc = new THREE.Vector2();
+  private lockedTarget: { kind: 'ped'; id: number } | { kind: 'vehicle'; id: string } | null = null;
+  private lastDamagedTarget:
+    | { kind: 'ped'; id: number; timer: number }
+    | { kind: 'vehicle'; id: string; timer: number }
+    | null = null;
 
   private currentWeapon: WeaponId = 'pistol';
   private ammo: Record<WeaponId, number> = {
@@ -510,6 +525,9 @@ export class GhanaWorldEngine {
     );
     this.camera.position.copy(this.camState.pos);
     this.camera.lookAt(this.camState.look);
+    if (this.sky) {
+      this.sky.position.set(this.camState.pos.x, 0, this.camState.pos.z);
+    }
   }
 
   private detectSoftwareGl(): boolean {
@@ -611,7 +629,7 @@ export class GhanaWorldEngine {
 
   private buildEnvironment() {
     this.sky = new Sky();
-    this.sky.scale.setScalar(5000);
+    this.sky.scale.setScalar(8000);
     this.scene.add(this.sky);
 
     this.hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x7c5338, 1.0);
@@ -647,104 +665,34 @@ export class GhanaWorldEngine {
         label: b.label ?? 'Building',
       }));
 
-    // 1. Unified 6-City Ghanaian Landscape Terrain (1280m x 1280m, High-Density Anti-Z-Fight Mesh)
-    const tWidth = 1280;
-    const tDepth = 1280;
-    const tCx = -10;
-    const tCz = -10;
-    const segX = 168;
-    const segZ = 168;
-    const terrainGeo = new THREE.PlaneGeometry(tWidth, tDepth, segX, segZ);
+    // 1. Broad 14,000m x 14,000m Continental Base Ground Plane + Streamed High-Detail Local Terrain Patch (960m x 960m)
+    const baseGroundGeo = new THREE.PlaneGeometry(14000, 14000, 1, 1);
+    baseGroundGeo.rotateX(-Math.PI / 2);
+    const baseGroundMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4d3b,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+    const baseGroundMesh = new THREE.Mesh(baseGroundGeo, baseGroundMat);
+    baseGroundMesh.position.set(0, -0.06, 0);
+    baseGroundMesh.receiveShadow = true;
+    this.worldGroup.add(baseGroundMesh);
+
+    const terrainGeo = new THREE.PlaneGeometry(960, 960, 104, 104);
     terrainGeo.rotateX(-Math.PI / 2);
-
-    const posAttr = terrainGeo.attributes.position;
-    const colors = new Float32Array(posAttr.count * 3);
-    const colCity = new THREE.Color(0xc2bbb0);
-    const colSavanna = new THREE.Color(0xc46b38);
-    const colHighland = new THREE.Color(0x2f6b35);
-    const colIndustrial = new THREE.Color(0x5b6978);
-    const colRiverbank = new THREE.Color(0xc8ad79);
-    const tmpCol = new THREE.Color();
-
-    for (let i = 0; i < posAttr.count; i++) {
-      const wx = posAttr.getX(i) + tCx;
-      const wz = posAttr.getZ(i) + tCz;
-
-      let wy = groundHeightAt(wx, wz);
-
-      // Sink terrain cleanly below asphalt road corridors & bridges so triangles never poke through roads
-      let onRoadBed = false;
-      for (let r = 0; r < ROAD_SEGMENTS.length; r++) {
-        const seg = ROAD_SEGMENTS[r];
-        const sdx = seg.x2 - seg.x1;
-        const sdz = seg.z2 - seg.z1;
-        const lenSq = sdx * sdx + sdz * sdz || 1;
-        const proj = Math.max(0, Math.min(1, ((wx - seg.x1) * sdx + (wz - seg.z1) * sdz) / lenSq));
-        const px = seg.x1 + sdx * proj;
-        const pz = seg.z1 + sdz * proj;
-        const distSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
-        const pad = seg.width * 0.5 + 1.4;
-        if (distSq <= pad * pad) {
-          const roadY = groundHeightAt(px, pz);
-          wy = Math.min(wy, roadY - 0.24);
-          onRoadBed = true;
-        }
-      }
-      if (!onRoadBed && Math.abs(wx - 245) < 42 && (Math.abs(wz + 80) < 10 || Math.abs(wz - 160) < 10 || Math.abs(wz - 440) < 10)) {
-        wy -= 0.26;
-      }
-
-      posAttr.setY(i, wy);
-
-      tmpCol.copy(colCity);
-      // Tamale Northern Savanna red-earth plains
-      if (wz < -210) {
-        const savMix = Math.min(1, (-210 - wz) / 70);
-        tmpCol.lerp(colSavanna, savMix);
-      }
-      // Aburi Highlands lush emerald hills
-      if (wx > 275 && wz < 100) {
-        const highMix = Math.min(1, (wx - 275) / 55) * Math.min(1, (100 - wz) / 70);
-        tmpCol.lerp(colHighland, highMix);
-      }
-      // Tema Industrial slate & Takoradi Rail yard
-      if ((wx > 280 && wz >= 140) || (wx < -200 && wz > 230)) {
-        tmpCol.lerp(colIndustrial, 0.72);
-      }
-      // Rural Ghana corridor greenery between Accra & Kumasi
-      if (wx < -185 && wx > -245 && wz > -220 && wz < 250) {
-        tmpCol.lerp(colHighland, 0.55);
-      }
-      // Sandy Volta Riverbanks
-      const riverCenterX = 245 + Math.sin(wz * 0.012) * 16;
-      const distRiver = Math.abs(wx - riverCenterX);
-      if (distRiver < 38) {
-        tmpCol.lerp(colRiverbank, Math.min(1, (38 - distRiver) / 14));
-      }
-
-      // Subtle organic ground micro-relief shading
-      const microTone = 1 + Math.sin(wx * 0.08) * Math.cos(wz * 0.08) * 0.038;
-      colors[i * 3] = Math.min(1, tmpCol.r * microTone);
-      colors[i * 3 + 1] = Math.min(1, tmpCol.g * microTone);
-      colors[i * 3 + 2] = Math.min(1, tmpCol.b * microTone);
-    }
-
-    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    terrainGeo.computeVertexNormals();
-
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: this.textures.sidewalkMap,
       roughness: 0.9,
       metalness: 0.02,
     });
-    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-    terrainMesh.position.set(tCx, 0, tCz);
-    terrainMesh.receiveShadow = true;
-    this.worldGroup.add(terrainMesh);
+    this.localTerrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    this.localTerrainMesh.receiveShadow = true;
+    this.worldGroup.add(this.localTerrainMesh);
+    this.rebuildLocalTerrain(0, 0);
 
-    // 2. Winding Volta River Water Surface (X ~ 245, Z: -630..+630)
-    const riverGeo = new THREE.PlaneGeometry(88, 1280, 12, 64);
+    // 2. Extended Winding Volta River Water Surface (X ~ 245, Z: -6700..+6700)
+    const riverGeo = new THREE.PlaneGeometry(88, 13400, 8, 180);
     riverGeo.rotateX(-Math.PI / 2);
     const rPos = riverGeo.attributes.position;
     for (let i = 0; i < rPos.count; i++) {
@@ -805,7 +753,7 @@ export class GhanaWorldEngine {
       const dz = seg.z2 - seg.z1;
       const isNorthSouth = Math.abs(dx) < Math.abs(dz);
       const len = Math.hypot(dx, dz);
-      const lenSegs = Math.max(4, Math.ceil(len / 8));
+      const lenSegs = len > 450 ? Math.min(48, Math.ceil(len / 240)) : Math.max(4, Math.ceil(len / 8));
       const geo = new THREE.PlaneGeometry(seg.width, len, 2, lenSegs);
       geo.rotateX(-Math.PI / 2);
 
@@ -841,11 +789,8 @@ export class GhanaWorldEngine {
     // 5. Tema Port Gantry Cranes
     this.buildTemaCranes();
 
-    // 6. Buildings across all 6 Ghanaian Cities & Landscapes
-    for (const b of this.buildings) {
-      const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
-      this.worldGroup.add(group);
-    }
+    // 6. Streamed Buildings across all 56 Cities (Mounts buildings within 440m radius cleanly)
+    this.streamWorldAround(this.player.x, this.player.z, true);
 
     // 7. Stunt Ramps & Collectibles
     for (const r of STUNT_RAMPS) {
@@ -874,6 +819,135 @@ export class GhanaWorldEngine {
     this.waypointBeacon = createWaypointBeacon();
     this.worldGroup.add(this.waypointBeacon);
     this.syncWaypointBeaconPosition();
+  }
+
+  private rebuildLocalTerrain(focusX: number, focusZ: number) {
+    const snapX = Math.round(focusX / 64) * 64;
+    const snapZ = Math.round(focusZ / 64) * 64;
+    if (
+      Math.abs(snapX - this.lastTerrainSnapX) < 96 &&
+      Math.abs(snapZ - this.lastTerrainSnapZ) < 96
+    ) {
+      return;
+    }
+    this.lastTerrainSnapX = snapX;
+    this.lastTerrainSnapZ = snapZ;
+
+    const geo = this.localTerrainMesh.geometry as THREE.PlaneGeometry;
+    const posAttr = geo.attributes.position;
+    let colorAttr = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+    const colors = colorAttr ? (colorAttr.array as Float32Array) : new Float32Array(posAttr.count * 3);
+
+    const colCity = new THREE.Color(0xc2bbb0);
+    const colSavanna = new THREE.Color(0xc46b38);
+    const colHighland = new THREE.Color(0x2f6b35);
+    const colIndustrial = new THREE.Color(0x5b6978);
+    const colRiverbank = new THREE.Color(0xc8ad79);
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const wx = posAttr.getX(i) + snapX;
+      const wz = posAttr.getZ(i) + snapZ;
+      let wy = groundHeightAt(wx, wz);
+
+      let onRoadBed = false;
+      for (let r = 0; r < ROAD_SEGMENTS.length; r++) {
+        const seg = ROAD_SEGMENTS[r];
+        const minX = Math.min(seg.x1, seg.x2) - seg.width;
+        const maxX = Math.max(seg.x1, seg.x2) + seg.width;
+        const minZ = Math.min(seg.z1, seg.z2) - seg.width;
+        const maxZ = Math.max(seg.z1, seg.z2) + seg.width;
+        if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+        const sdx = seg.x2 - seg.x1;
+        const sdz = seg.z2 - seg.z1;
+        const lenSq = sdx * sdx + sdz * sdz || 1;
+        const proj = Math.max(0, Math.min(1, ((wx - seg.x1) * sdx + (wz - seg.z1) * sdz) / lenSq));
+        const px = seg.x1 + sdx * proj;
+        const pz = seg.z1 + sdz * proj;
+        const distSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
+        const pad = seg.width * 0.5 + 1.4;
+        if (distSq <= pad * pad) {
+          const roadY = groundHeightAt(px, pz);
+          wy = Math.min(wy, roadY - 0.24);
+          onRoadBed = true;
+        }
+      }
+      if (!onRoadBed && Math.abs(wx - 245) < 42 && (Math.abs(wz + 80) < 10 || Math.abs(wz - 160) < 10 || Math.abs(wz - 440) < 10)) {
+        wy -= 0.26;
+      }
+
+      posAttr.setY(i, wy);
+
+      tmpCol.copy(colCity);
+      if (wz < -210) {
+        const savMix = Math.min(1, (-210 - wz) / 70);
+        tmpCol.lerp(colSavanna, savMix);
+      }
+      if (wx > 275 && wz < 100) {
+        const highMix = Math.min(1, (wx - 275) / 55) * Math.min(1, (100 - wz) / 70);
+        tmpCol.lerp(colHighland, highMix);
+      }
+      if ((wx > 280 && wz >= 140) || (wx < -200 && wz > 230)) {
+        tmpCol.lerp(colIndustrial, 0.72);
+      }
+      if (wx < -185 && wx > -245 && wz > -220 && wz < 250) {
+        tmpCol.lerp(colHighland, 0.55);
+      }
+      const riverCenterX = 245 + Math.sin(wz * 0.012) * 16;
+      const distRiver = Math.abs(wx - riverCenterX);
+      if (distRiver < 38) {
+        tmpCol.lerp(colRiverbank, Math.min(1, (38 - distRiver) / 14));
+      }
+
+      const microTone = 1 + Math.sin(wx * 0.08) * Math.cos(wz * 0.08) * 0.038;
+      colors[i * 3] = Math.min(1, tmpCol.r * microTone);
+      colors[i * 3 + 1] = Math.min(1, tmpCol.g * microTone);
+      colors[i * 3 + 2] = Math.min(1, tmpCol.b * microTone);
+    }
+
+    posAttr.needsUpdate = true;
+    if (!colorAttr) {
+      colorAttr = new THREE.BufferAttribute(colors, 3);
+      geo.setAttribute('color', colorAttr);
+    } else {
+      colorAttr.needsUpdate = true;
+    }
+    geo.computeVertexNormals();
+    this.localTerrainMesh.position.set(snapX, 0, snapZ);
+  }
+
+  private streamWorldAround(focusX: number, focusZ: number, force = false) {
+    this.rebuildLocalTerrain(focusX, focusZ);
+    if (!force && Math.hypot(focusX - this.lastStreamX, focusZ - this.lastStreamZ) < 48) {
+      return;
+    }
+    this.lastStreamX = focusX;
+    this.lastStreamZ = focusZ;
+
+    const mountDistSq = 440 * 440;
+    const unmountDistSq = 540 * 540;
+
+    for (const [id, group] of this.activeBuildingGroups.entries()) {
+      const b = this.buildings.find((item) => item.id === id);
+      if (!b) continue;
+      const cx = (b.minX + b.maxX) * 0.5;
+      const cz = (b.minZ + b.maxZ) * 0.5;
+      if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > unmountDistSq) {
+        this.worldGroup.remove(group);
+        this.activeBuildingGroups.delete(id);
+      }
+    }
+
+    for (const b of this.buildings) {
+      if (this.activeBuildingGroups.has(b.id)) continue;
+      const cx = (b.minX + b.maxX) * 0.5;
+      const cz = (b.minZ + b.maxZ) * 0.5;
+      if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 <= mountDistSq) {
+        const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
+        this.worldGroup.add(group);
+        this.activeBuildingGroups.set(b.id, group);
+      }
+    }
   }
 
   private buildVoltaBridges() {
@@ -1240,6 +1314,9 @@ export class GhanaWorldEngine {
     ]) {
       spots.push([x, z]);
     }
+    for (const city of GHANA_CITIES.slice(6)) {
+      spots.push([city.x + 12, city.z + 24], [city.x - 12, city.z - 24]);
+    }
 
     const postGeo = new THREE.CylinderGeometry(0.08, 0.13, 5.4, 7);
     postGeo.translate(0, 2.7, 0);
@@ -1402,10 +1479,17 @@ export class GhanaWorldEngine {
     this.player.z = city.z;
     this.player.y = gy;
     this.player.vy = 0;
+    this.player.heading = city.heading ?? 0;
+    this.camState.yaw = this.player.heading;
+    this.camState.driveYawOffset = 0;
+    this.streamWorldAround(city.x, city.z, true);
+    this.recycleAmbientCrowdAround(city.x, city.z, true);
     this.mapOpen = false;
     this.phase = 'playing';
     this.onPhaseChange('playing');
     this.snapCameraBehindPlayer();
+    this.updateSceneVisuals(0.016);
+    this.renderer.render(this.scene, this.camera);
     this.stuntBanner = `ARRIVED IN ${city.name.toUpperCase()}`;
     this.stuntBannerTimer = 2.4;
     this.audio.playPickup();
@@ -1521,6 +1605,8 @@ export class GhanaWorldEngine {
     this.phase = 'playing';
     this.audio.unlock();
     this.snapCameraBehindPlayer();
+    this.updateSceneVisuals(0.016);
+    this.renderer.render(this.scene, this.camera);
     this.onPhaseChange('playing');
     this.emitHud();
   }
@@ -1561,10 +1647,14 @@ export class GhanaWorldEngine {
     this.player.wantedLevel = 0;
     this.camState.yaw = this.player.heading;
     this.camState.driveYawOffset = 0;
+    this.streamWorldAround(spawnCol.x, spawnCol.z, true);
+    this.recycleAmbientCrowdAround(spawnCol.x, spawnCol.z, true);
     this.mapOpen = false;
     this.phase = 'playing';
     this.audio.unlock();
     this.snapCameraBehindPlayer();
+    this.updateSceneVisuals(0.016);
+    this.renderer.render(this.scene, this.camera);
     this.stuntBanner = `${m.title.toUpperCase()} — DEPLOYED!`;
     this.stuntBannerTimer = 3.0;
     this.onPhaseChange('playing');
@@ -2028,7 +2118,183 @@ export class GhanaWorldEngine {
       });
     });
 
+    // 38 Dense Ambient Citizens & Churchgoers recycled dynamically around whichever of the 56 cities the player visits!
+    const ambShirts = [0xf59e0b, 0x06b6d4, 0x10b981, 0xf8fafc, 0xf43f5e, 0x8b5cf6, 0xea580c, 0x2563eb];
+    const ambPants = [0x0f172a, 0x1e293b, 0x334155, 0x292524];
+    for (let i = 0; i < 38; i++) {
+      const pers: PedActor['personality'] = i % 9 === 0 ? 'police' : i % 7 === 0 ? 'armed' : 'civilian';
+      const shirt = pers === 'police' ? 0x1e3a8a : ambShirts[i % ambShirts.length];
+      const rig = createCharacterMesh(
+        this.textures.contactShadowMap,
+        shirt,
+        ambPants[i % ambPants.length],
+        i % 2 === 0 ? 0x7b4c2d : 0x5c361f,
+        0x141210,
+        pers === 'police' || i % 3 === 0,
+        0xfacc15,
+      );
+      rig.armorVest.visible = pers === 'police';
+      const ang = (i / 38) * Math.PI * 2;
+      const dist = 22 + (i % 6) * 14;
+      const px = this.player.x + Math.cos(ang) * dist;
+      const pz = this.player.z + Math.sin(ang) * dist;
+      const col = resolveCircleRectCollisions(px, pz, 0.5, this.buildings, this.props, this.spatialIndex);
+      rig.group.position.set(col.x, groundHeightAt(col.x, col.z), col.z);
+      this.worldGroup.add(rig.group);
+
+      this.peds.push({
+        id: this.nextPedId++,
+        rig,
+        x: col.x,
+        z: col.z,
+        spawnX: col.x,
+        spawnZ: col.z,
+        heading: ang,
+        speed: 1.7 + (i % 4) * 0.35,
+        walkCycle: i * 0.7,
+        waypointIdx: 0,
+        route: [
+          [col.x, col.z],
+          [col.x + Math.cos(ang + 1.2) * 28, col.z + Math.sin(ang + 1.2) * 28],
+        ],
+        personality: pers,
+        weapon: pers === 'police' || pers === 'armed' ? 'pistol' : 'fists',
+        hp: pers === 'police' ? 140 : 90,
+        maxHp: pers === 'police' ? 140 : 90,
+        armor: pers === 'police' ? 30 : 0,
+        alive: true,
+        hostile: false,
+        fleeing: false,
+        fireCooldown: 0.7,
+        burstLeft: 0,
+        staggerTimer: 0,
+        aimAnimTimer: 0,
+        meleeTimer: 0,
+        respawnTimer: 8,
+        isAmbient: true,
+      });
+    }
+
+    // 14 Ambient Roaming Traffic Cars & Motorcycles recycled near active player across all 56 cities
+    const ambVehKinds: Array<keyof typeof VEHICLE_SPECS> = [
+      'taxi', 'trotro', 'okada', 'sedan', 'superbike', 'cruiser', 'interceptor',
+    ];
+    for (let i = 0; i < 14; i++) {
+      const kind = ambVehKinds[i % ambVehKinds.length];
+      const spec = VEHICLE_SPECS[kind];
+      const ang = (i / 14) * Math.PI * 2;
+      const vx = this.player.x + Math.cos(ang) * (55 + (i % 3) * 38);
+      const vz = this.player.z + Math.sin(ang) * (55 + (i % 3) * 38);
+      const vCol = resolveCircleRectCollisions(vx, vz, 2.2, this.buildings, this.props, this.spatialIndex);
+      const vehState: VehicleState = {
+        id: `ambient-veh-${i}`,
+        spec,
+        x: vCol.x,
+        y: groundHeightAt(vCol.x, vCol.z),
+        z: vCol.z,
+        vy: 0,
+        heading: ang + Math.PI * 0.5,
+        speed: 0,
+        lateralVel: 0,
+        angularVel: 0,
+        steerAngle: 0,
+        wheelSpin: 0,
+        pitchAngle: 0,
+        rollAngle: 0,
+        drifting: false,
+        isPlayerDriven: false,
+        isNpcTraffic: true,
+        isPoliceChaser: false,
+        npcTargetIdx: i % TRAFFIC_ROUTES.length,
+        headlightsOn: TIME_PRESETS[this.timeOfDay].nightLights,
+        sirenPhase: 0,
+        health: 130,
+        destroyed: false,
+        respawnTimer: 0,
+        hasDriver: true,
+        driverEliminated: false,
+        driverHp: spec.isPolice ? 140 : 100,
+        driverPersonality: spec.isPolice ? 'police' : i % 3 === 0 ? 'armed' : 'civilian',
+      };
+      const rig = createVehicleMesh(spec, this.textures.contactShadowMap, this.isSoftwareGl);
+      rig.group.position.set(vehState.x, vehState.y, vehState.z);
+      rig.group.rotation.y = vehState.heading;
+      rig.driverHead.visible = true;
+      this.worldGroup.add(rig.group);
+      this.vehicles.push(vehState);
+      this.vehicleRigs.set(vehState.id, rig);
+    }
+
     this.spawnPoliceMission(1);
+  }
+
+  private recycleAmbientCrowdAround(focusX: number, focusZ: number, force = false) {
+    // 1. Keep 38 ambient citizens populating sidewalks, churches & homes around the player
+    for (let i = 0; i < this.peds.length; i++) {
+      const p = this.peds[i];
+      if (!p.isAmbient || p.hostile || p.linkedVehicleId) continue;
+      const distSq = (p.x - focusX) ** 2 + (p.z - focusZ) ** 2;
+      if (!force && distSq <= 145 * 145) continue;
+
+      const ang = ((p.id * 1.7 + this.elapsedSec) % (Math.PI * 2));
+      const r = 24 + (p.id % 7) * 11;
+      const col = resolveCircleRectCollisions(
+        focusX + Math.cos(ang) * r,
+        focusZ + Math.sin(ang) * r,
+        0.5,
+        this.buildings,
+        this.props,
+        this.spatialIndex,
+      );
+      p.alive = true;
+      p.hp = p.maxHp;
+      p.x = col.x;
+      p.z = col.z;
+      p.spawnX = col.x;
+      p.spawnZ = col.z;
+      p.route = [
+        [col.x, col.z],
+        [col.x + Math.cos(ang + 1.1) * 26, col.z + Math.sin(ang + 1.1) * 26],
+      ];
+      p.waypointIdx = 0;
+      p.rig.group.rotation.x = 0;
+    }
+
+    // 2. Keep ambient road vehicles circulating within ~280m of any of the 56 cities
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (!v.id.startsWith('ambient-veh-') || v.isPlayerDriven || v.destroyed) continue;
+      const distSq = (v.x - focusX) ** 2 + (v.z - focusZ) ** 2;
+      if (!force && distSq <= 310 * 310) continue;
+
+      let chosenSeg = ROAD_SEGMENTS[0];
+      let bestScore = Infinity;
+      const startOffset = (i * 17) % ROAD_SEGMENTS.length;
+      for (let k = 0; k < ROAD_SEGMENTS.length; k++) {
+        const seg = ROAD_SEGMENTS[(startOffset + k) % ROAD_SEGMENTS.length];
+        const mx = (seg.x1 + seg.x2) * 0.5;
+        const mz = (seg.z1 + seg.z2) * 0.5;
+        const d = Math.hypot(mx - focusX, mz - focusZ);
+        if (d < 360 && Math.abs(d - 135) < bestScore) {
+          bestScore = Math.abs(d - 135);
+          chosenSeg = seg;
+        }
+      }
+      const dx = chosenSeg.x2 - chosenSeg.x1;
+      const dz = chosenSeg.z2 - chosenSeg.z1;
+      const len = Math.hypot(dx, dz) || 1;
+      const proj = Math.max(0.05, Math.min(0.95, ((focusX - chosenSeg.x1) * dx + (focusZ - chosenSeg.z1) * dz) / (len * len)));
+      const shift = (((i % 5) - 2) * 26) / len;
+      const t = Math.max(0.04, Math.min(0.96, proj + shift));
+      const rx = chosenSeg.x1 + dx * t;
+      const rz = chosenSeg.z1 + dz * t;
+      v.x = rx;
+      v.z = rz;
+      v.y = groundHeightAt(rx, rz);
+      v.heading = Math.atan2(dx, dz) + (i % 2 === 0 ? 0 : Math.PI);
+      v.speed = 0;
+      v.lateralVel = 0;
+    }
   }
 
   private spawnVehicleDriverPed(v: VehicleState) {
@@ -2119,6 +2385,7 @@ export class GhanaWorldEngine {
       meleeTimer: 0,
       respawnTimer: 9999,
     });
+    this.audio.playPersonShout('angry');
   }
 
   private buildParticles() {
@@ -2462,6 +2729,12 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  public unlockTarget() {
+    this.lockedTarget = null;
+    this.lastDamagedTarget = null;
+    this.emitHud();
+  }
+
   private findNearestEnterableBuilding(maxDist = 5.4): BuildingCollider | null {
     if (this.activeInterior) return null;
     let best: BuildingCollider | null = null;
@@ -2546,7 +2819,9 @@ export class GhanaWorldEngine {
         ? `${(b.label ?? 'BANK').toUpperCase()} — FIGHT GUARD & CRACK VAULT!`
         : b.shopType === 'chopbar'
           ? `${(b.label ?? 'RESTAURANT').toUpperCase()} — WALK TO TABLE OR LOUNGE!`
-          : `ENTERED: ${(b.label ?? 'BUILDING').toUpperCase()}`;
+          : b.shopType === 'church'
+            ? `${(b.label ?? 'CHURCH').toUpperCase()} — SANCTUARY HEALING & PEACE`
+            : `ENTERED: ${(b.label ?? 'BUILDING').toUpperCase()}`;
     this.stuntBannerTimer = 2.8;
     this.emitHud();
   }
@@ -2567,6 +2842,7 @@ export class GhanaWorldEngine {
     this.player.y = groundHeightAt(col.x, col.z);
     this.player.vy = 0;
     this.camState.yaw = this.player.heading;
+    this.streamWorldAround(col.x, col.z, true);
     this.snapCameraBehindPlayer();
     this.audio.playDoorSlam();
     if (showBanner) {
@@ -2618,14 +2894,20 @@ export class GhanaWorldEngine {
       if (interior.activeActivity === 'relaxing') return;
       interior.activeActivity = 'relaxing';
       interior.activityProgress = 0;
-      this.stuntBanner = 'RELAXING IN LOUNGE...';
+      this.stuntBanner = shop === 'church' ? 'PRAYING & RESTING IN SANCTUARY...' : 'RELAXING IN LOUNGE...';
       this.audio.playPickup();
     } else if (action === 'heal') {
-      if (shop === 'safehouse') {
+      if (shop === 'safehouse' || shop === 'church') {
         this.player.health = this.player.maxHealth;
-        this.player.armor = Math.max(this.player.armor, 80);
-        this.player.wantedHeat = Math.max(0, this.player.wantedHeat - 25);
-        this.stuntBanner = 'SAFEHOUSE: RESTED, HEALED & SAVED!';
+        this.player.stamina = 100;
+        if (shop === 'safehouse') this.player.armor = Math.max(this.player.armor, 80);
+        this.player.wantedHeat = Math.max(0, this.player.wantedHeat - 35);
+        const w = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, false, 0);
+        this.player.wantedLevel = w.wantedLevel;
+        this.stuntBanner =
+          shop === 'church'
+            ? 'SANCTUARY BLESSING: FULL HEALTH & PEACE!'
+            : 'SAFEHOUSE: RESTED, HEALED & SAVED!';
       } else {
         const cost = 150;
         if (this.player.cash < cost) {
@@ -2839,6 +3121,8 @@ export class GhanaWorldEngine {
     this.comboCount = 0;
     this.camState.yaw = this.player.heading;
     this.camState.driveYawOffset = 0;
+    this.streamWorldAround(8.5, 6.5, true);
+    this.recycleAmbientCrowdAround(8.5, 6.5, true);
     for (const ped of this.peds) {
       if (ped.personality !== 'trader') {
         ped.hostile = false;
@@ -2849,6 +3133,8 @@ export class GhanaWorldEngine {
     }
     this.setPhase('playing');
     this.snapCameraBehindPlayer();
+    this.updateSceneVisuals(0.016);
+    this.renderer.render(this.scene, this.camera);
   }
 
   private bindEvents() {
@@ -2903,6 +3189,7 @@ export class GhanaWorldEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    this.renderer.render(this.scene, this.camera);
   };
 
   private handleBlur = () => {
@@ -3020,13 +3307,79 @@ export class GhanaWorldEngine {
     this.camState.pitchOffset = THREE.MathUtils.clamp(this.camState.pitchOffset + dy * 0.004 * sens, -0.05, 0.72);
   };
 
+  private tryTapLockAtScreen(clientX: number, clientY: number): boolean {
+    if (this.activeInterior) return false;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+
+    const targets: THREE.Object3D[] = [];
+    const pedLookup = new Map<THREE.Object3D, PedActor>();
+    const vehLookup = new Map<THREE.Object3D, VehicleState>();
+
+    for (const ped of this.peds) {
+      if (!ped.alive || !ped.rig.group.visible) continue;
+      if (Math.hypot(ped.x - this.player.x, ped.z - this.player.z) > 95) continue;
+      targets.push(ped.rig.group);
+      pedLookup.set(ped.rig.group, ped);
+    }
+
+    for (const v of this.vehicles) {
+      if (v.destroyed || v.isPlayerDriven) continue;
+      const rig = this.vehicleRigs.get(v.id);
+      if (!rig || !rig.group.visible) continue;
+      if (Math.hypot(v.x - this.player.x, v.z - this.player.z) > 110) continue;
+      targets.push(rig.group);
+      vehLookup.set(rig.group, v);
+    }
+
+    if (targets.length === 0) return false;
+    const hits = this.raycaster.intersectObjects(targets, true);
+    if (hits.length === 0) return false;
+
+    let obj: THREE.Object3D | null = hits[0].object;
+    while (obj) {
+      const matchedPed = pedLookup.get(obj);
+      if (matchedPed) {
+        const alreadyLocked = this.lockedTarget?.kind === 'ped' && this.lockedTarget.id === matchedPed.id;
+        this.lockedTarget = { kind: 'ped', id: matchedPed.id };
+        this.lastDamagedTarget = { kind: 'ped', id: matchedPed.id, timer: 5.5 };
+        if (!alreadyLocked) {
+          this.stuntBanner = matchedPed.isBoss ? 'LOCKED ON CRIME BOSS!' : 'TARGET LOCKED — FIRE!';
+          this.stuntBannerTimer = 1.6;
+        }
+        this.emitHud();
+        return !alreadyLocked;
+      }
+      const matchedVeh = vehLookup.get(obj);
+      if (matchedVeh) {
+        const alreadyLocked = this.lockedTarget?.kind === 'vehicle' && this.lockedTarget.id === matchedVeh.id;
+        this.lockedTarget = { kind: 'vehicle', id: matchedVeh.id };
+        this.lastDamagedTarget = { kind: 'vehicle', id: matchedVeh.id, timer: 5.5 };
+        if (!alreadyLocked) {
+          this.stuntBanner = `LOCKED ON ${matchedVeh.spec.name.toUpperCase()}!`;
+          this.stuntBannerTimer = 1.6;
+        }
+        this.emitHud();
+        return !alreadyLocked;
+      }
+      obj = obj.parent;
+    }
+    return false;
+  }
+
   private handlePointerUp = (e: PointerEvent) => {
     if (e.button === 2) {
       this.rightMouseFire = false;
     }
     if (this.activeOrbitPointerId === e.pointerId) {
-      if (e.button === 0 && this.pointerMovedDist < 6 && !this.player.drivenVehicleId && this.phase === 'playing') {
-        this.triggerTapFire = true;
+      if (e.button === 0 && this.pointerMovedDist < 6 && this.phase === 'playing') {
+        const lockedNew = this.tryTapLockAtScreen(e.clientX, e.clientY);
+        if (!lockedNew && !this.player.drivenVehicleId) {
+          this.triggerTapFire = true;
+        }
       }
       this.activeOrbitPointerId = null;
       this.pointerDown = false;
@@ -3488,6 +3841,10 @@ export class GhanaWorldEngine {
       return;
     }
 
+    // Stream world terrain & nearby buildings and keep ambient citizens/traffic alive near the player
+    this.streamWorldAround(this.player.x, this.player.z);
+    this.recycleAmbientCrowdAround(this.player.x, this.player.z);
+
     // Step Peds, Combat, Drops & Projectiles
     this.stepPedsAndCombat(dt, activeDriven);
     if (this.phase !== 'playing') return;
@@ -3698,7 +4055,7 @@ export class GhanaWorldEngine {
       speedRatio,
       Boolean(activeDriven?.drifting),
       sirenLevel,
-      false,
+      Boolean(activeDriven?.spec.isMotorcycle),
       this.elapsedSec,
     );
   }
@@ -3712,33 +4069,53 @@ export class GhanaWorldEngine {
     const rig = this.vehicleRigs.get(v.id);
     if (rig) rig.paintMat.color.setHex(0x1f2937);
 
-    this.audio.playExplosion();
-    this.camState.trauma = Math.min(1, this.camState.trauma + 0.75);
+    this.audio.playMassiveExplosion();
+    this.camState.trauma = 0.95;
     this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 24);
+    this.stuntBanner = `MASSIVE ${v.spec.name.toUpperCase()} EXPLOSION!`;
+    this.stuntBannerTimer = 2.4;
 
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 38; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 3 + Math.random() * 10;
+      const spd = 4 + Math.random() * 14;
+      const color = i % 3 === 0 ? 0xef4444 : i % 3 === 1 ? 0xf97316 : i % 4 === 0 ? 0x1e293b : 0xfde047;
+      const scale = 1.0 + Math.random() * 0.75;
       this.spawnParticle(
-        v.x, v.y + 0.9, v.z,
-        Math.cos(ang) * spd, 4 + Math.random() * 8, Math.sin(ang) * spd,
-        i % 2 === 0 ? 0xf97316 : 0xfde047,
-        0.95, 1.0,
+        v.x + (Math.random() - 0.5) * 1.6,
+        v.y + 0.8 + Math.random() * 0.8,
+        v.z + (Math.random() - 0.5) * 1.6,
+        Math.cos(ang) * spd,
+        5 + Math.random() * 11,
+        Math.sin(ang) * spd,
+        color,
+        scale,
+        0.95 + Math.random() * 0.65,
       );
     }
 
     for (const ped of this.peds) {
       if (!ped.alive) continue;
       const d = Math.hypot(ped.x - v.x, ped.z - v.z);
-      if (d < 9.5) {
+      if (d < 13.0) {
         const dx = (ped.x - v.x) / (d || 1);
         const dz = (ped.z - v.z) / (d || 1);
-        this.damagePed(ped, 160, dx, dz, true);
+        this.damagePed(ped, 190, dx, dz, true);
       }
     }
+
+    for (const other of this.vehicles) {
+      if (other.id === v.id || other.destroyed) continue;
+      const dV = Math.hypot(other.x - v.x, other.z - v.z);
+      if (dV < 8.5) {
+        other.health = Math.max(0, other.health - 95);
+        if (other.health <= 0) this.explodeVehicle(other);
+      }
+    }
+
     const dP = Math.hypot(this.player.x - v.x, this.player.z - v.z);
-    if (dP < 8.5) {
-      this.applyPlayerDamage(35);
+    if (dP < 12.0) {
+      const dmg = Math.max(12, Math.round(58 * (1 - dP / 12.0)));
+      this.applyPlayerDamage(dmg);
     }
   }
 
@@ -3811,19 +4188,48 @@ export class GhanaWorldEngine {
     }
 
     let aimYaw = this.camState.yaw;
-    let bestScore = spec.range + 1;
-    const camFwdX = Math.sin(this.camState.yaw);
-    const camFwdZ = Math.cos(this.camState.yaw);
-    for (const ped of this.peds) {
-      if (!ped.alive) continue;
-      const dx = ped.x - this.player.x;
-      const dz = ped.z - this.player.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > spec.range || dist < 0.3) continue;
-      const dot = (dx * camFwdX + dz * camFwdZ) / dist;
-      if (dot > 0.91 && dist < bestScore) {
-        bestScore = dist;
-        aimYaw = Math.atan2(dx, dz);
+    let usedLockAim = false;
+    if (this.lockedTarget) {
+      if (this.lockedTarget.kind === 'ped') {
+        const lp = this.peds.find((p) => p.id === this.lockedTarget?.id && p.alive);
+        if (lp) {
+          const distL = Math.hypot(lp.x - this.player.x, lp.z - this.player.z);
+          if (distL <= spec.range * 1.25 && distL > 0.2) {
+            aimYaw = Math.atan2(lp.x - this.player.x, lp.z - this.player.z);
+            usedLockAim = true;
+          }
+        } else {
+          this.lockedTarget = null;
+        }
+      } else if (this.lockedTarget.kind === 'vehicle') {
+        const lv = this.vehicles.find((veh) => veh.id === this.lockedTarget?.id && !veh.destroyed);
+        if (lv) {
+          const distL = Math.hypot(lv.x - this.player.x, lv.z - this.player.z);
+          if (distL <= spec.range * 1.25 && distL > 0.4) {
+            aimYaw = Math.atan2(lv.x - this.player.x, lv.z - this.player.z);
+            usedLockAim = true;
+          }
+        } else {
+          this.lockedTarget = null;
+        }
+      }
+    }
+
+    if (!usedLockAim) {
+      let bestScore = spec.range + 1;
+      const camFwdX = Math.sin(this.camState.yaw);
+      const camFwdZ = Math.cos(this.camState.yaw);
+      for (const ped of this.peds) {
+        if (!ped.alive) continue;
+        const dx = ped.x - this.player.x;
+        const dz = ped.z - this.player.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > spec.range || dist < 0.3) continue;
+        const dot = (dx * camFwdX + dz * camFwdZ) / dist;
+        if (dot > 0.91 && dist < bestScore) {
+          bestScore = dist;
+          aimYaw = Math.atan2(dx, dz);
+        }
       }
     }
 
@@ -3925,6 +4331,12 @@ export class GhanaWorldEngine {
 
   private damagePed(ped: PedActor, damage: number, dirX: number, dirZ: number, heavy = false) {
     if (!ped.alive) return;
+    this.lastDamagedTarget = { kind: 'ped', id: ped.id, timer: 4.5 };
+    this.audio.playBulletImpactFlesh();
+    if (ped.hp === ped.maxHp || Math.random() < 0.42) {
+      this.audio.playPersonShout(ped.personality === 'civilian' ? 'panic' : 'pain');
+    }
+
     let rem = damage;
     if (ped.armor > 0) {
       const absorbed = Math.min(ped.armor, rem * 0.5);
@@ -4260,8 +4672,12 @@ export class GhanaWorldEngine {
           this.spawnParticle(proj.x, proj.y, proj.z, (Math.random() - 0.5) * 4, 2.5, (Math.random() - 0.5) * 4, 0xfef08a, 0.26, 0.28);
 
           // Player shooting an occupied car's driver through windshield/cab!
+          if (proj.fromPlayer) {
+            this.lastDamagedTarget = { kind: 'vehicle', id: v.id, timer: 4.5 };
+          }
           if (proj.fromPlayer && v.hasDriver && !v.driverEliminated && proj.y >= v.y + 0.72) {
             v.driverHp -= Math.round(proj.damage * 1.15);
+            this.audio.playBulletImpactFlesh();
             this.spawnParticle(v.x, v.y + 1.25, v.z, (Math.random() - 0.5) * 3, 2.5, (Math.random() - 0.5) * 3, 0xef4444, 0.32, 0.4);
             this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 8);
             if (v.driverHp <= 0) {
@@ -4270,6 +4686,7 @@ export class GhanaWorldEngine {
               v.isPoliceChaser = false;
               this.kills += 1;
               this.player.cash += 150;
+              this.audio.playPersonShout('pain');
               this.audio.playPickup();
               this.stuntBanner = `DRIVER ELIMINATED +₵150 — CAR READY TO STEAL!`;
               this.stuntBannerTimer = 2.6;
@@ -4348,8 +4765,20 @@ export class GhanaWorldEngine {
       : Math.sin(this.elapsedSec * 2.4) * 0.012;
     rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.92 + bobY, 16, dt);
 
-    const targetTorsoX = staggered ? -0.32 : sprinting ? 0.18 : aiming ? 0.06 : 0;
+    const targetTorsoX = staggered ? -0.32 : sprinting ? 0.24 : aiming ? 0.08 : 0;
     rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, targetTorsoX, 14, dt);
+    rig.headGroup.rotation.y = THREE.MathUtils.damp(
+      rig.headGroup.rotation.y,
+      moving ? Math.sin(walkCycle * 0.5) * 0.06 : Math.sin(this.elapsedSec * 1.1) * 0.05,
+      8,
+      dt,
+    );
+    rig.headGroup.rotation.x = THREE.MathUtils.damp(
+      rig.headGroup.rotation.x,
+      sprinting ? -0.14 : staggered ? -0.22 : 0,
+      10,
+      dt,
+    );
 
     const targetLLeg = !grounded ? -0.45 : stride * legAmp;
     const targetRLeg = !grounded ? 0.32 : -stride * legAmp;
@@ -4530,6 +4959,9 @@ export class GhanaWorldEngine {
 
   private updateSceneVisuals(dt: number) {
     this.riverShaderUniforms.uTime.value = this.elapsedSec;
+    if (this.sky) {
+      this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
+    }
     if (!this.activeInterior) {
       this.updateShadowFrustumCenter();
     } else {
@@ -4600,6 +5032,8 @@ export class GhanaWorldEngine {
         ped.rig.group.visible = true;
 
         if (!ped.alive) {
+          if (ped.rig.targetMarker) ped.rig.targetMarker.visible = false;
+          if (ped.rig.lockMarker) ped.rig.lockMarker.visible = false;
           ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z) + 0.16, ped.z);
           ped.rig.group.rotation.y = ped.heading;
           ped.rig.group.rotation.x = THREE.MathUtils.damp(ped.rig.group.rotation.x, -Math.PI / 2, 12, dt);
@@ -4609,6 +5043,22 @@ export class GhanaWorldEngine {
         ped.rig.group.rotation.x = 0;
         ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z), ped.z);
         ped.rig.group.rotation.y = ped.heading;
+
+        const isMissionTarget = ped.missionLevel === this.missionState.levelNumber;
+        const isLockedPed = this.lockedTarget?.kind === 'ped' && this.lockedTarget.id === ped.id;
+        if (ped.rig.targetMarker) {
+          ped.rig.targetMarker.visible = isMissionTarget || ped.hostile;
+          if (ped.rig.targetMarker.visible) {
+            ped.rig.targetMarker.rotation.y = this.elapsedSec * 3.0;
+            ped.rig.targetMarker.position.y = 2.45 + Math.sin(this.elapsedSec * 5.2 + ped.id) * 0.12;
+          }
+        }
+        if (ped.rig.lockMarker) {
+          ped.rig.lockMarker.visible = isLockedPed;
+          if (isLockedPed) {
+            ped.rig.lockMarker.rotation.y = -this.elapsedSec * 4.5;
+          }
+        }
 
         if (distSq < 78 * 78) {
           this.animateCharacterRig(
@@ -4657,6 +5107,22 @@ export class GhanaWorldEngine {
         rig.driverHead.visible = v.hasDriver && !v.driverEliminated && !v.isPlayerDriven && !v.destroyed;
         rig.group.position.set(v.x, v.y, v.z);
         rig.group.rotation.y = v.heading;
+
+        const isEnemyVeh = !v.destroyed && (v.isPoliceChaser || v.id.startsWith('mission-veh-'));
+        const isLockedVeh = !v.destroyed && this.lockedTarget?.kind === 'vehicle' && this.lockedTarget.id === v.id;
+        if (rig.targetMarker) {
+          rig.targetMarker.visible = isEnemyVeh;
+          if (isEnemyVeh) {
+            rig.targetMarker.rotation.y = this.elapsedSec * 3.0;
+            rig.targetMarker.position.y = v.spec.height + 0.95 + Math.sin(this.elapsedSec * 5) * 0.12;
+          }
+        }
+        if (rig.lockMarker) {
+          rig.lockMarker.visible = isLockedVeh;
+          if (isLockedVeh) {
+            rig.lockMarker.rotation.y = -this.elapsedSec * 4.5;
+          }
+        }
 
         const bodyRoll = -v.steerAngle * Math.min(1, Math.abs(v.speed) / 22) * 0.11;
         rig.chassisGroup.rotation.z = THREE.MathUtils.damp(

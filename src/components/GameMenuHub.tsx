@@ -13,6 +13,7 @@ import {
   Play,
   Radio,
   RotateCcw,
+  Search,
   Shield,
   Sliders,
   Sun,
@@ -218,12 +219,26 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
     CHARACTER_PROFILES[mode === 'paused' ? hud.characterId : selectedCharacter].starterWeapon,
   );
   const [showArmorPreview, setShowArmorPreview] = useState<boolean>(false);
+  const [citySearch, setCitySearch] = useState<string>('');
+  const [cityBiomeFilter, setCityBiomeFilter] = useState<'all' | 'coast' | 'forest' | 'volta' | 'savanna'>('all');
 
   const inspectedProfile = CHARACTER_PROFILES[inspectedCharId];
   const inspectedPath = LIFE_PATHS[inspectedProfile.lifePathId];
   const activeProfile = CHARACTER_PROFILES[mode === 'paused' ? hud.characterId : selectedCharacter];
 
   const vehicleRows = useMemo(() => Object.values(VEHICLE_SPECS), []);
+  const filteredCities = useMemo(() => {
+    const q = citySearch.trim().toLowerCase();
+    return GHANA_CITIES.filter((c) => {
+      const biomeOk = cityBiomeFilter === 'all' || c.biome === cityBiomeFilter;
+      const qOk =
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.region.toLowerCase().includes(q) ||
+        c.description.toLowerCase().includes(q);
+      return biomeOk && qOk;
+    });
+  }, [citySearch, cityBiomeFilter]);
 
   const handleInspectCharacter = (id: CharacterId) => {
     setInspectedCharId(id);
@@ -241,7 +256,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   const pages: Array<{ id: HubPageId; label: string; icon: React.ReactNode }> = [
     { id: 'play', label: mode === 'title' ? 'Campaign' : 'Overview', icon: <Play className="w-3.5 h-3.5" /> },
     { id: 'characters', label: '3D Characters', icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'cities', label: 'Ghana Cities', icon: <MapPin className="w-3.5 h-3.5" /> },
+    { id: 'cities', label: `Cities (${GHANA_CITIES.length})`, icon: <MapPin className="w-3.5 h-3.5" /> },
     { id: 'garage', label: 'Garage & Armory', icon: <Car className="w-3.5 h-3.5" /> },
     { id: 'settings', label: 'Settings', icon: <Sliders className="w-3.5 h-3.5" /> },
   ];
@@ -255,10 +270,10 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-30 flex flex-col bg-[#060a14]/88 backdrop-blur-md pointer-events-auto"
+      className="absolute inset-0 z-30 flex flex-col bg-[#060a14]/94 pointer-events-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="Black Star Ghana Menu Hub"
+      aria-label="Open World Menu Hub"
     >
       {/* Top 3-Zone Navigation Bar */}
       <header className="shrink-0 border-b border-white/10 bg-[#080d1a]/95 px-4 sm:px-6 pt-[max(10px,env(safe-area-inset-top))] pb-2.5 landscape:pt-[max(6px,env(safe-area-inset-top))] landscape:pb-1.5">
@@ -266,16 +281,16 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/app-logo.png"
-              alt="Police Game badge crest"
+              alt="Open World badge crest"
               className="w-10 h-10 landscape:w-8 landscape:h-8 rounded-lg object-cover shrink-0 border border-amber-400/40 shadow-md"
             />
             <div className="min-w-0">
               <div className="font-display text-2xl sm:text-3xl landscape:text-xl tracking-wider text-white leading-none truncate">
-                POLICE GAME
+                OPEN WORLD
               </div>
               <div className="text-[11px] landscape:hidden sm:landscape:block text-slate-400 truncate">
                 {mode === 'title'
-                  ? 'Ghana Patrol · 6 Cities · 250+ Ops'
+                  ? `${GHANA_CITIES.length} Cities · 100x Scale · 250+ Police & Free-Roam Ops`
                   : `Lvl ${hud.story.levelNumber} · ${hud.story.rankTitle} · ${hud.district}`}
               </div>
             </div>
@@ -499,7 +514,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       className="px-4 py-2.5 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Navigation className="w-3.5 h-3.5 text-emerald-300" />
-                      <span>6 Cities</span>
+                      <span>{GHANA_CITIES.length} Cities</span>
                     </button>
                   </div>
                 </div>
@@ -722,16 +737,16 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
             </div>
           )}
 
-          {/* PAGE 3: GHANA WORLD & CITIES */}
+          {/* PAGE 3: OPEN WORLD 56 CITIES & REGIONS */}
           {activePage === 'cities' && (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-2xl sm:text-3xl tracking-wider text-white">
-                    6 GHANAIAN CITIES &amp; LANDSCAPES
+                    {GHANA_CITIES.length} OPEN-WORLD CITIES &amp; REGIONS
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-300">
-                    Deploy or fast travel directly to any city across Ghana, or open the interactive satellite map.
+                    Deploy or fast travel directly across a 100× expanded world packed with homes, churches, shops &amp; patrols.
                   </p>
                 </div>
                 {mode === 'paused' && (
@@ -746,8 +761,38 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {GHANA_CITIES.map((city) => {
+              {/* City Search & Biome Filter Bar */}
+              <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={citySearch}
+                    onChange={(e) => setCitySearch(e.target.value)}
+                    placeholder={`Search ${GHANA_CITIES.length} cities or regions...`}
+                    className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#080d1a] border border-white/15 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {(['all', 'coast', 'forest', 'volta', 'savanna'] as const).map((biome) => (
+                    <button
+                      key={biome}
+                      type="button"
+                      onClick={() => setCityBiomeFilter(biome)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize whitespace-nowrap shrink-0 cursor-pointer ${
+                        cityBiomeFilter === biome
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-[#080d1a] border border-white/12 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {biome === 'all' ? `All (${GHANA_CITIES.length})` : biome}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredCities.map((city) => {
                   const info = CITY_HIGHLIGHTS[city.id];
                   return (
                     <div
@@ -757,18 +802,18 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                            {info?.subtitle ?? 'Ghana Region'}
+                            {info?.subtitle ?? city.region}
                           </span>
                           <span
                             className="w-3 h-3 rounded-full shrink-0"
-                            style={{ backgroundColor: info?.color ?? '#facc15' }}
+                            style={{ backgroundColor: info?.color ?? city.color }}
                           />
                         </div>
                         <h3 className="font-display text-2xl tracking-wider text-white">{city.name}</h3>
-                        <p className="text-xs text-slate-300 mt-1">{info?.landmarks}</p>
+                        <p className="text-xs text-slate-300 mt-1">{info?.landmarks ?? city.description}</p>
                         <div className="mt-2.5 pt-2.5 border-t border-white/10 text-[11px] text-slate-400">
                           <span className="text-emerald-300 font-semibold">Enterables: </span>
-                          {info?.enterables}
+                          {info?.enterables ?? 'Community Church · Residential Homes · Chop Bar · Armory · Bank'}
                         </div>
                       </div>
 
@@ -1237,7 +1282,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         CAREER &amp; PROGRESS STATS
                       </h3>
                       <p className="text-xs text-slate-400">
-                        Live statistics for your current Black Star: Ghana session.
+                        Live statistics for your current Open World session.
                       </p>
                     </div>
 

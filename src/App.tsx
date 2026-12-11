@@ -298,6 +298,7 @@ export default function App() {
           onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
           onHorn={() => engineRef.current?.triggerHorn()}
           onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
+          onUnlockTarget={() => engineRef.current?.unlockTarget()}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
         />
       )}

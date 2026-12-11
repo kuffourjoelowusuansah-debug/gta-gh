@@ -668,10 +668,10 @@ export const LIFE_PATHS: Record<LifePathId, LifePathConfig> = {
   },
   freeroam: {
     id: 'freeroam',
-    title: 'Ghana Free Roam',
-    subtitle: 'All 6 Cities, Markets & Landscapes Open',
+    title: 'Open World Free Roam',
+    subtitle: 'All 56 Cities, Churches, Homes & Highways Open',
     summary:
-      'Explore Accra, Kumasi, Tamale, Takoradi, Tema, and Aburi Highlands freely — enter buildings, trade at markets, or cause chaos.',
+      'Explore 56+ cities across the 100x expanded world — enter churches, banks, and restaurants, cruise regional highways, or run endless ops.',
     startingCash: 5000,
     startingDistrict: 'Osu Oxford St · Accra',
     startingTime: 'golden',
@@ -758,6 +758,22 @@ const CRIME_HOTSPOTS: Array<{
   { cityId: 'takoradi', locationName: 'Western Rail & Oil Yard · Takoradi', x: -418, z: 356, preferredTypes: ['heist-stop', 'crime-lord'] },
   { cityId: 'tamale', locationName: 'Tamale Central Plaza', x: 0, z: -425, preferredTypes: ['gang-bust', 'crime-lord'] },
   { cityId: 'tamale', locationName: 'Tamale Northern Highway', x: 0, z: -345, preferredTypes: ['highway-chase', 'street-brawl'] },
+  // Regional Hotspots across expanded 50+ cities
+  { cityId: 'kasoa', locationName: 'Kasoa Highway Plaza', x: -1200, z: 1000, preferredTypes: ['highway-chase', 'gang-bust'] },
+  { cityId: 'cape-coast', locationName: 'Cape Coast Marine Ave', x: -3400, z: 3200, preferredTypes: ['crime-lord', 'heist-stop'] },
+  { cityId: 'elmina', locationName: 'Elmina Harbour Square', x: -4500, z: 3200, preferredTypes: ['gang-bust', 'street-brawl'] },
+  { cityId: 'east-legon', locationName: 'East Legon Estates', x: 1200, z: 1000, preferredTypes: ['heist-stop', 'crime-lord'] },
+  { cityId: 'koforidua', locationName: 'Koforidua Central Plaza', x: -1200, z: -1000, preferredTypes: ['gang-bust', 'street-brawl'] },
+  { cityId: 'ho', locationName: 'Ho Highland Blvd', x: 3400, z: -1000, preferredTypes: ['crime-lord', 'highway-chase'] },
+  { cityId: 'sogakope', locationName: 'Sogakope Crossing', x: 3400, z: 1000, preferredTypes: ['highway-chase', 'heist-stop'] },
+  { cityId: 'sunyani', locationName: 'Sunyani Civic Square', x: -4500, z: -1000, preferredTypes: ['gang-bust', 'crime-lord'] },
+  { cityId: 'obuasi', locationName: 'Obuasi Gold District', x: -3400, z: 1000, preferredTypes: ['heist-stop', 'crime-lord'] },
+  { cityId: 'techiman', locationName: 'Techiman Mega Crossroads', x: -3400, z: -2000, preferredTypes: ['highway-chase', 'street-brawl'] },
+  { cityId: 'wa', locationName: 'Wa Upper West Plaza', x: -5600, z: -4400, preferredTypes: ['crime-lord', 'gang-bust'] },
+  { cityId: 'bolgatanga', locationName: 'Bolgatanga Red Plaza', x: 1200, z: -4400, preferredTypes: ['gang-bust', 'heist-stop'] },
+  { cityId: 'yendi', locationName: 'Yendi Royal Square', x: 3400, z: -3200, preferredTypes: ['street-brawl', 'crime-lord'] },
+  { cityId: 'aflao', locationName: 'Aflao Border Terminal', x: 5600, z: 1000, preferredTypes: ['heist-stop', 'highway-chase'] },
+  { cityId: 'tarkwa', locationName: 'Tarkwa Mining Depot', x: -4500, z: 2000, preferredTypes: ['heist-stop', 'gang-bust'] },
 ];
 
 const CRIME_LORD_NAMES = [
@@ -778,7 +794,7 @@ export function getPoliceMission(
   lifePathId: LifePathId = 'enforcer',
 ): import('./types').PoliceMissionSpec {
   const lvl = Math.max(1, Math.floor(level));
-  // First 3 levels stay close to Accra for immediate action; then rotate seamlessly across all 6 cities!
+  // First 3 levels stay close to Accra for immediate action; then rotate seamlessly across all cities!
   const hotspotIdx =
     lvl <= 3
       ? (lvl - 1) % 4

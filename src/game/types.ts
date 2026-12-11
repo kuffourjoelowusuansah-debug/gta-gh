@@ -20,13 +20,16 @@ export type VehicleKind =
   | 'superbike';
 
 export interface TargetHudInfo {
-  id: string | number;
+  id?: string | number;
   name: string;
-  kind: 'enemy' | 'boss' | 'ped' | 'vehicle';
-  hp: number;
-  maxHp: number;
+  kind: 'ped' | 'vehicle';
+  health: number;
+  maxHealth: number;
   distance: number;
-  isHostile?: boolean;
+  isMissionTarget: boolean;
+  isBoss: boolean;
+  isHostile: boolean;
+  isLocked: boolean;
 }
 
 export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun' | 'rifle';
@@ -238,7 +241,19 @@ export interface VehicleState {
   driverPersonality: 'civilian' | 'armed' | 'police';
 }
 
-export type ShopType = 'armory' | 'safehouse' | 'club' | 'bank' | 'chopbar' | 'garage';
+export type ShopType = 'armory' | 'safehouse' | 'club' | 'bank' | 'chopbar' | 'garage' | 'church';
+
+export interface CityTeleportTarget {
+  id: string;
+  name: string;
+  region: string;
+  biome: 'coast' | 'forest' | 'volta' | 'savanna';
+  color: string;
+  x: number;
+  z: number;
+  heading: number;
+  description: string;
+}
 
 export interface BuildingCollider {
   id: string;
@@ -260,7 +275,9 @@ export interface BuildingCollider {
     | 'mosque'
     | 'arch'
     | 'market'
-    | 'palace';
+    | 'palace'
+    | 'house'
+    | 'church';
   color: number;
   accentColor: number;
   label?: string;

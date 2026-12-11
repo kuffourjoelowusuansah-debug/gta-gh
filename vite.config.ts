@@ -23,10 +23,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Police Game — Ghana Open World',
-          short_name: 'Police Game',
+          name: 'Open World',
+          short_name: 'Open World',
           description:
-            'Open-world Ghana police action across 6 cities with 250+ levels, bank heists, Ghanaian restaurants, driving controls, and 8 3D characters.',
+            'Open World action across 56+ cities with homes, churches, bustling civilians, 250+ levels, bank heists, restaurants, driving controls, and 8 3D characters.',
           theme_color: '#060a14',
           background_color: '#060a14',
           display: 'standalone',

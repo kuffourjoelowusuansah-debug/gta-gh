@@ -1038,6 +1038,101 @@ export function createBuildingGroup(
     group.add(ring, pillar);
   };
 
+  if (b.style === 'house') {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.62 });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: b.accentColor,
+      map: textures.terracottaMap,
+      roughness: 0.68,
+    });
+    const winMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.52,
+      roughness: 0.25,
+    });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.7, d * 0.96), stoneMat);
+    plinth.position.y = 0.35;
+    const wallH = Math.max(3.6, b.height * 0.64);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, wallH, d * 0.88), wallMat);
+    body.position.y = 0.7 + wallH * 0.5;
+    body.castShadow = !isSoftwareGl;
+    body.receiveShadow = true;
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.7, Math.max(2.6, b.height * 0.44), 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 0.7 + wallH + Math.max(1.3, b.height * 0.22);
+
+    const winBand = new THREE.Mesh(new THREE.BoxGeometry(w * 0.895, 1.35, d * 0.6), winMat);
+    winBand.position.y = 0.7 + wallH * 0.56;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, 2.35, d * 0.895), woodMat);
+    door.position.set(0, 1.85, 0);
+
+    const veranda = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, 0.22, d * 0.98), roofMat);
+    veranda.position.y = 3.2;
+
+    group.add(plinth, body, roof, winBand, door, veranda);
+    addDoorMarker();
+    return group;
+  }
+
+  if (b.style === 'church') {
+    const creamMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.55 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: b.accentColor,
+      emissive: b.accentColor,
+      emissiveIntensity: 0.88,
+      roughness: 0.2,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.45,
+      metalness: 0.85,
+      roughness: 0.2,
+    });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
+
+    const steps = new THREE.Mesh(new THREE.BoxGeometry(w * 0.98, 0.8, d * 0.98), stoneMat);
+    steps.position.y = 0.4;
+    const naveH = Math.max(6.2, b.height * 0.52);
+    const nave = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, naveH, d * 0.82), creamMat);
+    nave.position.y = 0.8 + naveH * 0.5;
+    nave.castShadow = !isSoftwareGl;
+    nave.receiveShadow = true;
+
+    const naveRoof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.62, 3.8, 4), roofMat);
+    naveRoof.rotation.y = Math.PI / 4;
+    naveRoof.position.y = 0.8 + naveH + 1.9;
+
+    const stainedGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.835, naveH * 0.48, d * 0.56), glassMat);
+    stainedGlass.position.y = 0.8 + naveH * 0.55;
+
+    // Tall Bell Steeple & Spire with 3D Cross
+    const towerW = Math.min(w, d) * 0.34;
+    const towerH = Math.max(10.5, b.height * 0.88);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(towerW, towerH, towerW), creamMat);
+    tower.position.set(0, towerH * 0.5, 0);
+    tower.castShadow = !isSoftwareGl;
+
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(towerW * 0.72, 4.8, 4), roofMat);
+    spire.rotation.y = Math.PI / 4;
+    spire.position.set(0, towerH + 2.4, 0);
+
+    const crossVert = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.0, 0.32), goldMat);
+    crossVert.position.set(0, towerH + 6.1, 0);
+    const crossBar = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.3, 0.3), goldMat);
+    crossBar.position.set(0, towerH + 6.65, 0);
+
+    group.add(steps, nave, naveRoof, stainedGlass, tower, spire, crossVert, crossBar);
+    addDoorMarker();
+    return group;
+  }
+
   if (b.style === 'arch') {
     // Black Star Independence Arch Monument (Accra)
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
@@ -1371,7 +1466,7 @@ export function createInteriorStage(
   const floorColor =
     shopType === 'club'
       ? 0x0f172a
-      : shopType === 'bank'
+      : shopType === 'bank' || shopType === 'church'
         ? 0xe2e8f0
         : shopType === 'chopbar'
           ? 0x78350f
@@ -1379,8 +1474,8 @@ export function createInteriorStage(
   const wallColor =
     shopType === 'club'
       ? 0x1e1b4b
-      : shopType === 'bank'
-        ? 0xf1f5f9
+      : shopType === 'bank' || shopType === 'church'
+        ? 0xf8fafc
         : shopType === 'safehouse'
           ? 0xfef3c7
           : shopType === 'chopbar'
@@ -1645,6 +1740,47 @@ export function createInteriorStage(
     relaxRing.rotation.x = -Math.PI / 2;
     relaxRing.position.set(relaxSpotX, 0.05, relaxSpotZ);
     group.add(relaxRing);
+  } else if (shopType === 'church') {
+    // Peaceful Cathedral Sanctuary with Red Aisle, Wooden Pews, Stained Glass & Altar
+    const carpet = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.04, halfD * 1.55),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.8 }),
+    );
+    carpet.position.set(0, 0.03, 0.5);
+    group.add(carpet);
+
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 });
+    for (const px of [-5.2, 5.2]) {
+      for (let pz = -1.8; pz <= 4.2; pz += 2.0) {
+        const pew = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.9, 0.85), woodMat);
+        pew.position.set(px, 0.45, pz);
+        group.add(pew);
+      }
+    }
+
+    const stainedMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.9,
+    });
+    const stainedWindow = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 0.16), stainedMat);
+    stainedWindow.position.set(0, 3.6, -halfD + 0.35);
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.2 });
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.8, 0.18), goldMat);
+    crossV.position.set(0, 3.6, -halfD + 0.5);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 0.18), goldMat);
+    crossH.position.set(0, 3.9, -halfD + 0.5);
+    group.add(stainedWindow, crossV, crossH);
+
+    relaxSpotX = 0;
+    relaxSpotZ = -1.6;
+    const prayerRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.1, 1.45, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    );
+    prayerRing.rotation.x = -Math.PI / 2;
+    prayerRing.position.set(relaxSpotX, 0.05, relaxSpotZ);
+    group.add(prayerRing);
   } else {
     // Safehouse lounge sofa & bed
     const sofa = new THREE.Mesh(

@@ -24,6 +24,7 @@ import {
   VEHICLE_SPECS,
   WEAPON_ORDER,
   WEAPON_SPECS,
+  WORLD_BOUNDS,
 } from './worldLogic';
 import {
   applyStoryChoiceOutcome,
@@ -65,8 +66,9 @@ test('Accra spawn roads, Volta River, Adomi Arch Bridge, Aburi Highlands, and st
   assert.ok(groundHeightAt(45, -40) > 1.0); // Stunt ramp ramp-accra mid-slope
 });
 
-test('districts and 6 Ghanaian cities map accurately across the full open world', () => {
-  assert.equal(GHANA_CITIES.length, 6);
+test('districts and 56 cities map accurately across the 100x expanded open world', () => {
+  assert.ok(GHANA_CITIES.length >= 56);
+  assert.ok(WORLD_BOUNDS.maxX >= 6500 && WORLD_BOUNDS.minX <= -6500);
   assert.equal(getDistrictName(0, 10), 'Osu Oxford St · Accra');
   assert.equal(getDistrictName(-60, 80), 'Makola Market · Accra');
   assert.equal(getDistrictName(110, 0), 'Independence Sq · Accra');
@@ -79,6 +81,9 @@ test('districts and 6 Ghanaian cities map accurately across the full open world'
   assert.equal(getDistrictName(400, 290), 'Tema Industrial City');
   assert.equal(getDistrictName(400, -260), 'Aburi Highlands');
   assert.equal(getDistrictName(245, -80), 'Adomi Bridge · Volta');
+  assert.ok(getDistrictName(-5600, -4400).includes('Wa'));
+  assert.ok(getDistrictName(-3400, 3200).includes('Cape Coast'));
+  assert.ok(getDistrictName(3400, -1000).includes('Ho'));
 });
 
 test('SpatialIndex and AABB circle collision push actors cleanly out of enterable buildings and market props', () => {
@@ -180,6 +185,8 @@ test('Ghana collectibles, vehicles (including taxis, trotros, and occupied traff
 
   assert.ok(vehicles.some((v) => v.spec.kind === 'taxi'));
   assert.ok(vehicles.some((v) => v.spec.kind === 'trotro'));
+  assert.ok(vehicles.some((v) => v.spec.kind === 'okada' && v.spec.isMotorcycle === true));
+  assert.ok(vehicles.some((v) => v.spec.kind === 'superbike' && v.spec.isMotorcycle === true));
 
   const trafficCars = vehicles.filter((v) => v.isNpcTraffic);
   assert.ok(trafficCars.length >= 10);
@@ -227,7 +234,13 @@ test('Police Game supports 250+ endless police levels, Crime Lords, ranks, and e
 
   const buildings = createWorldBuildings();
   const restaurants = buildings.filter((b) => b.enterable && b.shopType === 'chopbar');
-  assert.ok(restaurants.length >= 5, 'Expected enterable restaurants across Ghana cities');
+  assert.ok(restaurants.length >= 5, 'Expected enterable restaurants across cities');
+
+  const churches = buildings.filter((b) => b.enterable && b.shopType === 'church');
+  assert.ok(churches.length >= 20, 'Expected enterable churches across cities');
+
+  const houses = buildings.filter((b) => b.style === 'house');
+  assert.ok(houses.length >= 150, 'Expected dense residential homes across cities');
 });
 
 test('camera-relative movement remains invariant and 5 weapons are configured', () => {

@@ -1,5 +1,6 @@
 import type {
   BuildingCollider,
+  CityTeleportTarget,
   CollectibleItem,
   PropCollider,
   RoadSegment,
@@ -11,41 +12,111 @@ import type {
   WeaponSpec,
 } from './types';
 
-// Black Star: Ghana Open World Coordinate System (meters)
-//   X: West (-620) to East (+600)
-//   Z: North (-620) to South (+600)
-// 6 Major Cities & Landscapes:
-//   1. Accra (Osu, Makola, Circle, Black Star Sq): X in [-185, +185], Z in [-185, +185]
-//   2. Kumasi (Adum, Kejetia, Manhyia):           X in [-570, -220], Z in [-195, +195]
-//   3. Tamale (Savanna Metro & Central Mosque):   X in [-210, +210], Z in [-580, -250]
-//   4. Takoradi (Western Metro & Market Circle):  X in [-570, -210], Z in [+250, +560]
-//   5. Tema (Industrial City & Container Hub):    X in [+285, +565], Z in [+150, +540]
-//   6. Aburi Highlands & Volta Adomi Bridge:      X in [+285, +565], Z in [-520, +110]
-//   Volta River Channel: X in [218, 272], Z in [-620, +600] (crossed at Adomi Bridge Z=-80 & Lower Volta Bridge Z=+160)
+// Open World Coordinate System (meters) — 13,000m x 13,000m (100x+ expanded area)
+//   X: West (-6500) to East (+6500)
+//   Z: North (-6500) to South (+6500)
+//   56 Named Cities across 4 Biomes (Coast, Forest, Volta/Eastern, Northern Savanna)
+//   Core 6 Flagship Cities remain anchored at original coordinates for seamless campaign/test continuity.
 
 export const WORLD_BOUNDS = {
-  minX: -610,
-  maxX: 590,
-  minZ: -610,
-  maxZ: 590,
+  minX: -6500,
+  maxX: 6500,
+  minZ: -6500,
+  maxZ: 6500,
 };
 
-export interface CityTeleportTarget {
+interface SatelliteCitySeed {
   id: string;
   name: string;
-  subtitle: string;
+  region: string;
+  biome: CityTeleportTarget['biome'];
+  color: string;
   x: number;
   z: number;
+  description: string;
 }
 
-export const GHANA_CITIES: CityTeleportTarget[] = [
-  { id: 'accra', name: 'Accra Central', subtitle: 'Osu, Makola & Black Star Sq', x: 8, z: 8 },
-  { id: 'kumasi', name: 'Kumasi', subtitle: 'Adum & Kejetia Mega-Market', x: -332, z: 12 },
-  { id: 'tamale', name: 'Tamale', subtitle: 'Northern Savanna Metropolis', x: 12, z: -428 },
-  { id: 'takoradi', name: 'Takoradi', subtitle: 'Western Rail & Market Circle', x: -332, z: 352 },
-  { id: 'tema', name: 'Tema', subtitle: 'Industrial & Container City', x: 372, z: 292 },
-  { id: 'aburi', name: 'Aburi Highlands', subtitle: 'Akuapem Ridge & Adomi Bridge', x: 372, z: -252 },
+const SATELLITE_CITIES: SatelliteCitySeed[] = [
+  // Southern Coast & Greater Accra Metro (14)
+  { id: 'kasoa', name: 'Kasoa', region: 'Central · Metro', biome: 'coast', color: '#38bdf8', x: -1200, z: 1000, description: 'Bustling western gateway markets, estates & community churches.' },
+  { id: 'winneba', name: 'Winneba', region: 'Central · Coast', biome: 'coast', color: '#0ea5e9', x: -2300, z: 2000, description: 'Coastal fishing quarters, university hills & parish chapels.' },
+  { id: 'cape-coast', name: 'Cape Coast', region: 'Central · Capital', biome: 'coast', color: '#0284c7', x: -3400, z: 3200, description: 'Historic seaside avenues, castles, cathedrals & residential ridges.' },
+  { id: 'elmina', name: 'Elmina', region: 'Central · Harbour', biome: 'coast', color: '#06b6d4', x: -4500, z: 3200, description: 'Atlantic harbourfront homes, bay markets & twin-tower church.' },
+  { id: 'mankessim', name: 'Mankessim', region: 'Central · Market', biome: 'coast', color: '#f59e0b', x: -2300, z: 3200, description: 'Major coastal junction hub packed with shops, homes & buses.' },
+  { id: 'saltpond', name: 'Saltpond', region: 'Central · Coast', biome: 'coast', color: '#38bdf8', x: -3400, z: 4400, description: 'Breezy Atlantic streets, colonial bungalows & chapel square.' },
+  { id: 'axim', name: 'Axim', region: 'Western · Coast', biome: 'coast', color: '#14b8a6', x: -5600, z: 4400, description: 'Lush palm coastline neighborhoods & maritime trading depot.' },
+  { id: 'tarkwa', name: 'Tarkwa', region: 'Western · Mining', biome: 'coast', color: '#eab308', x: -4500, z: 2000, description: 'Goldfield boomtown with banks, crew houses & hilltop parish.' },
+  { id: 'prestea', name: 'Prestea', region: 'Western · Goldfields', biome: 'coast', color: '#d97706', x: -5600, z: 2000, description: 'Rainforest mining blocks, markets & community residences.' },
+  { id: 'madina', name: 'Madina', region: 'Greater Accra · North', biome: 'coast', color: '#fb7185', x: 1200, z: -1000, description: 'Dense northern Accra market grid, chapels & apartment homes.' },
+  { id: 'east-legon', name: 'East Legon', region: 'Greater Accra · Estates', biome: 'coast', color: '#f43f5e', x: 1200, z: 1000, description: 'Tree-lined villas, restaurants, banks & modern cathedrals.' },
+  { id: 'dansoman', name: 'Dansoman', region: 'Greater Accra · West', biome: 'coast', color: '#fb923c', x: -1200, z: 2000, description: 'Sprawling family estates, corner markets & lively avenues.' },
+  { id: 'spintex', name: 'Spintex', region: 'Greater Accra · Commerce', biome: 'coast', color: '#22c55e', x: 2300, z: 1000, description: 'Commercial showrooms, residential terraces & highway eateries.' },
+  { id: 'prampram', name: 'Prampram', region: 'Greater Accra · Beach', biome: 'coast', color: '#2dd4bf', x: 3400, z: 2000, description: 'Sunlit seaside homes, coastal chapels & ocean boulevard.' },
+
+  // Volta & Eastern Ridge (12)
+  { id: 'ada-foah', name: 'Ada Foah', region: 'Greater Accra · Estuary', biome: 'volta', color: '#14b8a6', x: 4500, z: 2000, description: 'Volta estuary palm avenues, river lodges & island parish.' },
+  { id: 'sogakope', name: 'Sogakope', region: 'Volta · Crossing', biome: 'volta', color: '#10b981', x: 3400, z: 1000, description: 'Volta riverside resorts, chop bars & bustling crossing square.' },
+  { id: 'keta', name: 'Keta', region: 'Volta · Lagoon', biome: 'volta', color: '#06b6d4', x: 5600, z: 2000, description: 'Lagoonfront residences, cathedral spires & fort plazas.' },
+  { id: 'akatsi', name: 'Akatsi', region: 'Volta · South', biome: 'volta', color: '#22c55e', x: 4500, z: 1000, description: 'Southern Volta market town lined with homes & chapels.' },
+  { id: 'aflao', name: 'Aflao', region: 'Volta · Border', biome: 'volta', color: '#eab308', x: 5600, z: 1000, description: 'Eastern border trade metropolis, customs depot & busy plazas.' },
+  { id: 'ho', name: 'Ho', region: 'Volta · Capital', biome: 'volta', color: '#10b981', x: 3400, z: -1000, description: 'Oxygen City nestled against mountain slopes with churches & banks.' },
+  { id: 'hohoe', name: 'Hohoe', region: 'Volta · Highlands', biome: 'volta', color: '#059669', x: 4500, z: -2000, description: 'Highland forest town near scenic cascades, homes & schools.' },
+  { id: 'kpando', name: 'Kpando', region: 'Volta · Lakefront', biome: 'volta', color: '#0d9488', x: 2300, z: -2000, description: 'Volta Lake hillside town with cozy houses & ridge church.' },
+  { id: 'akosombo', name: 'Akosombo', region: 'Eastern · Dam Ridge', biome: 'volta', color: '#0ea5e9', x: 1200, z: -2000, description: 'Hydroelectric gorge overlooks, terraced estates & chapel.' },
+  { id: 'koforidua', name: 'Koforidua', region: 'Eastern · Capital', biome: 'volta', color: '#16a34a', x: -1200, z: -1000, description: 'Bead-market capital surrounded by emerald hills & churches.' },
+  { id: 'nkawkaw', name: 'Nkawkaw', region: 'Eastern · Scarp', biome: 'volta', color: '#84cc16', x: -2300, z: -1000, description: 'Kwahu escarpment corridor town full of restaurants & homes.' },
+  { id: 'mpraeso', name: 'Mpraeso', region: 'Eastern · Kwahu', biome: 'volta', color: '#65a30d', x: -1200, z: -2000, description: 'Cool mountain-crest town with villas, churches & lodges.' },
+
+  // Ashanti, Bono & Forest Belt (12)
+  { id: 'obuasi', name: 'Obuasi', region: 'Ashanti · Gold City', biome: 'forest', color: '#f59e0b', x: -3400, z: 1000, description: 'Famous gold-mining metropolis with fortified banks & estates.' },
+  { id: 'ejisu', name: 'Ejisu', region: 'Ashanti · Heritage', biome: 'forest', color: '#16a34a', x: -2300, z: 0, description: 'Historic Ashanti corridor town with bustling market & homes.' },
+  { id: 'konongo', name: 'Konongo', region: 'Ashanti · East', biome: 'forest', color: '#22c55e', x: -1200, z: 0, description: 'Highway transit town along the Kumasi-Accra trunk road.' },
+  { id: 'mampong', name: 'Mampong', region: 'Ashanti · Scarp', biome: 'forest', color: '#15803d', x: -2300, z: -2000, description: 'Lush scarp ridge town with stone churches & leafy neighborhoods.' },
+  { id: 'bekwai', name: 'Bekwai', region: 'Ashanti · South', biome: 'forest', color: '#4ade80', x: -4500, z: 1000, description: 'Quiet forest crossroads town rich with family houses & diners.' },
+  { id: 'dunkwa', name: 'Dunkwa-on-Offin', region: 'Central · River', biome: 'forest', color: '#ca8a04', x: -3400, z: 2000, description: 'Offin river commercial depot, houses & parish cathedral.' },
+  { id: 'sefwi-wiawso', name: 'Sefwi Wiawso', region: 'Western North · Hills', biome: 'forest', color: '#16a34a', x: -5600, z: 1000, description: 'Hilltop cocoa capital towering above emerald forest roads.' },
+  { id: 'goaso', name: 'Goaso', region: 'Ahafo · Capital', biome: 'forest', color: '#059669', x: -5600, z: 0, description: 'Ahafo timber & cocoa crossroads with lively residential blocks.' },
+  { id: 'sunyani', name: 'Sunyani', region: 'Bono · Capital', biome: 'forest', color: '#10b981', x: -4500, z: -1000, description: 'Clean boulevard city of palms, civic towers & community churches.' },
+  { id: 'berekum', name: 'Berekum', region: 'Bono · West', biome: 'forest', color: '#22c55e', x: -5600, z: -1000, description: 'Western Bono town known for vibrant markets & neighborhood homes.' },
+  { id: 'techiman', name: 'Techiman', region: 'Bono East · Crossroads', biome: 'forest', color: '#f97316', x: -3400, z: -2000, description: 'Central Ghana mega-market & regional highway interchange.' },
+  { id: 'wenchi', name: 'Wenchi', region: 'Bono · North', biome: 'forest', color: '#84cc16', x: -4500, z: -2000, description: 'Northern forest border town lined with red-roof homes & church.' },
+
+  // Northern & Upper Savanna (12)
+  { id: 'kintampo', name: 'Kintampo', region: 'Bono East · Falls', biome: 'savanna', color: '#f59e0b', x: -2300, z: -3200, description: 'Heart-of-Ghana plateau hub with highway diners & lodges.' },
+  { id: 'damongo', name: 'Damongo', region: 'Savannah · Capital', biome: 'savanna', color: '#ea580c', x: -3400, z: -3200, description: 'Gateway to Mole savanna plains, red-earth homes & parish church.' },
+  { id: 'bole', name: 'Bole', region: 'Savannah · West', biome: 'savanna', color: '#d97706', x: -5600, z: -3200, description: 'Western savanna frontier outpost with mosques, homes & markets.' },
+  { id: 'salaga', name: 'Salaga', region: 'Savannah · East', biome: 'savanna', color: '#b45309', x: 1200, z: -3200, description: 'Historic caravan crossroads with baobab plazas & clay villas.' },
+  { id: 'yendi', name: 'Yendi', region: 'Northern · East', biome: 'savanna', color: '#f97316', x: 3400, z: -3200, description: 'Royal Dagbon city of palace grounds, churches & market stalls.' },
+  { id: 'bimbilla', name: 'Bimbilla', region: 'Northern · Nanumba', biome: 'savanna', color: '#eab308', x: 4500, z: -3200, description: 'Eastern savanna farming hub with spacious residential compounds.' },
+  { id: 'dambai', name: 'Dambai', region: 'Oti · Capital', biome: 'savanna', color: '#f59e0b', x: 2300, z: -3200, description: 'Oti riverside capital with ferry plaza, houses & chapels.' },
+  { id: 'wa', name: 'Wa', region: 'Upper West · Capital', biome: 'savanna', color: '#dc2626', x: -5600, z: -4400, description: 'Upper West capital blending mud-brick palaces, banks & churches.' },
+  { id: 'tumu', name: 'Tumu', region: 'Upper West · North', biome: 'savanna', color: '#f97316', x: -3400, z: -5600, description: 'Far-north savanna crossroads town surrounded by baobab groves.' },
+  { id: 'bolgatanga', name: 'Bolgatanga', region: 'Upper East · Capital', biome: 'savanna', color: '#ef4444', x: 1200, z: -4400, description: 'Red-granite savanna hub famous for crafts, churches & markets.' },
+  { id: 'navrongo', name: 'Navrongo', region: 'Upper East · Plains', biome: 'savanna', color: '#f59e0b', x: -1200, z: -4400, description: 'Historic mud-earth cathedral city on the northern plains.' },
+  { id: 'bawku', name: 'Bawku', region: 'Upper East · Frontier', biome: 'savanna', color: '#e11d48', x: 4500, z: -5600, description: 'Northeastern border trade town bustling with markets & patrols.' },
 ];
+
+export const WORLD_CITIES: CityTeleportTarget[] = [
+  { id: 'accra', name: 'Accra Central', region: 'Greater Accra · Capital', biome: 'coast', color: '#f59e0b', x: 8, z: 8, heading: -0.4, description: 'Osu Oxford St, Makola Market, Black Star Sq & residential suburbs' },
+  { id: 'kumasi', name: 'Kumasi', region: 'Ashanti · Capital', biome: 'forest', color: '#eab308', x: -332, z: 12, heading: 0, description: 'Adum, Kejetia Mega-Market, Manhyia & leafy suburbs' },
+  { id: 'tamale', name: 'Tamale', region: 'Northern · Capital', biome: 'savanna', color: '#f97316', x: 12, z: -428, heading: Math.PI, description: 'Northern Savanna Metropolis, Central Mosque & Jubilee Park' },
+  { id: 'takoradi', name: 'Takoradi', region: 'Western · Harbour', biome: 'coast', color: '#06b6d4', x: -332, z: 352, heading: Math.PI / 2, description: 'Western Rail, Market Circle, Harbour & oil depot avenues' },
+  { id: 'tema', name: 'Tema', region: 'Greater Accra · Port', biome: 'coast', color: '#3b82f6', x: 372, z: 292, heading: 0, description: 'Industrial & Container City along the Atlantic motorway' },
+  { id: 'aburi', name: 'Aburi Highlands', region: 'Eastern · Mountains', biome: 'volta', color: '#10b981', x: 372, z: -252, heading: 0, description: 'Akuapem Mountain Ridge, Botanical Gardens & Adomi Bridge' },
+  ...SATELLITE_CITIES.map((c) => ({
+    id: c.id,
+    name: c.name,
+    region: c.region,
+    biome: c.biome,
+    color: c.color,
+    x: c.x,
+    z: c.z,
+    heading: 0,
+    description: c.description,
+  })),
+];
+
+export const GHANA_CITIES: CityTeleportTarget[] = WORLD_CITIES;
 
 export const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun', 'rifle'];
 
@@ -240,45 +311,79 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
 };
 
 export const ROAD_SEGMENTS: RoadSegment[] = [
-  // 1. North-South Ghana Spine (Tamale -> Accra -> Takoradi/Tema South Corridor)
-  { x1: 0, z1: -540, x2: 0, z2: 460, width: 15, lanes: 2, name: 'Independence Highway' },
-  { x1: -80, z1: -180, x2: -80, z2: 180, width: 14, lanes: 2, name: 'Osu Oxford Street' },
-  { x1: -155, z1: -180, x2: -155, z2: 180, width: 14, lanes: 2, name: 'Ring Road Central' },
-  { x1: 90, z1: -160, x2: 90, z2: 160, width: 14, lanes: 2, name: 'Black Star Avenue' },
+  // 1. North-South Ghana Spine & Accra Metro Grid
+  { x1: 0, z1: -5900, x2: 0, z2: 5900, width: 15, lanes: 2, name: 'Trans-Ghana North-South Spine' },
+  { x1: -80, z1: -220, x2: -80, z2: 240, width: 14, lanes: 2, name: 'Osu Oxford Street' },
+  { x1: -155, z1: -220, x2: -155, z2: 240, width: 14, lanes: 2, name: 'Ring Road Central' },
+  { x1: 90, z1: -220, x2: 90, z2: 240, width: 14, lanes: 2, name: 'Black Star Avenue' },
+  { x1: -165, z1: -180, x2: 165, z2: -180, width: 12, lanes: 2, name: 'Cantonments Residential Ave' },
+  { x1: -165, z1: 228, x2: 165, z2: 228, width: 12, lanes: 2, name: 'Labadi Beach Residential Rd' },
 
   // 2. East-West Trans-Ghana Highways
-  { x1: -530, z1: 0, x2: 160, z2: 0, width: 15, lanes: 2, name: 'Accra-Kumasi Highway' },
+  { x1: -5900, z1: 0, x2: 160, z2: 0, width: 15, lanes: 2, name: 'Accra-Kumasi-Bono Highway' },
   { x1: -160, z1: -80, x2: 520, z2: -80, width: 14, lanes: 2, name: 'Adomi-Aburi Highway' },
   { x1: -160, z1: 80, x2: 160, z2: 80, width: 13, lanes: 2, name: 'Makola Market Boulevard' },
   { x1: -160, z1: 160, x2: 520, z2: 160, width: 15, lanes: 2, name: 'Accra-Tema Motorway' },
 
-  // 3. Kumasi Mega-City Grid (West: X in -540..-240, Z in -160..+180)
-  { x1: -320, z1: -160, x2: -320, z2: 480, width: 15, lanes: 2, name: 'Adum-Takoradi Express' },
-  { x1: -410, z1: -160, x2: -410, z2: 180, width: 14, lanes: 2, name: 'Kejetia Market Spine' },
-  { x1: -500, z1: -160, x2: -500, z2: 180, width: 13, lanes: 2, name: 'Manhyia Palace Avenue' },
-  { x1: -520, z1: -90, x2: -240, z2: -90, width: 13, lanes: 2, name: 'Prempeh II Street' },
-  { x1: -520, z1: 90, x2: -240, z2: 90, width: 13, lanes: 2, name: 'Bantama High Street' },
-  { x1: -520, z1: 180, x2: 0, z2: 180, width: 14, lanes: 2, name: 'Kumasi South Ring' },
+  // Regional E-W Trunk Corridors linking all 56 cities
+  { x1: -5900, z1: -5600, x2: 5900, z2: -5600, width: 16, lanes: 2, name: 'Upper Frontier Trans-Highway' },
+  { x1: -5900, z1: -4400, x2: 5900, z2: -4400, width: 16, lanes: 2, name: 'Bolga-Wa-Navrongo Express' },
+  { x1: -5900, z1: -3200, x2: 5900, z2: -3200, width: 16, lanes: 2, name: 'Savanna-Oti Corridor' },
+  { x1: -5900, z1: -2000, x2: 5900, z2: -2000, width: 16, lanes: 2, name: 'Volta-Bono Ridge Highway' },
+  { x1: -5900, z1: -1000, x2: 5900, z2: -1000, width: 16, lanes: 2, name: 'Eastern-Ashanti Trunk' },
+  { x1: -5900, z1: 1000, x2: 5900, z2: 1000, width: 16, lanes: 2, name: 'Southern Commerce Motorway' },
+  { x1: -5900, z1: 2000, x2: 5900, z2: 2000, width: 16, lanes: 2, name: 'Coastal Express Boulevard' },
+  { x1: -5900, z1: 3200, x2: 5900, z2: 3200, width: 15, lanes: 2, name: 'Cape Coast-Elmina Marine Pkwy' },
+  { x1: -5900, z1: 4400, x2: 5900, z2: 4400, width: 15, lanes: 2, name: 'Deep Atlantic Coastal Drive' },
 
-  // 4. Tamale Northern Savanna Grid (North: Z in -540..-280)
+  // Regional N-S Trunk Corridors linking all 56 cities
+  { x1: -5600, z1: -5900, x2: -5600, z2: 5900, width: 16, lanes: 2, name: 'Western Frontier Highway' },
+  { x1: -4500, z1: -5900, x2: -4500, z2: 5900, width: 16, lanes: 2, name: 'Sunyani-Elmina Spine' },
+  { x1: -3400, z1: -5900, x2: -3400, z2: 5900, width: 16, lanes: 2, name: 'Cape Coast-Obuasi-Damongo Hwy' },
+  { x1: -2300, z1: -5900, x2: -2300, z2: 5900, width: 16, lanes: 2, name: 'Winneba-Kintampo Highway' },
+  { x1: -1200, z1: -5900, x2: -1200, z2: 5900, width: 16, lanes: 2, name: 'Kasoa-Koforidua-Navrongo Hwy' },
+  { x1: 1200, z1: -5900, x2: 1200, z2: 5900, width: 16, lanes: 2, name: 'East Legon-Akosombo-Bolga Hwy' },
+  { x1: 2300, z1: -5900, x2: 2300, z2: 5900, width: 16, lanes: 2, name: 'Spintex-Kpando-Dambai Express' },
+  { x1: 3400, z1: -5900, x2: 3400, z2: 5900, width: 16, lanes: 2, name: 'Ho-Sogakope-Yendi Spine' },
+  { x1: 4500, z1: -5900, x2: 4500, z2: 5900, width: 16, lanes: 2, name: 'Eastern Volta-Bawku Express' },
+  { x1: 5600, z1: -5900, x2: 5600, z2: 5900, width: 16, lanes: 2, name: 'Aflao-Keta Coastal Border Hwy' },
+
+  // 3. Kumasi Mega-City Grid (West: X in -540..-240, Z in -240..+240)
+  { x1: -320, z1: -240, x2: -320, z2: 520, width: 15, lanes: 2, name: 'Adum-Takoradi Express' },
+  { x1: -410, z1: -240, x2: -410, z2: 240, width: 14, lanes: 2, name: 'Kejetia Market Spine' },
+  { x1: -500, z1: -240, x2: -500, z2: 240, width: 13, lanes: 2, name: 'Manhyia Palace Avenue' },
+  { x1: -540, z1: -90, x2: -240, z2: -90, width: 13, lanes: 2, name: 'Prempeh II Street' },
+  { x1: -540, z1: 90, x2: -240, z2: 90, width: 13, lanes: 2, name: 'Bantama High Street' },
+  { x1: -540, z1: 180, x2: 0, z2: 180, width: 14, lanes: 2, name: 'Kumasi South Ring' },
+  { x1: -540, z1: -185, x2: -240, z2: -185, width: 12, lanes: 2, name: 'Kumasi North Estates Rd' },
+
+  // 4. Tamale Northern Savanna Grid (North: Z in -560..-280)
   { x1: -190, z1: -340, x2: 190, z2: -340, width: 14, lanes: 2, name: 'Tamale Ring South' },
   { x1: -190, z1: -440, x2: 190, z2: -440, width: 14, lanes: 2, name: 'Central Mosque Avenue' },
   { x1: -190, z1: -520, x2: 190, z2: -520, width: 13, lanes: 2, name: 'Bolga Northern Road' },
-  { x1: -110, z1: -530, x2: -110, z2: -340, width: 13, lanes: 2, name: 'Jubilee Park Drive' },
-  { x1: 110, z1: -530, x2: 110, z2: -340, width: 13, lanes: 2, name: 'Tamale Market Street' },
+  { x1: -110, z1: -550, x2: -110, z2: -260, width: 13, lanes: 2, name: 'Jubilee Park Drive' },
+  { x1: 110, z1: -550, x2: 110, z2: -260, width: 13, lanes: 2, name: 'Tamale Market Street' },
 
-  // 5. Takoradi Western Hub & Southern Corridor (South-West: Z in +280..+500)
+  // 5. Takoradi Western Hub & Southern Corridor
   { x1: -520, z1: 340, x2: -220, z2: 340, width: 14, lanes: 2, name: 'Takoradi Market Circle Rd' },
   { x1: -520, z1: 440, x2: 510, z2: 440, width: 15, lanes: 2, name: 'Takoradi-Tema Corridor' },
-  { x1: -430, z1: 280, x2: -430, z2: 500, width: 14, lanes: 2, name: 'Sekondi Rail Boulevard' },
-  { x1: -240, z1: 280, x2: -240, z2: 500, width: 13, lanes: 2, name: 'Western Oil Depot Rd' },
+  { x1: -430, z1: 280, x2: -430, z2: 540, width: 14, lanes: 2, name: 'Sekondi Rail Boulevard' },
+  { x1: -240, z1: 280, x2: -240, z2: 540, width: 13, lanes: 2, name: 'Western Oil Depot Rd' },
 
-  // 6. Aburi Highlands & Tema Industrial City (East of Volta River: X in +300..+530)
-  { x1: 360, z1: -460, x2: 360, z2: 500, width: 15, lanes: 2, name: 'Eastern Volta-Tema Express' },
-  { x1: 480, z1: -280, x2: 480, z2: 480, width: 14, lanes: 2, name: 'Tema Container Parkway' },
+  // 6. Aburi Highlands & Tema Industrial City
+  { x1: 360, z1: -480, x2: 360, z2: 520, width: 15, lanes: 2, name: 'Eastern Volta-Tema Express' },
+  { x1: 480, z1: -320, x2: 480, z2: 520, width: 14, lanes: 2, name: 'Tema Container Parkway' },
   { x1: 320, z1: 290, x2: 520, z2: 290, width: 14, lanes: 2, name: 'Tema Refinery Avenue' },
   { x1: 320, z1: -250, x2: 510, z2: -250, width: 13, lanes: 2, name: 'Aburi Botanical Ridge' },
   { x1: 320, z1: -390, x2: 500, z2: -390, width: 12, lanes: 2, name: 'Akuapem Crest Drive' },
+
+  // 7. Local Neighborhood Loops across all 50 Expanded Cities
+  ...SATELLITE_CITIES.flatMap((c) => [
+    { x1: c.x - 210, z1: c.z - 115, x2: c.x + 210, z2: c.z - 115, width: 12, lanes: 2, name: `${c.name} North Ave` },
+    { x1: c.x - 210, z1: c.z + 115, x2: c.x + 210, z2: c.z + 115, width: 12, lanes: 2, name: `${c.name} South Ave` },
+    { x1: c.x - 115, z1: c.z - 210, x2: c.x - 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} West St` },
+    { x1: c.x + 115, z1: c.z - 210, x2: c.x + 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} East St` },
+  ]),
 ];
 
 export const STUNT_RAMPS: StuntRamp[] = [
@@ -941,25 +1046,197 @@ export function createWorldBuildings(): BuildingCollider[] {
     });
   }
 
-  // --- 7. SAVANNA & BORDER LANDSCAPES (Red mesas & outposts along far west/north) ---
-  const mesas: Array<[number, number, number, number, number]> = [
-    [-565, -480, -340, -260, 26],
-    [-420, -350, -490, -410, 22],
-    [-555, -490, 200, 245, 20],
-    [290, 340, -520, -460, 24],
+  // --- CORE 6 CITIES: RESIDENTIAL HOMES & ENTERABLE COMMUNITY CHURCHES ---
+  const coreSuburbs: Array<{
+    id: string;
+    x1: number;
+    x2: number;
+    z1: number;
+    z2: number;
+    h: number;
+    style: 'house' | 'church';
+    col: number;
+    acc: number;
+    label?: string;
+    enterable?: boolean;
+    shopType?: BuildingCollider['shopType'];
+    dx?: number;
+    dz?: number;
+  }> = [
+    // Accra Church + Suburb Homes (Cantonments & Labadi residential rows)
+    { id: 'accra-church', x1: 22, x2: 58, z1: 182, z2: 214, h: 17, style: 'church', col: 0xf8fafc, acc: 0xf59e0b, label: 'Holy Trinity Cathedral · Accra', enterable: true, shopType: 'church', dx: 18, dz: 198 },
+    { id: 'accra-house-1', x1: -56, x2: -24, z1: 186, z2: 212, h: 7, style: 'house', col: 0xfef3c7, acc: 0xb45309, label: 'Osu Family Home' },
+    { id: 'accra-house-2', x1: -134, x2: -100, z1: 186, z2: 212, h: 7.5, style: 'house', col: 0xe0f2fe, acc: 0x0369a1, label: 'Ring Road Residence' },
+    { id: 'accra-house-3', x1: 112, x2: 148, z1: 186, z2: 212, h: 7, style: 'house', col: 0xdcfce7, acc: 0x15803d, label: 'Labadi Villa Home' },
+    { id: 'accra-house-4', x1: -56, x2: -24, z1: -214, z2: -194, h: 7, style: 'house', col: 0xffedd5, acc: 0xc2410c, label: 'Cantonments Home' },
+    { id: 'accra-house-5', x1: -134, x2: -100, z1: -214, z2: -194, h: 7.5, style: 'house', col: 0xfef9c3, acc: 0xd97706, label: 'Airport Residential Home' },
+    { id: 'accra-house-6', x1: 112, x2: 148, z1: -214, z2: -194, h: 7, style: 'house', col: 0xfce7f3, acc: 0xbe185d, label: 'Ridge Terrace House' },
+    { id: 'accra-house-7', x1: -56, x2: -24, z1: 244, z2: 268, h: 6.5, style: 'house', col: 0xf1f5f9, acc: 0x0f766e, label: 'Osu South Residence' },
+    { id: 'accra-house-8', x1: 22, x2: 58, z1: 244, z2: 268, h: 6.5, style: 'house', col: 0xfde68a, acc: 0x9a3412, label: 'Seaview Family Home' },
+
+    // Kumasi Church + Suburb Homes
+    { id: 'kumasi-church', x1: -390, x2: -346, z1: -234, z2: -198, h: 17, style: 'church', col: 0xf8fafc, acc: 0xeab308, label: 'St. Cyprian Cathedral · Kumasi', enterable: true, shopType: 'church', dx: -338, dz: -216 },
+    { id: 'kumasi-house-1', x1: -302, x2: -262, z1: -232, z2: -200, h: 7.2, style: 'house', col: 0xfef3c7, acc: 0x9a3412, label: 'Adum Estate Home' },
+    { id: 'kumasi-house-2', x1: -480, x2: -436, z1: -232, z2: -200, h: 7, style: 'house', col: 0xdcfce7, acc: 0x166534, label: 'Manhyia Garden House' },
+    { id: 'kumasi-house-3', x1: -390, x2: -346, z1: 196, z2: 226, h: 7, style: 'house', col: 0xe0f2fe, acc: 0x0284c7, label: 'Bantama Family Home' },
+    { id: 'kumasi-house-4', x1: -480, x2: -436, z1: 196, z2: 226, h: 7, style: 'house', col: 0xffedd5, acc: 0xc2410c, label: 'Kejetia Suburb Home' },
+
+    // Tamale Church + Savanna Homes
+    { id: 'tamale-church', x1: 24, x2: 68, z1: -306, z2: -268, h: 16, style: 'church', col: 0xfef9c3, acc: 0xd97706, label: 'Cathedral of Peace · Tamale', enterable: true, shopType: 'church', dx: 18, dz: -286 },
+    { id: 'tamale-house-1', x1: -86, x2: -42, z1: -306, z2: -272, h: 6.5, style: 'house', col: 0xfed7aa, acc: 0x9a3412, label: 'Savanna Courtyard Home' },
+    { id: 'tamale-house-2', x1: -174, x2: -132, z1: -568, z2: -536, h: 6.5, style: 'house', col: 0xfef3c7, acc: 0xb45309, label: 'Tamale North Compound' },
+    { id: 'tamale-house-3', x1: 132, x2: 176, z1: -568, z2: -536, h: 6.5, style: 'house', col: 0xffedd5, acc: 0xc2410c, label: 'Jubilee Estates Home' },
+
+    // Takoradi Church + Harbour Homes
+    { id: 'tadi-church', x1: -502, x2: -454, z1: 458, z2: 496, h: 16, style: 'church', col: 0xf8fafc, acc: 0x0ea5e9, label: 'Star of the Sea Church · Takoradi', enterable: true, shopType: 'church', dx: -446, dz: 476 },
+    { id: 'tadi-house-1', x1: -405, x2: -362, z1: 514, z2: 544, h: 7, style: 'house', col: 0xe0f2fe, acc: 0x0369a1, label: 'Sekondi Hill House' },
+    { id: 'tadi-house-2', x1: -305, x2: -262, z1: 514, z2: 544, h: 7, style: 'house', col: 0xfef3c7, acc: 0xb45309, label: 'Beach Road Residence' },
+
+    // Tema Church + Community Homes
+    { id: 'tema-church', x1: 300, x2: 344, z1: 318, z2: 364, h: 16, style: 'church', col: 0xf8fafc, acc: 0x22c55e, label: 'Good Shepherd Parish · Tema', enterable: true, shopType: 'church', dx: 350, dz: 340 },
+    { id: 'tema-house-1', x1: 388, x2: 432, z1: 458, z2: 490, h: 7, style: 'house', col: 0xf1f5f9, acc: 0x0284c7, label: 'Tema Community 1 House' },
+    { id: 'tema-house-2', x1: 300, x2: 344, z1: 458, z2: 490, h: 7, style: 'house', col: 0xfef3c7, acc: 0xd97706, label: 'Tema Community 2 House' },
+
+    // Aburi Ridge Church + Mountain Homes
+    { id: 'aburi-church', x1: 306, x2: 344, z1: -206, z2: -164, h: 15, style: 'church', col: 0xf8fafc, acc: 0x16a34a, label: 'Akuapem Ridge Chapel', enterable: true, shopType: 'church', dx: 350, dz: -185 },
+    { id: 'aburi-house-1', x1: 392, x2: 436, z1: -446, z2: -412, h: 7, style: 'house', col: 0xdcfce7, acc: 0x15803d, label: 'Botanical Ridge Home' },
   ];
-  mesas.forEach(([x1, x2, z1, z2, h], idx) => {
+
+  for (const s of coreSuburbs) {
     addB({
-      id: `outcrop-${idx}`,
-      minX: x1,
-      maxX: x2,
-      minZ: z1,
-      maxZ: z2,
-      baseY: baseTerrainHeightAt((x1 + x2) * 0.5, (z1 + z2) * 0.5),
-      height: h,
-      style: 'mesa',
-      color: 0xb45309,
-      accentColor: 0x7c2d12,
+      id: s.id,
+      minX: s.x1,
+      maxX: s.x2,
+      minZ: s.z1,
+      maxZ: s.z2,
+      baseY: baseTerrainHeightAt((s.x1 + s.x2) * 0.5, (s.z1 + s.z2) * 0.5),
+      height: s.h,
+      style: s.style,
+      color: s.col,
+      accentColor: s.acc,
+      label: s.label,
+      enterable: s.enterable,
+      shopType: s.shopType,
+      doorX: s.dx,
+      doorZ: s.dz,
+    });
+  }
+
+  // --- 8. 50 EXPANDED CITIES (Houses, Churches, Commercial Towers, Markets, Restaurants, Banks) ---
+  const housePalette: Array<[number, number]> = [
+    [0xfef3c7, 0xb45309],
+    [0xe0f2fe, 0x0369a1],
+    [0xdcfce7, 0x15803d],
+    [0xffedd5, 0xc2410c],
+    [0xfce7f3, 0x9d174d],
+    [0xf1f5f9, 0x334155],
+    [0xfef9c3, 0xa16207],
+  ];
+
+  SATELLITE_CITIES.forEach((city, idx) => {
+    const cx = city.x;
+    const cz = city.z;
+    const bY = baseTerrainHeightAt(cx, cz);
+
+    // 1. Iconic City Church (enterable sanctuary to heal/relax & calm heat)
+    addB({
+      id: `${city.id}-church`,
+      minX: cx + 22,
+      maxX: cx + 68,
+      minZ: cz - 78,
+      maxZ: cz - 32,
+      baseY: bY,
+      height: 17,
+      style: 'church',
+      color: 0xf8fafc,
+      accentColor: city.biome === 'savanna' ? 0xd97706 : city.biome === 'forest' ? 0x16a34a : 0x0ea5e9,
+      label: `${city.name} Grace Cathedral`,
+      enterable: true,
+      shopType: 'church',
+      doorX: cx + 16,
+      doorZ: cz - 55,
+    });
+
+    // 2. Enterable Regional Restaurant / Chopbar OR Commercial Bank / Armory
+    const useBank = idx % 3 === 1;
+    const useArmory = idx % 4 === 2;
+    addB({
+      id: `${city.id}-diner`,
+      minX: cx - 72,
+      maxX: cx - 22,
+      minZ: cz + 24,
+      maxZ: cz + 72,
+      baseY: bY,
+      height: 10,
+      style: 'diner',
+      color: 0xfef3c7,
+      accentColor: 0x16a34a,
+      label: `${city.name} Heritage Restaurant`,
+      enterable: true,
+      shopType: 'chopbar',
+      doorX: cx - 16,
+      doorZ: cz + 48,
+    });
+
+    addB({
+      id: `${city.id}-civic`,
+      minX: cx - 74,
+      maxX: cx - 22,
+      minZ: cz - 82,
+      maxZ: cz - 26,
+      baseY: bY,
+      height: useBank ? 34 : 26,
+      style: useBank ? 'skyscraper' : city.biome === 'savanna' ? 'mosque' : 'artdeco',
+      color: useBank ? 0x1e293b : 0xfde68a,
+      accentColor: useBank ? 0xf59e0b : 0xef4444,
+      label: useBank ? `${city.name} Commercial Bank` : useArmory ? `${city.name} Tactical Post` : `${city.name} Civic Plaza`,
+      enterable: useBank || useArmory,
+      shopType: useBank ? 'bank' : useArmory ? 'armory' : undefined,
+      doorX: cx - 16,
+      doorZ: cz - 54,
+    });
+
+    // 3. Central Market Hall or Skyscraper
+    addB({
+      id: `${city.id}-center`,
+      minX: cx + 22,
+      maxX: cx + 76,
+      minZ: cz + 24,
+      maxZ: cz + 78,
+      baseY: bY,
+      height: idx % 2 === 0 ? 12 : 30,
+      style: idx % 2 === 0 ? 'market' : 'skyscraper',
+      color: idx % 2 === 0 ? 0xc2410c : 0x0f172a,
+      accentColor: 0xfacc15,
+      label: `${city.name} Central Market`,
+    });
+
+    // 4. Eight Residential Neighborhood Houses flanking the town loop roads (cx±115, cz±115)
+    const houseSlots: Array<[number, number, number, number]> = [
+      [cx - 178, cx - 134, cz - 82, cz - 38],
+      [cx - 178, cx - 134, cz + 38, cz + 82],
+      [cx + 134, cx + 178, cz - 82, cz - 38],
+      [cx + 134, cx + 178, cz + 38, cz + 82],
+      [cx - 78, cx - 28, cz - 178, cz - 134],
+      [cx + 28, cx + 78, cz - 178, cz - 134],
+      [cx - 78, cx - 28, cz + 134, cz + 178],
+      [cx + 28, cx + 78, cz + 134, cz + 178],
+    ];
+    houseSlots.forEach(([hx1, hx2, hz1, hz2], hi) => {
+      const [col, acc] = housePalette[(idx + hi) % housePalette.length];
+      addB({
+        id: `${city.id}-house-${hi}`,
+        minX: hx1,
+        maxX: hx2,
+        minZ: hz1,
+        maxZ: hz2,
+        baseY: baseTerrainHeightAt((hx1 + hx2) * 0.5, (hz1 + hz2) * 0.5),
+        height: 6.5 + ((idx + hi) % 3) * 0.7,
+        style: hi === 7 && idx % 2 === 1 ? 'church' : 'house',
+        color: hi === 7 && idx % 2 === 1 ? 0xf8fafc : col,
+        accentColor: acc,
+        label: hi === 7 && idx % 2 === 1 ? `${city.name} Chapel` : `${city.name} Residence`,
+      });
     });
   });
 
@@ -1009,7 +1286,7 @@ export function createWorldProps(): PropCollider[] {
     props.push({ id: `stall-${pid++}`, x: sx, z: sz, radius: 1.4, height: 2.8, kind: 'stall', label });
   }
 
-  // MoMo / Telecom Kiosks across all cities
+  // MoMo / Telecom Kiosks across core cities
   const kiosks: Array<[number, number, string]> = [
     [-12, 16, 'Accra MoMo Kiosk'],
     [13, -18, 'Osu Top-Up Stand'],
@@ -1052,11 +1329,36 @@ export function createWorldProps(): PropCollider[] {
     }
   }
 
-  // Rural Savannah Corridor Trees between Accra and Kumasi (X: -230..-190, Z: -220..+240)
+  // Rural Savannah Corridor Trees between Accra and Kumasi
   for (let z = -200; z <= 220; z += 34) {
     for (const x of [-212, -192, -555]) {
       if (!isClearOfRoads(x, z)) continue;
       props.push({ id: `baobab-cor-${pid++}`, x, z, radius: 1.0, height: 9.0, kind: 'baobab' });
+    }
+  }
+
+  // Props across all 50 Expanded Cities (biome trees, market stalls, MoMo kiosks)
+  for (const city of SATELLITE_CITIES) {
+    const treeKind: PropCollider['kind'] =
+      city.biome === 'savanna' ? 'baobab' : city.biome === 'volta' ? 'pine' : 'palm';
+
+    props.push({ id: `stall-${pid++}`, x: city.x + 14, z: city.z + 16, radius: 1.4, height: 2.8, kind: 'stall', label: `${city.name} Market Stall` });
+    props.push({ id: `kiosk-${pid++}`, x: city.x - 14, z: city.z - 16, radius: 0.85, height: 2.5, kind: 'kiosk', label: `${city.name} MoMo Kiosk` });
+
+    const treeOffsets: Array<[number, number]> = [
+      [-95, -95], [95, -95], [-95, 95], [95, 95],
+      [-196, 0], [196, 0], [0, -196], [0, 196],
+      [-150, -150], [150, -150], [-150, 150], [150, 150],
+    ];
+    for (const [ox, oz] of treeOffsets) {
+      props.push({
+        id: `tree-${pid++}`,
+        x: city.x + ox,
+        z: city.z + oz,
+        radius: treeKind === 'baobab' ? 1.0 : 0.55,
+        height: treeKind === 'baobab' ? 9.2 : 7.8,
+        kind: treeKind,
+      });
     }
   }
 
@@ -1210,6 +1512,10 @@ export function isVoltaBridgeDeck(x: number, z: number): boolean {
     if (Math.abs(z - -80) <= 8.0) return true; // Adomi Arch Bridge
     if (Math.abs(z - 160) <= 8.5) return true; // Lower Volta Bridge
     if (Math.abs(z - 440) <= 8.5) return true; // Southern Volta Causeway
+    // Regional Trans-Highway Bridges over Volta
+    for (const bz of [-5600, -4400, -3200, -2000, -1000, 1000, 2000, 3200, 4400]) {
+      if (Math.abs(z - bz) <= 9.5) return true;
+    }
   }
   return false;
 }
@@ -1236,7 +1542,7 @@ export function groundHeightAt(x: number, z: number): number {
     }
   }
 
-  // 2. Adomi Arch Bridge (Z = -80) & Lower Volta Bridges
+  // 2. Adomi Arch Bridge (Z = -80), Lower Volta Bridges & Regional Crossings
   if (x >= 205 && x <= 285) {
     if (Math.abs(z - -80) <= 8.0) {
       const t = (x - 205) / 80;
@@ -1245,6 +1551,12 @@ export function groundHeightAt(x: number, z: number): number {
     if (Math.abs(z - 160) <= 8.5 || Math.abs(z - 440) <= 8.5) {
       const t = (x - 205) / 80;
       return 0.2 + Math.sin(t * Math.PI) * 2.1;
+    }
+    for (const bz of [-5600, -4400, -3200, -2000, -1000, 1000, 2000, 3200, 4400]) {
+      if (Math.abs(z - bz) <= 9.5) {
+        const t = (x - 205) / 80;
+        return baseTerrainHeightAt(x, z) + Math.sin(t * Math.PI) * 2.4;
+      }
     }
   }
 
@@ -1259,14 +1571,14 @@ export function groundHeightAt(x: number, z: number): number {
   if (x >= -190 && x <= 190 && z >= -190 && z <= 190) {
     return isOnRoad(x, z) ? 0.0 : 0.14;
   }
-  if (x <= -210 && z >= -190 && z <= 520) {
+  if (x <= -210 && x >= -600 && z >= -190 && z <= 520) {
     return isOnRoad(x, z) ? 0.0 : 0.14;
   }
-  if (x >= 285 && z >= 140) {
+  if (x >= 285 && x <= 580 && z >= 140 && z <= 560) {
     return isOnRoad(x, z) ? 0.0 : 0.2;
   }
 
-  return baseTerrainHeightAt(x, z);
+  return isOnRoad(x, z) ? Math.max(0.05, baseTerrainHeightAt(x, z) - 0.1) : baseTerrainHeightAt(x, z);
 }
 
 export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: number; roll: number } {
@@ -1284,30 +1596,49 @@ export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: 
 }
 
 export function getDistrictName(x: number, z: number): string {
-  if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return 'Adomi Bridge · Volta';
-  if (x >= 285 && z < 120) return 'Aburi Highlands';
-  if (x >= 285 && z >= 120) return 'Tema Industrial City';
-  if (z <= -240) {
-    if (z <= -430) return 'Tamale Central';
-    return 'Tamale Savanna';
+  // Core 6 metropolitan areas (exact district precision)
+  if (x >= -590 && x <= 580 && z >= -590 && z <= 570) {
+    if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return 'Adomi Bridge · Volta';
+    if (x >= 285 && z < 120) return 'Aburi Highlands';
+    if (x >= 285 && z >= 120) return 'Tema Industrial City';
+    if (z <= -240) {
+      if (z <= -430) return 'Tamale Central';
+      return 'Tamale Savanna';
+    }
+    if (x <= -210 && z >= 230) {
+      if (x <= -380) return 'Takoradi Market Circle';
+      return 'Takoradi Metro';
+    }
+    if (x <= -210) {
+      if (x <= -385 && Math.abs(z) < 95) return 'Kejetia · Kumasi';
+      if (x <= -420 && z < -80) return 'Manhyia · Kumasi';
+      return 'Adum · Kumasi';
+    }
+    if (x >= 70 && Math.abs(z) < 60) return 'Independence Sq · Accra';
+    if (x >= -110 && x <= -20 && z >= 45 && z <= 130) return 'Makola Market · Accra';
+    if (x >= -115 && x <= 30) return 'Osu Oxford St · Accra';
+    if (x >= -190 && x < -115) return 'Circle Central · Accra';
+    return 'Greater Accra Metro';
   }
-  if (x <= -210 && z >= 230) {
-    if (x <= -380) return 'Takoradi Market Circle';
-    return 'Takoradi Metro';
+
+  // Nearest of the 56 named cities across the 13km Open World
+  let nearest: CityTeleportTarget = WORLD_CITIES[0];
+  let bestDistSq = Infinity;
+  for (let i = 0; i < WORLD_CITIES.length; i++) {
+    const c = WORLD_CITIES[i];
+    const dSq = (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      nearest = c;
+    }
   }
-  if (x <= -210) {
-    if (x <= -385 && Math.abs(z) < 95) return 'Kejetia · Kumasi';
-    if (x <= -420 && z < -80) return 'Manhyia · Kumasi';
-    return 'Adum · Kumasi';
+  if (bestDistSq <= 420 * 420) {
+    return `${nearest.name} · ${nearest.region.split(' · ')[0]}`;
   }
-  if (x >= 70 && Math.abs(z) < 60) return 'Independence Sq · Accra';
-  if (x >= -110 && x <= -20 && z >= 45 && z <= 130) return 'Makola Market · Accra';
-  if (x >= -115 && x <= 30) return 'Osu Oxford St · Accra';
-  if (x >= -190 && x < -115) return 'Circle Central · Accra';
-  return 'Greater Accra Metro';
+  return `${nearest.name} Highway`;
 }
 
-// Fast numeric Spatial Hash Grid so collision queries are O(1) across 250+ buildings and 450+ props
+// Fast overflow-safe Spatial Hash Grid so collision queries stay O(1) across 700+ buildings and 800+ props
 export interface SpatialIndex {
   cellSize: number;
   buildingCells: Map<number, BuildingCollider[]>;
@@ -1317,13 +1648,13 @@ export interface SpatialIndex {
 }
 
 function cellKey(cx: number, cz: number): number {
-  return ((cx + 128) << 10) | (cz + 128);
+  return (cx + 4096) * 8192 + (cz + 4096);
 }
 
 const spatialCache = new WeakMap<BuildingCollider[], SpatialIndex>();
 
 export function buildSpatialIndex(buildings: BuildingCollider[], props: PropCollider[]): SpatialIndex {
-  const cellSize = 64;
+  const cellSize = 96;
   const buildingCells = new Map<number, BuildingCollider[]>();
   const propCells = new Map<number, PropCollider[]>();
 
@@ -2109,14 +2440,14 @@ export function computeStreetRouteWaypoints(
   }
 
   const waypoints: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
-  if (bestStartDist < 48) {
+  if (bestStartDist < 160) {
     waypoints.push(bestStartPt);
   }
   if (Math.abs(bestStartPt.x - bestTargetPt.x) > 14 && Math.abs(bestStartPt.z - bestTargetPt.z) > 14) {
     // Elbow waypoint aligning with the Ghanaian road grid
     waypoints.push({ x: bestTargetPt.x, z: bestStartPt.z });
   }
-  if (bestTargetDist < 48) {
+  if (bestTargetDist < 160) {
     waypoints.push(bestTargetPt);
   }
   waypoints.push({ x: targetX, z: targetZ });
