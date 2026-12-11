@@ -388,6 +388,10 @@ export class GhanaWorldEngine {
     totalCompleted: 0,
     current: getPoliceMission(1, 'enforcer'),
   };
+  private missionCheckpointIndex = 0;
+  private lastCompletedLevel = 0;
+  private lastCompletedTitle = '';
+  private lastMissionRewardCash = 0;
   private player = {
     x: 8.5,
     y: 0.14,
@@ -588,7 +592,7 @@ export class GhanaWorldEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -1494,9 +1498,10 @@ export class GhanaWorldEngine {
 
   private getActiveWaypoint(): { x: number; z: number } | null {
     if (this.customWaypoint) return this.customWaypoint;
+    const checkpoint = this.missionState.current.checkpoints[this.missionCheckpointIndex];
     return {
-      x: this.missionState.current.targetX,
-      z: this.missionState.current.targetZ,
+      x: checkpoint?.x ?? this.missionState.current.targetX,
+      z: checkpoint?.z ?? this.missionState.current.targetZ,
     };
   }
 
@@ -1818,6 +1823,7 @@ export class GhanaWorldEngine {
     const mission = getPoliceMission(level, this.story.lifePathId);
     this.missionState.levelNumber = level;
     this.missionState.current = mission;
+    this.missionCheckpointIndex = 0;
 
     const palette = [0xdc2626, 0xb45309, 0x7c3aed, 0x1e293b];
     for (let i = 0; i < mission.enemyCount; i++) {
@@ -1978,25 +1984,37 @@ export class GhanaWorldEngine {
     this.player.cash += rewardCash;
     this.story.reputation += cleared.rewardRep;
     this.missionState.totalCompleted += 1;
+    this.lastCompletedLevel = cleared.level;
+    this.lastCompletedTitle = cleared.title;
+    this.lastMissionRewardCash = rewardCash;
 
-    const nextLvl = this.missionState.levelNumber + 1;
+    const nextLvl = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, this.missionState.levelNumber + 1);
     const shouldPromptDebrief = cleared.level % 5 === 0;
     this.audio.playPickup();
 
     if (shouldPromptDebrief) {
       this.story.pendingBeat = getPoliceDispatchBeat(cleared.level, cleared);
-      this.spawnPoliceMission(nextLvl);
-      this.phase = 'story-choice';
-      this.keysHeld.clear();
-      this.justPressed.clear();
-      this.onPhaseChange('story-choice');
-      this.emitHud();
-      return;
     }
 
     this.spawnPoliceMission(nextLvl);
     this.stuntBanner = `LVL ${cleared.level} CLEARED +₵${rewardCash.toLocaleString()}! NEXT: LVL ${nextLvl}`;
     this.stuntBannerTimer = 3.2;
+    this.phase = 'mission-complete';
+    this.keysHeld.clear();
+    this.justPressed.clear();
+    this.onPhaseChange('mission-complete');
+    this.emitHud();
+  }
+
+  public continueAfterMission() {
+    if (this.phase !== 'mission-complete') return;
+    if (this.story.pendingBeat) {
+      this.phase = 'story-choice';
+      this.onPhaseChange('story-choice');
+    } else {
+      this.phase = 'playing';
+      this.onPhaseChange('playing');
+    }
     this.emitHud();
   }
 
@@ -2084,10 +2102,10 @@ export class GhanaWorldEngine {
       // --- Accra (Osu, Makola, Circle, Black Star Sq) ---
       { x: 11, z: -8, shirt: 0xe11d48, pants: 0x111827, personality: 'civilian', weapon: 'fists', route: [[11, -56], [11, 48]] },
       { x: -11, z: 24, shirt: 0xfacc15, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-11, -40], [-11, 90]] },
-      { x: -11, z: -20, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-11, -90], [-11, 50]] },
+      { x: -11, z: -20, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-11, -90], [-11, 50]] },
       { x: -72, z: -18, shirt: 0x10b981, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-72, -100], [-72, 100]] },
       { x: -88, z: 18, shirt: 0xf97316, pants: 0x334155, personality: 'civilian', weapon: 'fists', route: [[-88, -80], [-88, 95]] },
-      { x: -146, z: 16, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-146, -90], [-146, 110]] },
+      { x: -146, z: 16, shirt: 0x334155, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-146, -90], [-146, 110]] },
       { x: 102, z: -16, shirt: 0xfbbf24, pants: 0x064e3b, personality: 'civilian', weapon: 'fists', route: [[98, -60], [104, 60]] },
       { x: 82, z: 22, shirt: 0x7c3aed, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[82, -55], [82, 95]] },
       // Accra Market Traders & MoMo Vendors
@@ -2098,7 +2116,7 @@ export class GhanaWorldEngine {
 
       // --- Kumasi (Adum, Kejetia, Manhyia) ---
       { x: -310, z: -20, shirt: 0xf59e0b, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-310, -110], [-310, 110]] },
-      { x: -330, z: 30, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-330, -80], [-330, 130]] },
+      { x: -330, z: 30, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-330, -80], [-330, 130]] },
       { x: -400, z: -30, shirt: 0x059669, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-400, -120], [-400, 120]] },
       { x: -490, z: -40, shirt: 0xb45309, pants: 0x1c1917, personality: 'civilian', weapon: 'fists', route: [[-490, -125], [-490, 80]] },
       { x: -424, z: -11.5, shirt: 0xea580c, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-424, -11.5]], traderName: 'Maame Efua (Tilapia & Banku)', traderKind: 'food' },
@@ -2107,7 +2125,7 @@ export class GhanaWorldEngine {
 
       // --- Tamale (Northern Savanna Metropolis) ---
       { x: 10, z: -420, shirt: 0xf8fafc, pants: 0x166534, personality: 'civilian', weapon: 'fists', route: [[10, -510], [10, -345]] },
-      { x: -12, z: -460, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-12, -510], [-12, -360]] },
+      { x: -12, z: -460, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-12, -510], [-12, -360]] },
       { x: 96, z: -420, shirt: 0xb45309, pants: 0x292524, personality: 'civilian', weapon: 'fists', route: [[96, -500], [96, -350]] },
       { x: -96, z: -410, shirt: 0xd97706, pants: 0x1c1917, personality: 'civilian', weapon: 'fists', route: [[-96, -490], [-96, -350]] },
       { x: -20, z: -353.5, shirt: 0x16a34a, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-20, -353.5]], traderName: 'Alhaji Shea & Grill', traderKind: 'food' },
@@ -2116,7 +2134,7 @@ export class GhanaWorldEngine {
 
       // --- Takoradi (Western Hub) ---
       { x: -315, z: 350, shirt: 0x0284c7, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-315, 290], [-315, 435]] },
-      { x: -422, z: 360, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-422, 290], [-422, 460]] },
+      { x: -422, z: 360, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-422, 290], [-422, 460]] },
       { x: -250, z: 350, shirt: 0xdc2626, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-250, 290], [-250, 460]] },
       { x: -446, z: 328.5, shirt: 0xf59e0b, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-446, 328.5]], traderName: 'Takoradi Market Provisions', traderKind: 'food' },
       { x: -346, z: 357.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-346, 357.5]], traderName: 'Takoradi MoMo Hub', traderKind: 'momo' },
@@ -2124,13 +2142,13 @@ export class GhanaWorldEngine {
       // --- Tema Industrial City ---
       { x: 370, z: 220, shirt: 0xea580c, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[370, 175], [370, 410]] },
       { x: 470, z: 280, shirt: 0x334155, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[470, 180], [470, 410]] },
-      { x: 350, z: 300, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[350, 190], [350, 420]] },
+      { x: 350, z: 300, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[350, 190], [350, 420]] },
       { x: 344, z: 277.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[344, 277.5]], traderName: 'Tema Port Kiosk', traderKind: 'momo' },
 
       // --- Aburi Highlands & Adomi Bridge ---
       { x: 370, z: -240, shirt: 0x15803d, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[370, -340], [370, -140]] },
       { x: 420, z: -242, shirt: 0x047857, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[370, -242], [470, -242]] },
-      { x: 250, z: -72, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[212, -72], [278, -72]] },
+      { x: 250, z: -72, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[212, -72], [278, -72]] },
     ];
 
     pedConfigs.forEach((cfg, idx) => {
@@ -2194,18 +2212,18 @@ export class GhanaWorldEngine {
     const ambShirts = [0xf59e0b, 0x06b6d4, 0x10b981, 0xf8fafc, 0xf43f5e, 0x8b5cf6, 0xea580c, 0x2563eb];
     const ambPants = [0x0f172a, 0x1e293b, 0x334155, 0x292524];
     for (let i = 0; i < 38; i++) {
-      const pers: PedActor['personality'] = i === 0 ? 'police' : 'civilian';
-      const shirt = pers === 'police' ? 0x1e3a8a : ambShirts[i % ambShirts.length];
+      const pers: PedActor['personality'] = 'civilian';
+      const shirt = ambShirts[i % ambShirts.length];
       const rig = createCharacterMesh(
         this.textures.contactShadowMap,
         shirt,
         ambPants[i % ambPants.length],
         i % 2 === 0 ? 0x7b4c2d : 0x5c361f,
         0x141210,
-        pers === 'police',
+        false,
         0xfacc15,
       );
-      rig.armorVest.visible = pers === 'police';
+      rig.armorVest.visible = false;
       const ang = (i / 38) * Math.PI * 2;
       const dist = 22 + (i % 6) * 14;
       const px = this.player.x + Math.cos(ang) * dist;
@@ -2230,10 +2248,10 @@ export class GhanaWorldEngine {
           [col.x + Math.cos(ang + 1.2) * 28, col.z + Math.sin(ang + 1.2) * 28],
         ],
         personality: pers,
-        weapon: pers === 'police' ? 'pistol' : 'fists',
-        hp: pers === 'police' ? 140 : 80,
-        maxHp: pers === 'police' ? 140 : 80,
-        armor: pers === 'police' ? 30 : 0,
+        weapon: 'fists',
+        hp: 80,
+        maxHp: 80,
+        armor: 0,
         alive: true,
         hostile: false,
         fleeing: false,
@@ -2249,7 +2267,7 @@ export class GhanaWorldEngine {
 
     // 14 Ambient Roaming Traffic Cars & Motorcycles recycled near active player across all 56 cities
     const ambVehKinds: Array<keyof typeof VEHICLE_SPECS> = [
-      'taxi', 'trotro', 'okada', 'sedan', 'superbike', 'cruiser', 'interceptor',
+      'taxi', 'trotro', 'okada', 'sedan', 'superbike',
     ];
     for (let i = 0; i < 14; i++) {
       const kind = ambVehKinds[i % ambVehKinds.length];
@@ -3395,6 +3413,17 @@ export class GhanaWorldEngine {
       return;
     }
 
+    if (this.phase === 'mission-complete') {
+      if (code === 'Enter' || code === 'Space' || code === 'Digit1') {
+        e.preventDefault();
+        this.continueAfterMission();
+      } else if (code === 'Escape') {
+        e.preventDefault();
+        this.setPhase('paused');
+      }
+      return;
+    }
+
     if (this.phase === 'gameover') {
       if (code === 'Enter' || code === 'Space') {
         e.preventDefault();
@@ -4255,6 +4284,8 @@ export class GhanaWorldEngine {
       this.audio.playPickup();
     }
 
+    this.stepMissionObjective();
+
     const speedRatio = activeDriven
       ? Math.min(1, Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed)
       : 0;
@@ -4270,6 +4301,33 @@ export class GhanaWorldEngine {
       Boolean(activeDriven?.spec.isMotorcycle),
       this.elapsedSec,
     );
+  }
+
+  private stepMissionObjective() {
+    const mission = this.missionState.current;
+    if (
+      mission.type !== 'courier-run' &&
+      mission.type !== 'checkpoint-race' &&
+      mission.type !== 'community-rescue'
+    ) {
+      return;
+    }
+
+    const checkpoint = mission.checkpoints[this.missionCheckpointIndex];
+    if (!checkpoint || Math.hypot(this.player.x - checkpoint.x, this.player.z - checkpoint.z) > 10) return;
+
+    this.missionCheckpointIndex += 1;
+    this.audio.playPickup();
+    if (this.missionCheckpointIndex >= mission.checkpoints.length) {
+      this.completeCurrentPoliceMission();
+      return;
+    }
+
+    const nextCheckpoint = mission.checkpoints[this.missionCheckpointIndex];
+    this.stuntBanner = `${checkpoint.label.toUpperCase()} REACHED — NEXT: ${nextCheckpoint.label.toUpperCase()}`;
+    this.stuntBannerTimer = 2.5;
+    this.syncWaypointBeaconPosition();
+    this.emitHud();
   }
 
   private explodeVehicle(v: VehicleState) {
@@ -5901,6 +5959,21 @@ export class GhanaWorldEngine {
         missionType: mission.type,
         enemiesRemaining,
         enemiesTotal: mission.enemyCount,
+        objectiveProgress:
+          mission.type === 'courier-run' ||
+          mission.type === 'checkpoint-race' ||
+          mission.type === 'community-rescue'
+            ? this.missionCheckpointIndex
+            : mission.enemyCount - enemiesRemaining,
+        objectiveTotal:
+          mission.type === 'courier-run' ||
+          mission.type === 'checkpoint-race' ||
+          mission.type === 'community-rescue'
+            ? mission.checkpoints.length
+            : mission.enemyCount,
+        lastCompletedLevel: this.lastCompletedLevel,
+        lastCompletedTitle: this.lastCompletedTitle,
+        lastMissionRewardCash: this.lastMissionRewardCash,
         chapterIndex: this.missionState.levelNumber - 1,
         chaptersTotal: TOTAL_POLICE_CAMPAIGN_LEVELS,
         completed: false,
@@ -5992,6 +6065,12 @@ export class GhanaWorldEngine {
     if (this.phase === 'story-choice') {
       if (justPressed.a) this.selectStoryChoice(0);
       else if (justPressed.b || justPressed.x) this.selectStoryChoice(1);
+      return;
+    }
+
+    if (this.phase === 'mission-complete') {
+      if (justPressed.a || justPressed.start) this.continueAfterMission();
+      else if (justPressed.b) this.setPhase('paused');
       return;
     }
 

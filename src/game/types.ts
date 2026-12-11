@@ -1,6 +1,6 @@
 import type { GamepadButtonsState } from './gamepad';
 
-export type GamePhase = 'title' | 'playing' | 'paused' | 'story-choice' | 'gameover';
+export type GamePhase = 'title' | 'playing' | 'paused' | 'story-choice' | 'mission-complete' | 'gameover';
 
 export type TimeOfDay = 'golden' | 'noon' | 'night' | 'dawn';
 
@@ -153,7 +153,16 @@ export type PoliceMissionType =
   | 'crime-lord'
   | 'gang-bust'
   | 'heist-stop'
-  | 'street-brawl';
+  | 'street-brawl'
+  | 'courier-run'
+  | 'checkpoint-race'
+  | 'community-rescue';
+
+export interface MissionCheckpoint {
+  x: number;
+  z: number;
+  label: string;
+}
 
 export interface PoliceMissionSpec {
   level: number;
@@ -168,6 +177,7 @@ export interface PoliceMissionSpec {
   hasBoss: boolean;
   bossName?: string;
   hasGetawayVehicle: boolean;
+  checkpoints: MissionCheckpoint[];
   rewardCash: number;
   rewardRep: number;
   rankTitle: string;
@@ -182,6 +192,11 @@ export interface ActiveStoryHud {
   missionType: PoliceMissionType;
   enemiesRemaining: number;
   enemiesTotal: number;
+  objectiveProgress: number;
+  objectiveTotal: number;
+  lastCompletedLevel: number;
+  lastCompletedTitle: string;
+  lastMissionRewardCash: number;
   chapterIndex: number; // 0-based
   chaptersTotal: number;
   completed: boolean;

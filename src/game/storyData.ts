@@ -806,7 +806,13 @@ export function getPoliceMission(
     ? 'crime-lord'
     : lvl === 1
       ? 'highway-chase'
-      : spot.preferredTypes[lvl % spot.preferredTypes.length];
+      : lvl % 12 === 2
+        ? 'courier-run'
+        : lvl % 12 === 6
+          ? 'checkpoint-race'
+          : lvl % 12 === 9
+            ? 'community-rescue'
+            : spot.preferredTypes[lvl % spot.preferredTypes.length];
 
   const bossName = isBoss ? CRIME_LORD_NAMES[(Math.floor(lvl / 5) + lvl) % CRIME_LORD_NAMES.length] : undefined;
   const enemyCount = Math.min(10, 2 + Math.floor((lvl + 2) / 4) + (isBoss ? 1 : 0));
@@ -817,6 +823,12 @@ export function getPoliceMission(
       ? `Lvl ${lvl}: Takedown ${bossName}`
       : type === 'highway-chase'
         ? `Lvl ${lvl}: Road Criminals Intercept`
+        : type === 'courier-run'
+          ? `Lvl ${lvl}: Community Supply Run`
+          : type === 'checkpoint-race'
+            ? `Lvl ${lvl}: City Checkpoint Rally`
+            : type === 'community-rescue'
+              ? `Lvl ${lvl}: Roadside Rescue`
         : type === 'heist-stop'
           ? `Lvl ${lvl}: Stop Armed Heist Crew`
           : type === 'street-brawl'
@@ -828,12 +840,31 @@ export function getPoliceMission(
       ? `Neutralize Crime Lord ${bossName} & ${enemyCount - 1} guards at ${spot.locationName}`
       : type === 'highway-chase'
         ? `Stop & eliminate ${enemyCount} road criminals near ${spot.locationName}`
+        : type === 'courier-run'
+          ? `Deliver essential supplies to the community at ${spot.locationName}`
+          : type === 'checkpoint-race'
+            ? `Drive through every rally checkpoint around ${spot.locationName}`
+            : type === 'community-rescue'
+              ? `Reach the stranded residents at ${spot.locationName}`
         : type === 'heist-stop'
           ? `Eliminate ${enemyCount} armed heist robbers at ${spot.locationName}`
           : type === 'street-brawl'
             ? `Fight & clear ${enemyCount} smugglers at ${spot.locationName}`
             : `Raid & clear ${enemyCount} syndicate gunmen at ${spot.locationName}`;
 
+  const isNonCombatMission =
+    type === 'courier-run' || type === 'checkpoint-race' || type === 'community-rescue';
+  const checkpoints =
+    type === 'checkpoint-race'
+      ? [
+          { x: spot.x, z: spot.z, label: 'Start Gate' },
+          { x: spot.x + 22, z: spot.z + 24, label: 'Checkpoint 2' },
+          { x: spot.x - 18, z: spot.z + 42, label: 'Checkpoint 3' },
+          { x: spot.x - 26, z: spot.z + 8, label: 'Finish Line' },
+        ]
+      : [{ x: spot.x, z: spot.z, label: type === 'community-rescue' ? 'Rescue Site' : 'Delivery Point' }];
+
+  const finalEnemyCount = isNonCombatMission ? 0 : enemyCount;
   const rewardCash = 2600 + Math.min(45000, lvl * 380) + (isBoss ? 4000 : 0);
   const rewardRep = 30 + Math.min(180, lvl * 2) + (isBoss ? 45 : 0);
 
@@ -846,10 +877,11 @@ export function getPoliceMission(
     locationName: spot.locationName,
     targetX: spot.x,
     targetZ: spot.z,
-    enemyCount,
+    enemyCount: finalEnemyCount,
     hasBoss: isBoss,
     bossName,
-    hasGetawayVehicle,
+    hasGetawayVehicle: !isNonCombatMission && hasGetawayVehicle,
+    checkpoints,
     rewardCash,
     rewardRep,
     rankTitle: getPoliceRank(lvl),

@@ -3,6 +3,7 @@ import { GameHud, TouchModePref } from './components/GameHud';
 import { GameLoader, type LoaderBackdropKind } from './components/GameLoader';
 import { GameMenuHub } from './components/GameMenuHub';
 import { InteractiveMapModal } from './components/InteractiveMapModal';
+import { MissionCompleteModal } from './components/MissionCompleteModal';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
 import { TouchControls } from './components/TouchControls';
 import { TutorialOverlay } from './components/TutorialOverlay';
@@ -75,6 +76,11 @@ const INITIAL_HUD: HudSnapshot = {
     missionType: getPoliceMission(1, 'enforcer').type,
     enemiesRemaining: getPoliceMission(1, 'enforcer').enemyCount,
     enemiesTotal: getPoliceMission(1, 'enforcer').enemyCount,
+    objectiveProgress: 0,
+    objectiveTotal: getPoliceMission(1, 'enforcer').enemyCount,
+    lastCompletedLevel: 0,
+    lastCompletedTitle: '',
+    lastMissionRewardCash: 0,
     chapterIndex: 0,
     chaptersTotal: TOTAL_POLICE_CAMPAIGN_LEVELS,
     completed: false,
@@ -391,7 +397,7 @@ export default function App() {
         />
       )}
 
-      {(phase === 'playing' || phase === 'story-choice' || phase === 'gameover') && (
+      {(phase === 'playing' || phase === 'story-choice' || phase === 'mission-complete' || phase === 'gameover') && (
         <GameHud
           hud={hud}
           showTouchControls={showTouchControls}
@@ -445,6 +451,14 @@ export default function App() {
         <StoryChoiceModal
           story={hud.story}
           onSelectChoice={(idx) => engineRef.current?.selectStoryChoice(idx)}
+        />
+      )}
+
+      {phase === 'mission-complete' && (
+        <MissionCompleteModal
+          story={hud.story}
+          onContinue={() => engineRef.current?.continueAfterMission()}
+          onReturnToMenu={() => engineRef.current?.setPhase('paused')}
         />
       )}
 

@@ -295,6 +295,19 @@ export const GameHud: React.FC<GameHudProps> = ({
   const isPaused = hud.phase === 'paused';
   const isGameOver = hud.phase === 'gameover';
   const hasObjective = (!hud.story.completed && hud.story.chaptersTotal > 0) || Boolean(hud.minimap.waypoint);
+  const isActivityMission =
+    hud.story.missionType === 'courier-run' ||
+    hud.story.missionType === 'checkpoint-race' ||
+    hud.story.missionType === 'community-rescue';
+  const objectiveLabel =
+    hud.story.missionType === 'courier-run'
+      ? 'DELIVERY'
+      : hud.story.missionType === 'checkpoint-race'
+        ? 'RALLY'
+        : hud.story.missionType === 'community-rescue'
+          ? 'RESCUE'
+          : 'SUSPECTS';
+  const objectiveProgress = Math.max(0, Math.min(1, hud.story.objectiveProgress / Math.max(1, hud.story.objectiveTotal)));
   const speedPct = Math.min(100, Math.round((hud.speedMph / 135) * 100));
   const lifePct = Math.max(0, Math.min(100, Math.round((hud.health / Math.max(1, hud.maxHealth)) * 100)));
   const gamepadActive = showDesktopGamepad || hud.gamepad.connected;
@@ -398,10 +411,23 @@ export const GameHud: React.FC<GameHudProps> = ({
           <div className="px-2.5 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#101218]/94 border border-amber-400/45 shadow-lg flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-400 uppercase truncate">
-                LVL {hud.story.levelNumber} · {hud.story.enemiesRemaining} Left
+                LVL {hud.story.levelNumber} · {objectiveLabel} {hud.story.objectiveProgress}/{hud.story.objectiveTotal}
               </div>
               <div className="text-[11px] md:text-sm font-medium text-[#f5f2eb] truncate">
                 {hud.story.objective}
+              </div>
+              <div
+                className="mt-1 h-1 overflow-hidden rounded-full bg-white/10"
+                role="progressbar"
+                aria-label={`${objectiveLabel.toLowerCase()} progress`}
+                aria-valuemin={0}
+                aria-valuemax={hud.story.objectiveTotal}
+                aria-valuenow={hud.story.objectiveProgress}
+              >
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ${isActivityMission ? 'bg-emerald-300' : 'bg-amber-300'}`}
+                  style={{ width: `${objectiveProgress * 100}%` }}
+                />
               </div>
             </div>
 

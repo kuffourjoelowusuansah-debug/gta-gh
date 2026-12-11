@@ -241,6 +241,21 @@ test('Police Game supports 250+ endless police levels, Crime Lords, ranks, and e
   assert.equal(lvl250.level, 250);
   assert.equal(getPoliceRank(250), 'Ghana Police Commissioner');
 
+  const courier = getPoliceMission(2, 'racer');
+  assert.equal(courier.type, 'courier-run');
+  assert.equal(courier.enemyCount, 0);
+  assert.equal(courier.checkpoints.length, 1);
+
+  const rally = getPoliceMission(6, 'racer');
+  assert.equal(rally.type, 'checkpoint-race');
+  assert.equal(rally.enemyCount, 0);
+  assert.equal(rally.checkpoints.length, 4);
+
+  const rescue = getPoliceMission(9, 'racer');
+  assert.equal(rescue.type, 'community-rescue');
+  assert.equal(rescue.enemyCount, 0);
+  assert.equal(rescue.checkpoints[0].label, 'Rescue Site');
+
   const buildings = createWorldBuildings();
   const restaurants = buildings.filter((b) => b.enterable && b.shopType === 'chopbar');
   assert.ok(restaurants.length >= 5, 'Expected enterable restaurants across cities');
