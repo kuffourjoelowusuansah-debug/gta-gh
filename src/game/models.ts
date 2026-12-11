@@ -15,6 +15,7 @@ export interface VehicleRig {
   chassisGroup: THREE.Group;
   targetMarker?: THREE.Group;
   lockMarker?: THREE.Group;
+  propeller?: THREE.Group;
 }
 
 export interface CharacterRig {
@@ -289,6 +290,195 @@ export function createVehicleMesh(
     const targetMarker = createTargetMarker(2.2);
     root.add(targetMarker);
     const lockMarker = createLockMarker(0.24, 0.78);
+    root.add(lockMarker);
+
+    return {
+      group: root,
+      wheels,
+      frontSteerPivots,
+      headlightMeshes,
+      taillightMat,
+      paintMat,
+      driverHead,
+      chassisGroup,
+      targetMarker,
+      lockMarker,
+      propeller: propHub,
+    };
+  }
+
+  if (spec.isAircraft) {
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf8fafc,
+      metalness: 0.25,
+      roughness: 0.35,
+      clearcoat: 0.85,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: spec.accentColor,
+      metalness: 0.45,
+      roughness: 0.35,
+    });
+    const ghanaGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      metalness: 0.6,
+      roughness: 0.3,
+    });
+    const canopyMat = new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      metalness: 0.1,
+      roughness: 0.05,
+      transparent: true,
+      opacity: 0.72,
+      clearcoat: 1.0,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.15 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.9 });
+    const propMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35 });
+
+    // 1. Aerodynamic Airplane Fuselage
+    const fuselageGeo = new THREE.CylinderGeometry(0.72, 0.45, 6.8, 12);
+    fuselageGeo.rotateX(Math.PI / 2);
+    const fuselage = new THREE.Mesh(fuselageGeo, paintMat);
+    fuselage.position.set(0, 1.25, 0);
+    chassisGroup.add(fuselage);
+
+    // Nose Cowling
+    const noseGeo = new THREE.ConeGeometry(0.72, 1.2, 12);
+    noseGeo.rotateX(Math.PI / 2);
+    const nose = new THREE.Mesh(noseGeo, accentMat);
+    nose.position.set(0, 1.25, 3.8);
+    chassisGroup.add(nose);
+
+    // Glass Canopy
+    const canopyGeo = new THREE.SphereGeometry(0.65, 12, 10);
+    canopyGeo.scale(0.85, 0.7, 1.6);
+    const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+    canopy.position.set(0, 1.72, 1.1);
+    chassisGroup.add(canopy);
+
+    // 2. Main High-Aspect Airplane Wings
+    const wingGeo = new THREE.BoxGeometry(8.6, 0.12, 1.4);
+    const wing = new THREE.Mesh(wingGeo, paintMat);
+    wing.position.set(0, 1.35, 0.4);
+    chassisGroup.add(wing);
+
+    const tipL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 1.42), ghanaGoldMat);
+    tipL.position.set(-4.2, 1.35, 0.4);
+    const tipR = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 1.42), ghanaGoldMat);
+    tipR.position.set(4.2, 1.35, 0.4);
+    chassisGroup.add(tipL, tipR);
+
+    // 3. Tail section: Vertical Fin & Horizontal Stabilizer
+    const finShape = new THREE.Shape();
+    finShape.moveTo(0, 0);
+    finShape.lineTo(-1.2, 0);
+    finShape.lineTo(-0.8, 1.45);
+    finShape.lineTo(-0.1, 1.45);
+    finShape.closePath();
+    const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.08, bevelEnabled: false });
+    finGeo.translate(0, 0, -0.04);
+    finGeo.rotateY(Math.PI / 2);
+    const fin = new THREE.Mesh(finGeo, accentMat);
+    fin.position.set(0, 1.5, -2.6);
+    chassisGroup.add(fin);
+
+    const hStab = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 0.75), accentMat);
+    hStab.position.set(0, 1.42, -3.1);
+    chassisGroup.add(hStab);
+
+    // 4. Spinning Propeller Assembly
+    const propHub = new THREE.Group();
+    propHub.position.set(0, 1.25, 4.45);
+    const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.4, 8), ghanaGoldMat);
+    spinner.rotateX(Math.PI / 2);
+    propHub.add(spinner);
+
+    const bladeGeo = new THREE.BoxGeometry(0.12, 1.6, 0.02);
+    const blade1 = new THREE.Mesh(bladeGeo, propMat);
+    const blade2 = new THREE.Mesh(bladeGeo, propMat);
+    blade2.rotation.z = Math.PI / 3;
+    const blade3 = new THREE.Mesh(bladeGeo, propMat);
+    blade3.rotation.z = (Math.PI * 2) / 3;
+    propHub.add(blade1, blade2, blade3);
+    chassisGroup.add(propHub);
+
+    // 5. Landing Gear (Tricycle Gear: Steerable Nose Wheel + Left/Right Main Gear)
+    const wheels: THREE.Group[] = [];
+    const frontSteerPivots: THREE.Group[] = [];
+
+    const nosePivot = new THREE.Group();
+    nosePivot.position.set(0, 0.32, 2.6);
+    const noseStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), chromeMat);
+    noseStrut.position.y = 0.35;
+    nosePivot.add(noseStrut);
+    const noseWheel = new THREE.Group();
+    const nwMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 10), tireMat);
+    nwMesh.rotateZ(Math.PI / 2);
+    noseWheel.add(nwMesh);
+    nosePivot.add(noseWheel);
+    root.add(nosePivot);
+    wheels.push(noseWheel);
+    frontSteerPivots.push(nosePivot);
+
+    const mainWheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.14, 10);
+    mainWheelGeo.rotateZ(Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const mainStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6), chromeMat);
+      mainStrut.position.set(side * 1.5, 0.75, 0.2);
+      mainStrut.rotation.z = side * -0.12;
+      chassisGroup.add(mainStrut);
+
+      const mwGroup = new THREE.Group();
+      mwGroup.position.set(side * 1.6, 0.3, 0.2);
+      const mwMesh = new THREE.Mesh(mainWheelGeo, tireMat);
+      mwGroup.add(mwMesh);
+      root.add(mwGroup);
+      wheels.push(mwGroup);
+    }
+
+    // 6. Navigation and Landing Lights
+    const navRed = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 6, 6),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.5 }),
+    );
+    navRed.position.set(-4.3, 1.35, 0.4);
+    const navGreen = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 6, 6),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 2.5 }),
+    );
+    navGreen.position.set(4.3, 1.35, 0.4);
+    chassisGroup.add(navRed, navGreen);
+
+    const landingLightMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveIntensity: 2.8,
+    });
+    const landingLight = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.1, 8), landingLightMat);
+    landingLight.rotateX(Math.PI / 2);
+    landingLight.position.set(0, 0.6, 2.9);
+    chassisGroup.add(landingLight);
+    const headlightMeshes = [landingLight];
+
+    const taillightMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.5 });
+
+    // Pilot
+    const driverHead = new THREE.Group();
+    const dSkin = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.65 });
+    const dTorso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.24), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
+    const dHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), dSkin);
+    dHead.position.y = 0.32;
+    const aviatorHeadset = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.14), new THREE.MeshStandardMaterial({ color: 0x18181b }));
+    aviatorHeadset.position.y = 0.34;
+    driverHead.add(dTorso, dHead, aviatorHeadset);
+    driverHead.position.set(0, 1.25, 1.1);
+    chassisGroup.add(driverHead);
+
+    root.add(createContactShadowDisc(shadowTex, 1.8, 3.2, 0.45));
+    const targetMarker = createTargetMarker(2.8);
+    root.add(targetMarker);
+    const lockMarker = createLockMarker(0.35, 1.4);
     root.add(lockMarker);
 
     return {
@@ -927,7 +1117,25 @@ export function createCharacterMesh(
   rOptic.position.set(0, 0.1, 0.18);
   rifleMesh.add(rStock, rBody, rMag, rBarrel, rOptic);
 
-  weaponGroup.add(pistolMesh, smgMesh, shotgunMesh, rifleMesh);
+  const bombMesh = new THREE.Group();
+  const c4Block = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.16, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 }),
+  );
+  c4Block.position.set(0, 0.04, 0.12);
+  const c4Strap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.13, 0.04, 0.23),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 }),
+  );
+  c4Strap.position.set(0, 0.04, 0.12);
+  const timerLed = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.04, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.8 }),
+  );
+  timerLed.position.set(0, 0.13, 0.12);
+  bombMesh.add(c4Block, c4Strap, timerLed);
+
+  weaponGroup.add(pistolMesh, smgMesh, shotgunMesh, rifleMesh, bombMesh);
   rightA.forearmPivot.add(weaponGroup);
 
   const setWeapon = (weapon: WeaponId) => {
@@ -935,6 +1143,7 @@ export function createCharacterMesh(
     smgMesh.visible = weapon === 'smg';
     shotgunMesh.visible = weapon === 'shotgun';
     rifleMesh.visible = weapon === 'rifle';
+    bombMesh.visible = weapon === 'bomb';
   };
   setWeapon('fists');
 

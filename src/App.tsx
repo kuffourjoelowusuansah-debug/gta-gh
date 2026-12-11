@@ -31,6 +31,8 @@ const INITIAL_HUD: HudSnapshot = {
   vehicleName: null,
   vehicleHealth: 100,
   vehicleIsPolice: false,
+  vehicleIsAircraft: false,
+  vehicleAltitudeMeters: 0,
   vehicleSirenOn: false,
   vehicleHeadlightsOn: false,
   vehicleDrifting: false,

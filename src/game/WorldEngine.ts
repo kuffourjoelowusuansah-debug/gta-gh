@@ -450,6 +450,7 @@ export class GhanaWorldEngine {
     smg: 210,
     shotgun: 40,
     rifle: 180,
+    bomb: 15,
   };
   private fireCooldown = 0;
   private aimAnimTimer = 0;
@@ -462,6 +463,7 @@ export class GhanaWorldEngine {
   private damageFlash = 0;
   private playerSirenOn = true;
 
+  private wasInWater = false;
   private touchInput = {
     moveX: 0,
     moveY: 0,
@@ -472,6 +474,8 @@ export class GhanaWorldEngine {
     handbrake: false,
     sprint: false,
     jump: false,
+    pitchUp: false,
+    pitchDown: false,
   };
 
   private physicalGamepad: GamepadSnapshot = createDisconnectedGamepadSnapshot();
@@ -1620,7 +1624,7 @@ export class GhanaWorldEngine {
     this.kills = 0;
     this.comboCount = 0;
     this.damageFlash = 0;
-    this.ammo = { fists: 999, pistol: 96, smg: 210, shotgun: 40, rifle: 180 };
+    this.ammo = { fists: 999, pistol: 96, smg: 210, shotgun: 40, rifle: 180, bomb: 15 };
     this.selectWeapon(charProfile.starterWeapon, true);
     this.camState.yaw = cfg.spawnHeading;
     this.camState.driveYawOffset = 0;
@@ -2078,14 +2082,14 @@ export class GhanaWorldEngine {
       traderKind?: PedActor['traderKind'];
     }> = [
       // --- Accra (Osu, Makola, Circle, Black Star Sq) ---
-      { x: 11, z: -8, shirt: 0xe11d48, pants: 0x111827, personality: 'armed', weapon: 'pistol', route: [[11, -56], [11, 48]] },
+      { x: 11, z: -8, shirt: 0xe11d48, pants: 0x111827, personality: 'civilian', weapon: 'fists', route: [[11, -56], [11, 48]] },
       { x: -11, z: 24, shirt: 0xfacc15, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-11, -40], [-11, 90]] },
       { x: -11, z: -20, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-11, -90], [-11, 50]] },
       { x: -72, z: -18, shirt: 0x10b981, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-72, -100], [-72, 100]] },
-      { x: -88, z: 18, shirt: 0xf97316, pants: 0x334155, personality: 'enforcer', weapon: 'smg', route: [[-88, -80], [-88, 95]] },
-      { x: -146, z: 16, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-146, -90], [-146, 110]] },
+      { x: -88, z: 18, shirt: 0xf97316, pants: 0x334155, personality: 'civilian', weapon: 'fists', route: [[-88, -80], [-88, 95]] },
+      { x: -146, z: 16, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-146, -90], [-146, 110]] },
       { x: 102, z: -16, shirt: 0xfbbf24, pants: 0x064e3b, personality: 'civilian', weapon: 'fists', route: [[98, -60], [104, 60]] },
-      { x: 82, z: 22, shirt: 0x7c3aed, pants: 0x1e293b, personality: 'armed', weapon: 'smg', route: [[82, -55], [82, 95]] },
+      { x: 82, z: 22, shirt: 0x7c3aed, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[82, -55], [82, 95]] },
       // Accra Market Traders & MoMo Vendors
       { x: -64, z: 68.5, shirt: 0xf59e0b, pants: 0x7c2d12, personality: 'trader', weapon: 'fists', route: [[-64, 68.5]], traderName: 'Sister Akosua (Waakye & Jollof)', traderKind: 'food' },
       { x: -96, z: 68.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-96, 68.5]], traderName: 'Kwabena MoMo & Armor', traderKind: 'momo' },
@@ -2094,8 +2098,8 @@ export class GhanaWorldEngine {
 
       // --- Kumasi (Adum, Kejetia, Manhyia) ---
       { x: -310, z: -20, shirt: 0xf59e0b, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-310, -110], [-310, 110]] },
-      { x: -330, z: 30, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-330, -80], [-330, 130]] },
-      { x: -400, z: -30, shirt: 0x059669, pants: 0x0f172a, personality: 'enforcer', weapon: 'smg', route: [[-400, -120], [-400, 120]] },
+      { x: -330, z: 30, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-330, -80], [-330, 130]] },
+      { x: -400, z: -30, shirt: 0x059669, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-400, -120], [-400, 120]] },
       { x: -490, z: -40, shirt: 0xb45309, pants: 0x1c1917, personality: 'civilian', weapon: 'fists', route: [[-490, -125], [-490, 80]] },
       { x: -424, z: -11.5, shirt: 0xea580c, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-424, -11.5]], traderName: 'Maame Efua (Tilapia & Banku)', traderKind: 'food' },
       { x: -396, z: -11.5, shirt: 0xdc2626, pants: 0x0f172a, personality: 'trader', weapon: 'fists', route: [[-396, -11.5]], traderName: 'Kejetia Tactical Trader', traderKind: 'gear' },
@@ -2104,28 +2108,28 @@ export class GhanaWorldEngine {
       // --- Tamale (Northern Savanna Metropolis) ---
       { x: 10, z: -420, shirt: 0xf8fafc, pants: 0x166534, personality: 'civilian', weapon: 'fists', route: [[10, -510], [10, -345]] },
       { x: -12, z: -460, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-12, -510], [-12, -360]] },
-      { x: 96, z: -420, shirt: 0xb45309, pants: 0x292524, personality: 'enforcer', weapon: 'rifle', route: [[96, -500], [96, -350]] },
-      { x: -96, z: -410, shirt: 0xd97706, pants: 0x1c1917, personality: 'armed', weapon: 'shotgun', route: [[-96, -490], [-96, -350]] },
+      { x: 96, z: -420, shirt: 0xb45309, pants: 0x292524, personality: 'civilian', weapon: 'fists', route: [[96, -500], [96, -350]] },
+      { x: -96, z: -410, shirt: 0xd97706, pants: 0x1c1917, personality: 'civilian', weapon: 'fists', route: [[-96, -490], [-96, -350]] },
       { x: -20, z: -353.5, shirt: 0x16a34a, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-20, -353.5]], traderName: 'Alhaji Shea & Grill', traderKind: 'food' },
       { x: 20, z: -353.5, shirt: 0xb45309, pants: 0x0f172a, personality: 'trader', weapon: 'fists', route: [[20, -353.5]], traderName: 'Tamale Leather & Gear', traderKind: 'gear' },
       { x: -16, z: -421.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-16, -421.5]], traderName: 'Tamale MoMo Stand', traderKind: 'momo' },
 
       // --- Takoradi (Western Hub) ---
       { x: -315, z: 350, shirt: 0x0284c7, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[-315, 290], [-315, 435]] },
-      { x: -422, z: 360, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'rifle', route: [[-422, 290], [-422, 460]] },
-      { x: -250, z: 350, shirt: 0xdc2626, pants: 0x1e293b, personality: 'enforcer', weapon: 'shotgun', route: [[-250, 290], [-250, 460]] },
+      { x: -422, z: 360, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[-422, 290], [-422, 460]] },
+      { x: -250, z: 350, shirt: 0xdc2626, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[-250, 290], [-250, 460]] },
       { x: -446, z: 328.5, shirt: 0xf59e0b, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-446, 328.5]], traderName: 'Takoradi Market Provisions', traderKind: 'food' },
       { x: -346, z: 357.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-346, 357.5]], traderName: 'Takoradi MoMo Hub', traderKind: 'momo' },
 
       // --- Tema Industrial City ---
-      { x: 370, z: 220, shirt: 0xea580c, pants: 0x1e293b, personality: 'enforcer', weapon: 'smg', route: [[370, 175], [370, 410]] },
-      { x: 470, z: 280, shirt: 0x334155, pants: 0x0f172a, personality: 'enforcer', weapon: 'rifle', route: [[470, 180], [470, 410]] },
+      { x: 370, z: 220, shirt: 0xea580c, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[370, 175], [370, 410]] },
+      { x: 470, z: 280, shirt: 0x334155, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[470, 180], [470, 410]] },
       { x: 350, z: 300, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[350, 190], [350, 420]] },
       { x: 344, z: 277.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[344, 277.5]], traderName: 'Tema Port Kiosk', traderKind: 'momo' },
 
       // --- Aburi Highlands & Adomi Bridge ---
       { x: 370, z: -240, shirt: 0x15803d, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[370, -340], [370, -140]] },
-      { x: 420, z: -242, shirt: 0x047857, pants: 0x0f172a, personality: 'armed', weapon: 'rifle', route: [[370, -242], [470, -242]] },
+      { x: 420, z: -242, shirt: 0x047857, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[370, -242], [470, -242]] },
       { x: 250, z: -72, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'police', weapon: 'pistol', route: [[212, -72], [278, -72]] },
     ];
 
@@ -2190,7 +2194,7 @@ export class GhanaWorldEngine {
     const ambShirts = [0xf59e0b, 0x06b6d4, 0x10b981, 0xf8fafc, 0xf43f5e, 0x8b5cf6, 0xea580c, 0x2563eb];
     const ambPants = [0x0f172a, 0x1e293b, 0x334155, 0x292524];
     for (let i = 0; i < 38; i++) {
-      const pers: PedActor['personality'] = i % 9 === 0 ? 'police' : i % 7 === 0 ? 'armed' : 'civilian';
+      const pers: PedActor['personality'] = i === 0 ? 'police' : 'civilian';
       const shirt = pers === 'police' ? 0x1e3a8a : ambShirts[i % ambShirts.length];
       const rig = createCharacterMesh(
         this.textures.contactShadowMap,
@@ -2198,7 +2202,7 @@ export class GhanaWorldEngine {
         ambPants[i % ambPants.length],
         i % 2 === 0 ? 0x7b4c2d : 0x5c361f,
         0x141210,
-        pers === 'police' || i % 3 === 0,
+        pers === 'police',
         0xfacc15,
       );
       rig.armorVest.visible = pers === 'police';
@@ -2226,9 +2230,9 @@ export class GhanaWorldEngine {
           [col.x + Math.cos(ang + 1.2) * 28, col.z + Math.sin(ang + 1.2) * 28],
         ],
         personality: pers,
-        weapon: pers === 'police' || pers === 'armed' ? 'pistol' : 'fists',
-        hp: pers === 'police' ? 140 : 90,
-        maxHp: pers === 'police' ? 140 : 90,
+        weapon: pers === 'police' ? 'pistol' : 'fists',
+        hp: pers === 'police' ? 140 : 80,
+        maxHp: pers === 'police' ? 140 : 80,
         armor: pers === 'police' ? 30 : 0,
         alive: true,
         hostile: false,
@@ -2282,7 +2286,7 @@ export class GhanaWorldEngine {
         hasDriver: true,
         driverEliminated: false,
         driverHp: spec.isPolice ? 140 : 100,
-        driverPersonality: spec.isPolice ? 'police' : i % 3 === 0 ? 'armed' : 'civilian',
+        driverPersonality: spec.isPolice ? 'police' : 'civilian',
       };
       const rig = createVehicleMesh(spec, this.textures.contactShadowMap, this.isSoftwareGl);
       rig.group.position.set(vehState.x, vehState.y, vehState.z);
@@ -2372,18 +2376,11 @@ export class GhanaWorldEngine {
     const doorZ = v.z - Math.sin(v.heading) * 2.15;
     const col = resolveCircleRectCollisions(doorX, doorZ, 0.44, this.buildings, this.props, this.spatialIndex);
 
-    const pers: PedActor['personality'] =
-      v.driverPersonality === 'police'
-        ? 'police'
-        : v.driverPersonality === 'armed'
-          ? 'armed'
-          : 'armed';
-    const wep: WeaponId =
-      v.driverPersonality === 'police'
-        ? 'pistol'
-        : v.driverPersonality === 'armed'
-          ? 'pistol'
-          : 'fists';
+    const isPolice = v.driverPersonality === 'police';
+    const isArmed = v.driverPersonality === 'armed';
+    const pers: PedActor['personality'] = isPolice ? 'police' : isArmed ? 'armed' : 'civilian';
+    const wep: WeaponId = isPolice || isArmed ? 'pistol' : 'fists';
+    const isHostile = isPolice || isArmed;
 
     if (existing) {
       existing.alive = true;
@@ -2393,8 +2390,8 @@ export class GhanaWorldEngine {
       existing.z = col.z;
       existing.spawnX = col.x;
       existing.spawnZ = col.z;
-      existing.hostile = true;
-      existing.fleeing = false;
+      existing.hostile = isHostile;
+      existing.fleeing = !isHostile;
       existing.weapon = wep;
       existing.rig.setWeapon(wep);
       existing.rig.group.rotation.x = 0;
@@ -2442,12 +2439,12 @@ export class GhanaWorldEngine {
       weapon: wep,
       hp: v.driverHp,
       maxHp: v.driverHp,
-      armor: v.driverPersonality === 'police' ? 30 : 0,
+      armor: isPolice ? 30 : 0,
       alive: true,
-      hostile: true,
-      fleeing: false,
+      hostile: isHostile,
+      fleeing: !isHostile,
       fireCooldown: 0.55,
-      burstLeft: 2,
+      burstLeft: isHostile ? 2 : 0,
       staggerTimer: 0.25,
       aimAnimTimer: 0,
       meleeTimer: 0,
@@ -2714,7 +2711,7 @@ export class GhanaWorldEngine {
   }
 
   public setTouchAction(
-    action: 'steerLeft' | 'steerRight' | 'gas' | 'brake' | 'handbrake' | 'sprint' | 'jump',
+    action: 'steerLeft' | 'steerRight' | 'gas' | 'brake' | 'handbrake' | 'sprint' | 'jump' | 'pitchUp' | 'pitchDown',
     pressed: boolean,
   ) {
     this.touchInput[action] = pressed;
@@ -3758,6 +3755,7 @@ export class GhanaWorldEngine {
     if (this.justPressed.has('Digit3')) this.selectWeapon('smg');
     if (this.justPressed.has('Digit4')) this.selectWeapon('shotgun');
     if (this.justPressed.has('Digit5')) this.selectWeapon('rifle');
+    if (this.justPressed.has('Digit6')) this.selectWeapon('bomb');
     if (gpIntent.prevWeaponPressed) this.cycleWeapon(-1);
     if (gpIntent.nextWeaponPressed) this.cycleWeapon(1);
     if (gpIntent.lockTargetPressed) this.lockNearestFrontTarget();
@@ -3845,23 +3843,37 @@ export class GhanaWorldEngine {
         this.props,
         this.spatialIndex,
       );
-      const targetGround = groundHeightAt(activeDriven.x, activeDriven.z);
-      if (activeDriven.y > targetGround + 0.15) {
-        activeDriven.vy -= 19 * dt;
-        activeDriven.y = Math.max(targetGround, activeDriven.y + activeDriven.vy * dt);
-        this.player.airtime += dt;
-      } else {
-        if (this.player.airtime > 0.65) {
-          const bonus = Math.round(this.player.airtime * 380);
-          this.player.cash += bonus;
-          this.stuntBanner = `AIR STUNT +₵${bonus}`;
-          this.stuntBannerTimer = 2.6;
-          this.camState.trauma = Math.min(1, this.camState.trauma + 0.35);
-          this.audio.playPickup();
+      if (activeDriven.spec.isAircraft) {
+        const pitchInput =
+          (this.keysHeld.has('ArrowDown') || this.keysHeld.has('KeyS') ? 1 : 0) -
+          (this.keysHeld.has('ArrowUp') || this.keysHeld.has('KeyW') ? 1 : 0);
+        if (Math.abs(activeDriven.speed) > 10) {
+          activeDriven.y = Math.max(
+            groundHeightAt(activeDriven.x, activeDriven.z),
+            activeDriven.y - pitchInput * 18 * dt + (throttle > 0 ? 10 * dt : -5 * dt),
+          );
+        } else {
+          activeDriven.y = groundHeightAt(activeDriven.x, activeDriven.z);
         }
-        this.player.airtime = 0;
-        activeDriven.y = targetGround;
-        activeDriven.vy = Math.max(0, activeDriven.speed * 0.12);
+      } else {
+        const targetGround = groundHeightAt(activeDriven.x, activeDriven.z);
+        if (activeDriven.y > targetGround + 0.15) {
+          activeDriven.vy -= 19 * dt;
+          activeDriven.y = Math.max(targetGround, activeDriven.y + activeDriven.vy * dt);
+          this.player.airtime += dt;
+        } else {
+          if (this.player.airtime > 0.65) {
+            const bonus = Math.round(this.player.airtime * 380);
+            this.player.cash += bonus;
+            this.stuntBanner = `AIR STUNT +₵${bonus}`;
+            this.stuntBannerTimer = 2.6;
+            this.camState.trauma = Math.min(1, this.camState.trauma + 0.35);
+            this.audio.playPickup();
+          }
+          this.player.airtime = 0;
+          activeDriven.y = targetGround;
+          activeDriven.vy = Math.max(0, activeDriven.speed * 0.12);
+        }
       }
 
       if (res.crashed) {
@@ -4353,6 +4365,41 @@ export class GhanaWorldEngine {
     this.fireCooldown = spec.fireInterval;
     this.aimAnimTimer = spec.isMelee ? 0.28 : 0.55;
     this.recoilKick = spec.isMelee ? 0.6 : 1.0;
+
+    if (wId === 'bomb') {
+      const bx = this.player.x + Math.sin(this.player.heading) * 9;
+      const bz = this.player.z + Math.cos(this.player.heading) * 9;
+      const by = groundHeightAt(bx, bz) + 0.4;
+      this.audio.playMassiveExplosion();
+      this.camState.trauma = 0.98;
+      this.stuntBanner = 'C4 BOMB DETONATED — CROWD CLEARED!';
+      this.stuntBannerTimer = 2.4;
+
+      for (let i = 0; i < 48; i++) {
+        const ang = (i / 48) * Math.PI * 2;
+        const spd = 6 + Math.random() * 18;
+        this.spawnParticle(bx, by + 0.5, bz, Math.cos(ang) * spd, 8 + Math.random() * 12, Math.sin(ang) * spd, 0xef4444, 1.4, 0.7);
+      }
+
+      for (const ped of this.peds) {
+        if (!ped.alive) continue;
+        if (Math.hypot(ped.x - bx, ped.z - bz) < 22) {
+          ped.hp = 0;
+          ped.alive = false;
+          this.kills += 1;
+          this.player.cash += 150;
+        }
+      }
+      for (const veh of this.vehicles) {
+        if (veh.destroyed) continue;
+        if (Math.hypot(veh.x - bx, veh.z - bz) < 20) {
+          this.explodeVehicle(veh);
+        }
+      }
+
+      this.ammo[wId] = Math.max(0, this.ammo[wId] - 1);
+      return;
+    }
 
     if (this.activeInterior) {
       const interior = this.activeInterior;

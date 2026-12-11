@@ -19,7 +19,8 @@ export type VehicleKind =
   | 'taxi'
   | 'trotro'
   | 'okada'
-  | 'superbike';
+  | 'superbike'
+  | 'airplane';
 
 export interface TargetHudInfo {
   id?: string | number;
@@ -34,7 +35,7 @@ export interface TargetHudInfo {
   isLocked: boolean;
 }
 
-export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun' | 'rifle';
+export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'bomb';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -210,6 +211,7 @@ export interface VehicleSpec {
   mass: number;
   isPolice?: boolean;
   isMotorcycle?: boolean;
+  isAircraft?: boolean;
 }
 
 export interface VehicleState {
@@ -364,6 +366,8 @@ export interface HudSnapshot {
   vehicleName: string | null;
   vehicleHealth: number;
   vehicleIsPolice: boolean;
+  vehicleIsAircraft: boolean;
+  vehicleAltitudeMeters: number;
   vehicleSirenOn: boolean;
   vehicleHeadlightsOn: boolean;
   vehicleDrifting: boolean;

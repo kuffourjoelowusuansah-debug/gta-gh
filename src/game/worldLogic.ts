@@ -125,11 +125,22 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
     heading: -Math.PI / 2,
     description: 'Manhyia Heritage Hall, St. Cyprian Cathedral & Kejetia North',
   },
+  {
+    id: 'kotoka-airport',
+    name: 'Kotoka Int. Airport',
+    region: 'Greater Accra · Aviation',
+    biome: 'coast',
+    color: '#38bdf8',
+    x: 480,
+    z: -40,
+    heading: 0,
+    description: 'Kotoka International Terminal 3, Runway 03/21, Control Tower & Skyhawk Hangars',
+  },
 ];
 
 export const GHANA_CITIES: CityTeleportTarget[] = WORLD_CITIES;
 
-export const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun', 'rifle'];
+export const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'bomb'];
 
 export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
   fists: {
@@ -185,6 +196,17 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     pellets: 1,
     spread: 0.02,
     projectileSpeed: 128,
+    isMelee: false,
+  },
+  bomb: {
+    id: 'bomb',
+    name: 'C4 Demolition Bomb',
+    damage: 350,
+    fireInterval: 1.2,
+    range: 160,
+    pellets: 1,
+    spread: 0,
+    projectileSpeed: 55,
     isMelee: false,
   },
 };
@@ -246,6 +268,21 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
     height: 1.38,
     mass: 1750,
     isPolice: true,
+  },
+  airplane: {
+    kind: 'airplane',
+    name: 'Kotoka Skyhawk Propeller',
+    bodyColor: 0xf8fafc,
+    accentColor: 0x0284c7,
+    maxSpeed: 82,
+    accel: 34,
+    turnSpeed: 3.2,
+    grip: 9.4,
+    length: 7.5,
+    width: 9.0,
+    height: 2.6,
+    mass: 1950,
+    isAircraft: true,
   },
   sedan: {
     kind: 'sedan',
@@ -335,6 +372,12 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
   { x1: -160, z1: -80, x2: 520, z2: -80, width: 14, lanes: 2, name: 'Adomi-Aburi Highway' },
   { x1: -160, z1: 80, x2: 160, z2: 80, width: 13, lanes: 2, name: 'Makola Market Boulevard' },
   { x1: -160, z1: 160, x2: 520, z2: 160, width: 15, lanes: 2, name: 'Accra-Tema Motorway' },
+
+  // Airport Runways & Tarmac Strips
+  { x1: 480, z1: -280, x2: 480, z2: 280, width: 36, lanes: 2, name: 'Kotoka Int. Runway 03/21' },
+  { x1: 420, z1: -40, x2: 480, z2: -40, width: 22, lanes: 2, name: 'Kotoka Apron Taxiway' },
+  { x1: -560, z1: 80, x2: -560, z2: 420, width: 32, lanes: 2, name: 'Kumasi Airport Runway' },
+  { x1: 160, z1: -680, x2: 160, z2: -340, width: 32, lanes: 2, name: 'Tamale Int. Runway' },
 
   // Regional E-W Trunk Corridors linking all 56 cities
   { x1: -5900, z1: -5600, x2: 5900, z2: -5600, width: 16, lanes: 2, name: 'Upper Frontier Trans-Highway' },
@@ -596,6 +639,60 @@ export function createWorldBuildings(): BuildingCollider[] {
       doorZ: s.dz,
     });
   }
+
+  // --- KOTOKA INTERNATIONAL AIRPORT COMPLEX ---
+  addB({
+    id: 'kotoka-terminal-3',
+    minX: 370,
+    maxX: 435,
+    minZ: -90,
+    maxZ: 10,
+    height: 24,
+    style: 'modern',
+    color: 0x38bdf8,
+    accentColor: 0x0284c7,
+    label: 'Kotoka International Airport Terminal 3',
+    enterable: false,
+  });
+  addB({
+    id: 'kotoka-control-tower',
+    minX: 415,
+    maxX: 432,
+    minZ: 25,
+    maxZ: 42,
+    height: 48,
+    style: 'monument',
+    color: 0xf8fafc,
+    accentColor: 0xef4444,
+    label: 'Kotoka Air Traffic Control Tower',
+    enterable: false,
+  });
+  addB({
+    id: 'kotoka-hangar-1',
+    minX: 360,
+    maxX: 410,
+    minZ: 60,
+    maxZ: 110,
+    height: 16,
+    style: 'industrial',
+    color: 0x64748b,
+    accentColor: 0xf59e0b,
+    label: 'Skyhawk Aviation Hangar A',
+    enterable: false,
+  });
+  addB({
+    id: 'kotoka-hangar-2',
+    minX: 360,
+    maxX: 410,
+    minZ: 130,
+    maxZ: 180,
+    height: 16,
+    style: 'industrial',
+    color: 0x64748b,
+    accentColor: 0x0284c7,
+    label: 'Ghana Cargo Aviation Hangar B',
+    enterable: false,
+  });
 
   // --- 2. KUMASI (Adum & Kejetia Mega-City, X in [-540..-240], Z in [-160..+160]) ---
   const kumasiBlocks: Array<{
@@ -1434,26 +1531,31 @@ export function createInitialVehicles(): VehicleState[] {
     make('tema-trotro-parked', 'trotro', 366, 286, 0),
     make('aburi-cheetah', 'cheetah', 366, -246, 0),
 
+    // Kotoka International Airport & Regional Airport Skyhawk Airplanes
+    make('kotoka-plane-runway', 'airplane', 480, -180, 0),
+    make('kotoka-plane-apron', 'airplane', 440, -40, Math.PI / 2),
+    make('kumasi-plane-runway', 'airplane', -560, 180, 0),
+    make('tamale-plane-runway', 'airplane', 160, -560, 0),
+
     // Live Moving Ghanaian Traffic (Taxis, Trotros, Sedans, SUVs, Okadas, Sports, GPS Police)
-    // All occupied traffic vehicles have live drivers inside who must be neutralized before stealing!
     make('traf-accra-taxi-1', 'taxi', 3.5, -90, 0, true, false, 0, true, 'civilian'),
-    make('traf-accra-okada-1', 'okada', 3.5, -30, 0, true, false, 0, true, 'armed'),
-    make('traf-accra-trotro-1', 'trotro', -3.5, 90, Math.PI, true, false, 2, true, 'armed'),
+    make('traf-accra-okada-1', 'okada', 3.5, -30, 0, true, false, 0, true, 'civilian'),
+    make('traf-accra-trotro-1', 'trotro', -3.5, 90, Math.PI, true, false, 2, true, 'civilian'),
     make('traf-accra-sedan-1', 'sedan', -76.5, -60, 0, true, false, 1, true, 'civilian'),
     make('traf-accra-gps-1', 'interceptor', -151.5, 50, 0, true, false, 3, true, 'police'),
     make('traf-hwy-kumasi-1', 'trotro', -140, 3.5, -Math.PI / 2, true, false, 4, true, 'civilian'),
     make('traf-hwy-kumasi-2', 'taxi', -260, -3.5, Math.PI / 2, true, false, 5, true, 'civilian'),
     make('traf-kumasi-1', 'taxi', -316.5, -70, 0, true, false, 6, true, 'civilian'),
-    make('traf-kumasi-okada', 'okada', -316.5, 30, 0, true, false, 6, true, 'armed'),
-    make('traf-kumasi-2', 'cruiser', -406.5, 70, Math.PI, true, false, 7, true, 'armed'),
+    make('traf-kumasi-okada', 'okada', -316.5, 30, 0, true, false, 6, true, 'civilian'),
+    make('traf-kumasi-2', 'cruiser', -406.5, 70, Math.PI, true, false, 7, true, 'civilian'),
     make('traf-kumasi-gps', 'interceptor', -323.5, 130, 0, true, false, 8, true, 'police'),
     make('traf-tamale-1', 'trotro', 3.5, -340, Math.PI, true, false, 9, true, 'civilian'),
-    make('traf-tamale-2', 'cruiser', 60, -440, -Math.PI / 2, true, false, 10, true, 'armed'),
+    make('traf-tamale-2', 'cruiser', 60, -440, -Math.PI / 2, true, false, 10, true, 'civilian'),
     make('traf-takoradi-1', 'taxi', -320, 440, Math.PI / 2, true, false, 11, true, 'civilian'),
     make('traf-takoradi-2', 'trotro', -426, 360, 0, true, false, 12, true, 'civilian'),
-    make('traf-tema-1', 'cruiser', 363.5, 220, 0, true, false, 13, true, 'armed'),
+    make('traf-tema-1', 'cruiser', 363.5, 220, 0, true, false, 13, true, 'civilian'),
     make('traf-tema-gps', 'interceptor', 120, 160, Math.PI / 2, true, false, 14, true, 'police'),
-    make('traf-aburi-1', 'banshee', 356.5, -180, Math.PI, true, false, 15, true, 'armed'),
+    make('traf-aburi-1', 'banshee', 356.5, -180, Math.PI, true, false, 15, true, 'civilian'),
   ];
 }
 
@@ -1880,12 +1982,6 @@ export function resolveCircleRectCollisions(
     hit = true;
   }
 
-  if (isInVoltaWater(outX, outZ)) {
-    const riverCenterX = 245 + Math.sin(outZ * 0.012) * 16;
-    outX = outX < riverCenterX ? riverCenterX - 24 : riverCenterX + 24;
-    hit = true;
-  }
-
   return { x: outX, z: outZ, hit };
 }
 
@@ -2057,15 +2153,6 @@ export function resolveVehicleOBBvsBuildings(
     hit = true;
     bestNx = 0;
     bestNz = -1;
-  }
-
-  if (isInVoltaWater(outX, outZ)) {
-    const riverCenterX = 245 + Math.sin(outZ * 0.012) * 16;
-    const leftSide = outX < riverCenterX;
-    outX = leftSide ? riverCenterX - (24 + pad) : riverCenterX + (24 + pad);
-    hit = true;
-    bestNx = leftSide ? -1 : 1;
-    bestNz = 0;
   }
 
   return { x: outX, z: outZ, hit, normalX: bestNx, normalZ: bestNz };

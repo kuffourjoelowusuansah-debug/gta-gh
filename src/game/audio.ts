@@ -306,6 +306,11 @@ export class GhanaAudioEngine {
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;
 
+    if (weapon === 'bomb') {
+      this.playMassiveExplosion();
+      return;
+    }
+
     if (weapon === 'fists') {
       // Punch swoosh + low air thump
       const osc = ctx.createOscillator();
@@ -781,6 +786,45 @@ export class GhanaAudioEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.08);
+  }
+
+  public playWaterSplash() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const now = ctx.currentTime;
+    const dur = 0.42;
+
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ch.length * 0.35));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(680, now);
+    filter.frequency.exponentialRampToValueAtTime(260, now + dur);
+    filter.Q.value = 2.2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.36, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+
+    const plop = ctx.createOscillator();
+    const plopGain = ctx.createGain();
+    plop.type = 'sine';
+    plop.frequency.setValueAtTime(170, now);
+    plop.frequency.exponentialRampToValueAtTime(45, now + 0.22);
+    plopGain.gain.setValueAtTime(0.24, now);
+    plopGain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+    plop.connect(plopGain);
+    plopGain.connect(this.masterGain);
+    plop.start(now);
+    plop.stop(now + 0.24);
   }
 
   public dispose() {

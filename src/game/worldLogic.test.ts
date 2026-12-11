@@ -261,7 +261,7 @@ test('camera-relative movement remains invariant and 5 weapons are configured', 
   const damped = dampAngle(Math.PI - 0.1, -Math.PI + 0.1, 10, 0.05);
   assert.ok(Math.abs(damped) > 2.8, 'Angle damping should wrap across +-PI smoothly');
 
-  assert.equal(WEAPON_ORDER.length, 5);
+  assert.equal(WEAPON_ORDER.length, 6);
   assert.equal(WEAPON_SPECS.shotgun.pellets, 6);
   assert.equal(WEAPON_SPECS.rifle.range, 118);
   assert.equal(WEAPON_SPECS.pistol.isMelee, false);
