@@ -248,7 +248,7 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
 
   return (
     <div
-      className={`relative rounded-xl overflow-hidden border-2 border-white/25 bg-[#18222d] shadow-xl ${
+      className={`relative rounded-xl overflow-hidden border-2 border-amber-400/45 bg-[#101218] shadow-xl ${
         compact ? 'w-[72px] h-[72px] landscape:w-[64px] landscape:h-[64px]' : 'w-[148px] h-[148px]'
       }`}
     >
@@ -257,9 +257,9 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
         width={pxSize}
         height={pxSize}
         className="block w-full h-full"
-        aria-label="Ghana Radar Minimap"
+        aria-label="Open World Radar Minimap"
       />
-      <div className="absolute top-1 left-1.5 text-[9px] font-bold tracking-wider text-slate-200/85 uppercase pointer-events-none">
+      <div className="absolute top-1 left-1.5 text-[9px] font-bold tracking-wider text-amber-300 uppercase pointer-events-none">
         N
       </div>
     </div>
@@ -334,7 +334,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         <MinimapRadar minimap={hud.minimap} compact={showTouchControls} />
         <div
           data-testid="player-life-panel"
-          className={`px-1.5 py-1 rounded-lg bg-[#090f1d]/92 border border-white/20 shadow-lg flex flex-col gap-1 ${
+          className={`px-1.5 py-1 rounded-lg bg-[#101218]/94 border border-amber-400/35 shadow-lg flex flex-col gap-1 ${
             showTouchControls ? 'w-[72px] landscape:w-[64px]' : 'w-[148px]'
           }`}
         >
@@ -343,7 +343,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <span className="font-mono-tabular text-white">{hud.health}</span>
           </div>
           <div
-            className="h-2 rounded-full bg-slate-900 overflow-hidden border border-white/15"
+            className="h-2 rounded-full bg-black/70 overflow-hidden border border-white/15"
             title={`Life ${hud.health}/${hud.maxHealth}`}
           >
             <div
@@ -355,16 +355,16 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-1">
             <div
-              className="h-1 rounded-full bg-slate-900 overflow-hidden"
+              className="h-1 rounded-full bg-black/70 overflow-hidden"
               title={`Armor ${hud.armor}%`}
             >
-              <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
+              <div className="h-full bg-amber-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
             </div>
             <div
-              className="h-1 rounded-full bg-slate-900 overflow-hidden"
+              className="h-1 rounded-full bg-black/70 overflow-hidden"
               title={`Stamina ${hud.stamina}%`}
             >
-              <div className="h-full bg-amber-300 transition-all duration-150" style={{ width: `${hud.stamina}%` }} />
+              <div className="h-full bg-emerald-300 transition-all duration-150" style={{ width: `${hud.stamina}%` }} />
             </div>
           </div>
         </div>
@@ -380,12 +380,12 @@ export const GameHud: React.FC<GameHudProps> = ({
               : 'top-5 left-6 max-w-sm'
           }`}
         >
-          <div className="px-2.5 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/90 border border-amber-400/25 shadow-lg flex items-center justify-between gap-2">
+          <div className="px-2.5 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#101218]/94 border border-amber-400/45 shadow-lg flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-300 uppercase truncate">
+              <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-400 uppercase truncate">
                 LVL {hud.story.levelNumber} · {hud.story.enemiesRemaining} Left
               </div>
-              <div className="text-[11px] md:text-sm font-medium text-white truncate">
+              <div className="text-[11px] md:text-sm font-medium text-[#f5f2eb] truncate">
                 {hud.story.objective}
               </div>
             </div>
@@ -393,10 +393,10 @@ export const GameHud: React.FC<GameHudProps> = ({
             {hasObjective && (
               <div className="flex items-center gap-1 shrink-0 pl-1.5 border-l border-white/15">
                 <Navigation
-                  className="w-3 h-3 md:w-3.5 md:h-3.5 text-amber-300"
+                  className="w-3 h-3 md:w-3.5 md:h-3.5 text-amber-400"
                   style={{ transform: `rotate(${hud.story.bearingDeg}deg)` }}
                 />
-                <span className="font-mono-tabular text-[11px] md:text-xs font-bold text-amber-300">
+                <span className="font-mono-tabular text-[11px] md:text-xs font-bold text-amber-400">
                   {hud.story.distanceMeters}m
                 </span>
               </div>
@@ -449,8 +449,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   }}
                   className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
                     tutorialActive
-                      ? 'bg-cyan-400 border-cyan-200 text-slate-950'
-                      : 'bg-[#090f1d]/84 border-white/15 text-cyan-300 hover:bg-[#131e34]'
+                      ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
+                      : 'bg-[#101218]/92 border-white/15 text-amber-300 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <GraduationCap className="w-4 h-4" />
@@ -458,7 +458,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <button
                   type="button"
                   tabIndex={-1}
-                  title="Toggle Ghana Radio [R]"
+                  title="Toggle Radio [R]"
                   aria-label="Toggle radio"
                   onClick={(e) => {
                     e.currentTarget.blur();
@@ -466,8 +466,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   }}
                   className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
                     hud.radioOn
-                      ? 'bg-amber-400 border-amber-200 text-slate-950'
-                      : 'bg-[#090f1d]/84 border-white/15 text-slate-200 hover:bg-[#131e34]'
+                      ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
+                      : 'bg-[#101218]/92 border-white/15 text-stone-200 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <Radio className="w-4 h-4" />
@@ -481,7 +481,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onCycleRadioStation();
                   }}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
                 >
                   <SkipForward className="w-4 h-4" />
                 </button>
@@ -494,7 +494,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onCycleTime();
                   }}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-amber-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
                 >
                   <Sun className="w-4 h-4" />
                 </button>
@@ -510,20 +510,20 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onCycleCamera();
               }}
-              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-cyan-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               <Camera className="w-4 h-4" />
             </button>
             <button
               type="button"
               tabIndex={-1}
-              title="Ghana Map & Fast Travel [M]"
-              aria-label="Open Ghana map"
+              title="Open World Map & Fast Travel [M]"
+              aria-label="Open interactive map"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onToggleMap();
               }}
-              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-emerald-300 hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-emerald-400 hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               <Compass className="w-4 h-4" />
             </button>
@@ -538,7 +538,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onToggleMute();
                 }}
-                className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-slate-200 hover:bg-[#131e34] transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-stone-200 hover:bg-[#1a1d26] transition-colors cursor-pointer"
               >
                 {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
               </button>
@@ -553,7 +553,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onTogglePause();
               }}
-              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#090f1d]/84 border border-white/15 text-white hover:bg-[#131e34] transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-white hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
@@ -561,7 +561,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Simple Cash & City Card */}
-        <div className="text-right px-2.5 py-1 md:px-3.5 md:py-2 rounded-xl bg-[#090f1d]/84 border border-white/15 shadow-lg">
+        <div className="text-right px-2.5 py-1 md:px-3.5 md:py-2 rounded-xl bg-[#101218]/92 border border-white/15 shadow-lg">
           <div className="flex items-baseline justify-end gap-2">
             {hud.hostilesNearby > 0 && (
               <span className="text-[10px] font-bold tracking-wider uppercase text-rose-400">
@@ -569,7 +569,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               </span>
             )}
             {!showTouchControls && (
-              <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
+              <span className="font-mono-tabular text-[11px] font-semibold text-amber-400">
                 {hud.kills} KO
               </span>
             )}
@@ -577,20 +577,20 @@ export const GameHud: React.FC<GameHudProps> = ({
               ₵{hud.cash.toLocaleString()}
             </span>
           </div>
-          <div className="mt-0.5 text-[10px] md:text-xs font-medium text-slate-200 flex items-center justify-end gap-1.5">
+          <div className="mt-0.5 text-[10px] md:text-xs font-medium text-stone-200 flex items-center justify-end gap-1.5">
             <span className="truncate max-w-[118px] sm:max-w-none">{hud.district}</span>
             {!showTouchControls && (
               <>
-                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span aria-hidden="true" className="text-stone-500">·</span>
                 <span>{TIME_LABELS[hud.timeOfDay]}</span>
-                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span aria-hidden="true" className="text-stone-500">·</span>
                 <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono-tabular">
                   <Heart className="w-3 h-3" /> {hud.health}%
                 </span>
-                <span className="inline-flex items-center gap-0.5 text-sky-300 font-mono-tabular">
+                <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono-tabular">
                   <Shield className="w-3 h-3" /> {hud.armor}%
                 </span>
-                <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono-tabular">
+                <span className="inline-flex items-center gap-0.5 text-stone-200 font-mono-tabular">
                   <Zap className="w-3 h-3" /> {hud.stamina}%
                 </span>
               </>
@@ -599,14 +599,16 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Target Lock / Enemy Life Bar Card */}
+      {/* Target Lock / Enemy Life Bar Card — Peripheral Top-Right Column (Never blocks center view!) */}
       {hud.targetHud && hud.phase === 'playing' && (
         <div
           data-testid="target-health-card"
-          className={`absolute left-1/2 -translate-x-1/2 pointer-events-auto px-3 py-1.5 rounded-xl bg-[#0c1222]/94 border border-rose-500/65 shadow-xl min-w-[195px] max-w-[260px] flex flex-col gap-1 ${
+          className={`absolute right-2 md:right-6 pointer-events-auto px-3 py-1.5 rounded-xl bg-[#101218]/94 border border-rose-500/75 shadow-xl w-[184px] sm:w-[224px] md:w-[254px] flex flex-col gap-1 ${
             showTouchControls
-              ? 'top-[calc(env(safe-area-inset-top)+176px)] landscape:top-[calc(env(safe-area-inset-top)+60px)]'
-              : 'top-5'
+              ? tutorialActive
+                ? 'top-[calc(env(safe-area-inset-top)+246px)] landscape:top-[calc(env(safe-area-inset-top)+98px)]'
+                : 'top-[calc(env(safe-area-inset-top)+98px)] landscape:top-[calc(env(safe-area-inset-top)+98px)]'
+              : 'top-[124px]'
           }`}
         >
           <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
@@ -631,7 +633,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex-1 h-2 rounded-full bg-slate-900 overflow-hidden border border-white/15">
+            <div className="flex-1 h-2 rounded-full bg-black/70 overflow-hidden border border-white/15">
               <div
                 className="h-full bg-rose-500 transition-all duration-100"
                 style={{ width: `${hud.targetHud.health}%` }}
@@ -644,17 +646,14 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Transient Stunt / Story / Combat Banner */}
+      {/* Transient Stunt / Story / Combat Banner — Peripheral Corner (Never blocks center view!) */}
       {hud.stuntBanner && (
         <div
-          className={`absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#090f1d]/94 border border-amber-400/60 text-amber-300 font-display text-base sm:text-xl md:text-2xl tracking-wider shadow-lg whitespace-nowrap max-w-[90vw] truncate ${
+          data-testid="combat-alert-banner"
+          className={`absolute px-2.5 py-1 rounded-lg bg-[#101218]/94 border border-amber-400/65 text-amber-300 font-display text-sm sm:text-lg md:text-xl tracking-wider shadow-lg whitespace-nowrap truncate ${
             showTouchControls
-              ? hud.targetHud
-                ? 'top-[calc(env(safe-area-inset-top)+226px)] landscape:top-[calc(env(safe-area-inset-top)+112px)]'
-                : 'top-[calc(env(safe-area-inset-top)+176px)] landscape:top-[calc(env(safe-area-inset-top)+58px)]'
-              : hud.targetHud
-                ? 'top-20'
-                : 'top-16'
+              ? 'bottom-[136px] left-2 max-w-[235px] landscape:bottom-[120px] landscape:left-2 landscape:max-w-[235px]'
+              : 'top-[84px] left-6 max-w-sm'
           }`}
         >
           {hud.stuntBanner}
@@ -664,7 +663,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Walkable Interior Action Panel */}
       {hud.interior && hud.phase === 'playing' && (
         <div
-          className={`absolute left-1/2 -translate-x-1/2 pointer-events-auto px-3 py-2 rounded-xl bg-[#090f1d]/94 border border-amber-400/50 shadow-2xl flex flex-col items-center gap-1.5 ${
+          className={`absolute left-1/2 -translate-x-1/2 pointer-events-auto px-3 py-2 rounded-xl bg-[#101218]/95 border border-amber-400/55 shadow-2xl flex flex-col items-center gap-1.5 ${
             showTouchControls
               ? 'bottom-[138px] landscape:bottom-3.5 max-w-[92vw] landscape:max-w-[270px]'
               : 'bottom-20 max-w-[92vw]'
@@ -858,13 +857,13 @@ export const GameHud: React.FC<GameHudProps> = ({
       {showTouchControls && hud.mode === 'driving' && hud.phase === 'playing' && (
         <div
           data-testid="mobile-car-dash"
-          className="absolute bottom-[148px] landscape:bottom-3.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#090f1d]/88 border border-white/18 shadow-lg flex items-center gap-2"
+          className="absolute bottom-[148px] landscape:bottom-3.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#101218]/92 border border-amber-400/35 shadow-lg flex items-center gap-2"
         >
           <span className="font-mono-tabular text-base font-bold text-white leading-none">
             {hud.speedMph}
-            <span className="text-[9px] font-semibold text-slate-400 ml-0.5">MPH</span>
+            <span className="text-[9px] font-semibold text-stone-400 ml-0.5">MPH</span>
           </span>
-          <span className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 leading-none">
+          <span className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-[#0a0b0f] leading-none">
             {hud.gear}
           </span>
           <div className="w-10 h-1.5 rounded-full bg-white/10 overflow-hidden">
@@ -885,20 +884,20 @@ export const GameHud: React.FC<GameHudProps> = ({
       {!showTouchControls && (
         <div className="absolute bottom-4 right-4 md:bottom-5 md:right-6 flex flex-col items-end gap-2">
           {hud.enterableBuildingName && (
-            <div className="px-3.5 py-2 rounded-lg bg-[#090f1d]/92 border border-emerald-400/60 text-sm font-semibold text-emerald-300 shadow-lg">
+            <div className="px-3.5 py-2 rounded-lg bg-[#101218]/94 border border-emerald-400/60 text-sm font-semibold text-emerald-300 shadow-lg">
               Press <span className="font-mono-tabular font-bold text-amber-300">E</span> to Enter{' '}
               <span className="text-white">{hud.enterableBuildingName}</span>
             </div>
           )}
           {hud.nearbyTraderName && (
-            <div className="px-3.5 py-2 rounded-lg bg-[#090f1d]/92 border border-amber-400/60 text-sm font-semibold text-amber-200 shadow-lg">
+            <div className="px-3.5 py-2 rounded-lg bg-[#101218]/94 border border-amber-400/60 text-sm font-semibold text-amber-200 shadow-lg">
               Press <span className="font-mono-tabular font-bold text-amber-300">E</span> to Trade with{' '}
               <span className="text-white">{hud.nearbyTraderName}</span>
             </div>
           )}
           {hud.mode === 'onfoot' && hud.nearbyVehicleName && (
             <div
-              className={`px-3.5 py-2 rounded-lg bg-[#090f1d]/92 border text-sm font-medium text-white shadow-lg ${
+              className={`px-3.5 py-2 rounded-lg bg-[#101218]/94 border text-sm font-medium text-white shadow-lg ${
                 hud.nearbyVehicleNeedsKill ? 'border-rose-400/75' : 'border-white/20'
               }`}
             >
@@ -911,14 +910,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               ) : (
                 <>
                   Press <span className="font-mono-tabular font-bold text-amber-300">F</span> to Drive{' '}
-                  <span className="text-cyan-300 font-semibold">{hud.nearbyVehicleName}</span>
+                  <span className="text-amber-200 font-semibold">{hud.nearbyVehicleName}</span>
                 </>
               )}
             </div>
           )}
 
           {hud.mode === 'onfoot' ? (
-            <div className="pointer-events-auto px-3 py-2 rounded-xl bg-[#090f1d]/86 border border-white/15 shadow-lg flex flex-col items-end gap-1.5">
+            <div className="pointer-events-auto px-3 py-2 rounded-xl bg-[#101218]/92 border border-white/15 shadow-lg flex flex-col items-end gap-1.5">
               <div className="flex items-center gap-2 text-xs text-white font-semibold">
                 <Crosshair className="w-3.5 h-3.5 text-amber-300" />
                 <span>{hud.weaponName}</span>
@@ -951,8 +950,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                       }}
                       className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
                         active
-                          ? 'bg-amber-400 border-amber-200 text-slate-950'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+                          ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
+                          : 'bg-white/5 border-white/10 text-stone-300 hover:text-white hover:bg-white/10'
                       }`}
                     >
                       <span className="font-mono-tabular opacity-75 mr-1">{idx + 1}</span>
@@ -966,14 +965,14 @@ export const GameHud: React.FC<GameHudProps> = ({
             /* Dedicated Desktop Driving Dashboard & Controls */
             <div
               data-testid="desktop-car-dash"
-              className="pointer-events-auto px-4 py-3 rounded-xl bg-[#090f1d]/90 border border-white/18 shadow-2xl flex flex-col gap-2.5 min-w-[258px]"
+              className="pointer-events-auto px-4 py-3 rounded-xl bg-[#101218]/94 border border-amber-400/35 shadow-2xl flex flex-col gap-2.5 min-w-[258px]"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-amber-300 truncate max-w-[155px]">
                     {hud.vehicleName}
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                  <div className="flex items-center gap-1.5 text-[10px] text-stone-400">
                     <span>Body {hud.vehicleHealth}%</span>
                     {hud.vehicleDrifting && <span className="text-amber-300 font-bold">· DRIFT</span>}
                   </div>
@@ -982,8 +981,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   <span className="font-mono-tabular text-3xl font-bold text-white leading-none">
                     {hud.speedMph}
                   </span>
-                  <span className="text-[11px] font-semibold text-slate-300">MPH</span>
-                  <span className="ml-1 font-mono-tabular text-sm font-bold text-slate-950 px-1.5 py-0.5 rounded bg-amber-400">
+                  <span className="text-[11px] font-semibold text-stone-300">MPH</span>
+                  <span className="ml-1 font-mono-tabular text-sm font-bold text-[#0a0b0f] px-1.5 py-0.5 rounded bg-amber-400">
                     {hud.gear}
                   </span>
                 </div>
@@ -992,7 +991,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               {/* Speedometer & Vehicle Health Bars */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="h-1.5 rounded-full bg-white/10 overflow-hidden" title="Speed">
-                  <div className="h-full bg-cyan-400 transition-all duration-75" style={{ width: `${speedPct}%` }} />
+                  <div className="h-full bg-amber-400 transition-all duration-75" style={{ width: `${speedPct}%` }} />
                 </div>
                 <div className="h-1.5 rounded-full bg-white/10 overflow-hidden" title="Vehicle Health">
                   <div
@@ -1017,8 +1016,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                     }}
                     className={`px-2 py-1 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
                       hud.vehicleSirenOn
-                        ? 'bg-sky-400 text-slate-950'
-                        : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                        ? 'bg-amber-400 text-[#0a0b0f]'
+                        : 'bg-white/10 text-stone-300 hover:bg-white/15'
                     }`}
                   >
                     <Siren className="w-3.5 h-3.5" />
@@ -1035,8 +1034,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   }}
                   className={`px-2 py-1 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
                     hud.vehicleHeadlightsOn
-                      ? 'bg-amber-300 text-slate-950'
-                      : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                      ? 'bg-amber-300 text-[#0a0b0f]'
+                      : 'bg-white/10 text-stone-300 hover:bg-white/15'
                   }`}
                 >
                   <Lightbulb className="w-3.5 h-3.5" />
@@ -1077,37 +1076,37 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Knocked Out / Respawn Modal */}
       {isGameOver && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#14040a]/82 pointer-events-auto p-4"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#090a0e]/88 pointer-events-auto p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Knocked Out"
         >
-          <div className="w-full max-w-sm p-6 rounded-2xl bg-[#0e1628] border border-rose-500/40 shadow-2xl text-center">
+          <div className="w-full max-w-sm p-6 rounded-2xl bg-[#12141b] border border-rose-500/50 shadow-2xl text-center">
             <h2 className="font-display text-5xl tracking-widest text-rose-400 mb-1">KNOCKED OUT</h2>
-            <p className="text-sm text-slate-300 mb-5">
-              Korle Bu Clinic patched you up and released you back onto Osu Oxford Street in Accra.
+            <p className="text-sm text-stone-300 mb-5">
+              Downtown Clinic patched you up and released you back onto the boulevard.
             </p>
-            <div className="grid grid-cols-3 gap-2 mb-5 p-3 rounded-lg bg-[#080d19] border border-white/10 text-xs">
+            <div className="grid grid-cols-3 gap-2 mb-5 p-3 rounded-lg bg-[#0d0f15] border border-white/10 text-xs">
               <div>
-                <div className="text-slate-400">Cash</div>
+                <div className="text-stone-400">Cash</div>
                 <div className="font-mono-tabular text-emerald-400 font-bold text-sm">₵{hud.cash.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-slate-400">Arrests/KO</div>
+                <div className="text-stone-400">Arrests/KO</div>
                 <div className="font-mono-tabular text-amber-300 font-bold text-sm">{hud.kills}</div>
               </div>
               <div>
-                <div className="text-slate-400">Rep</div>
-                <div className="font-mono-tabular text-cyan-300 font-bold text-sm">{hud.story.reputation}</div>
+                <div className="text-stone-400">Rep</div>
+                <div className="font-mono-tabular text-amber-200 font-bold text-sm">{hud.story.reputation}</div>
               </div>
             </div>
             <button
               type="button"
               onClick={onRespawn}
-              className="w-full min-h-[48px] py-3 px-4 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[48px] py-3 px-4 rounded-md bg-amber-400 hover:bg-amber-300 text-[#0a0b0f] font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              Respawn in Accra
+              Respawn on Boulevard
             </button>
           </div>
         </div>

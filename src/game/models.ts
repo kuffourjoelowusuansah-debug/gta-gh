@@ -1384,23 +1384,34 @@ export function createBuildingGroup(
 
   // Downtown Skyscraper
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
+    color: b.color === 0x0f172a || b.color === 0x1e293b ? 0xdbeafe : 0xffffff,
     map: textures.skyscraperMap,
     bumpMap: textures.skyscraperBump,
     bumpScale: 0.14,
-    emissive: 0xffffff,
+    emissive: 0xfef3c7,
     emissiveMap: textures.skyscraperEmissive,
-    emissiveIntensity: 0.55,
-    metalness: 0.72,
-    roughness: 0.16,
-    clearcoat: 0.85,
+    emissiveIntensity: 0.65,
+    metalness: 0.42,
+    roughness: 0.24,
+    clearcoat: 0.72,
   });
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.78, roughness: 0.32 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.45, roughness: 0.42 });
   const podium = new THREE.Mesh(
     new THREE.BoxGeometry(w + 1.2, 5.4, d + 1.2),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.6 }),
+    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.18 }),
   );
   podium.position.y = 2.7;
+  const lobbyBand = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 1.32, 1.5, d + 1.32),
+    new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xfef08a,
+      emissiveIntensity: 0.55,
+      roughness: 0.25,
+      metalness: 0.1,
+    }),
+  );
+  lobbyBand.position.y = 3.1;
   const lowerH = b.height * 0.68;
   const upperH = b.height * 0.32;
   const lower = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, d), glassMat);
@@ -1416,7 +1427,7 @@ export function createBuildingGroup(
   crownAccent.position.y = b.height - 0.3;
   const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.45, 7.5, 8), frameMat);
   spire.position.set(0, b.height + 3.7, 0);
-  group.add(podium, lower, upper, crownAccent, spire);
+  group.add(podium, lobbyBand, lower, upper, crownAccent, spire);
   addDoorMarker();
   return group;
 }

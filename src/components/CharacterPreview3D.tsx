@@ -115,7 +115,7 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
     const studioGroup = new THREE.Group();
     const pedestalGeo = new THREE.CylinderGeometry(0.88, 0.98, 0.14, 36);
     const pedestalMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0b1220,
+      color: 0x0f1118,
       metalness: 0.65,
       roughness: 0.25,
       clearcoat: 0.85,
@@ -305,7 +305,7 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
 
   if (contextLost) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-[#080d19] text-slate-300 text-xs p-4 text-center">
+      <div className="w-full h-full flex flex-col items-center justify-center bg-[#101218] text-stone-300 text-xs p-4 text-center">
         <div className="font-semibold text-amber-300 mb-1">3D Studio Preview Paused</div>
         <div>Your browser temporarily released the WebGL preview context.</div>
       </div>
@@ -319,7 +319,7 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
         data-testid="character-3d-preview"
         className="w-full h-full touch-none cursor-grab active:cursor-grabbing"
       />
-      <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 pointer-events-none px-2.5 py-1 rounded bg-[#060a14]/75 border border-white/10 text-[11px] font-medium text-slate-300 whitespace-nowrap">
+      <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 pointer-events-none px-2.5 py-1 rounded bg-[#101218]/85 border border-amber-400/25 text-[11px] font-medium text-stone-200 whitespace-nowrap">
         Drag to Rotate 360°
       </div>
     </div>

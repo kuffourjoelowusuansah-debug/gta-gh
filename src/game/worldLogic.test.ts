@@ -66,8 +66,8 @@ test('Accra spawn roads, Volta River, Adomi Arch Bridge, Aburi Highlands, and st
   assert.ok(groundHeightAt(45, -40) > 1.0); // Stunt ramp ramp-accra mid-slope
 });
 
-test('districts and 56 cities map accurately across the 100x expanded open world', () => {
-  assert.ok(GHANA_CITIES.length >= 56);
+test('districts, Manhyia, regional road parity, and 56+ cities map accurately across the 100x expanded open world', () => {
+  assert.ok(GHANA_CITIES.length >= 57);
   assert.ok(WORLD_BOUNDS.maxX >= 6500 && WORLD_BOUNDS.minX <= -6500);
   assert.equal(getDistrictName(0, 10), 'Osu Oxford St · Accra');
   assert.equal(getDistrictName(-60, 80), 'Makola Market · Accra');
@@ -84,6 +84,15 @@ test('districts and 56 cities map accurately across the 100x expanded open world
   assert.ok(getDistrictName(-5600, -4400).includes('Wa'));
   assert.ok(getDistrictName(-3400, 3200).includes('Cape Coast'));
   assert.ok(getDistrictName(3400, -1000).includes('Ho'));
+
+  for (const id of ['manhyia', 'wa', 'cape-coast', 'tamale']) {
+    const city = GHANA_CITIES.find((c) => c.id === id);
+    assert.ok(city, `Expected ${id} in GHANA_CITIES`);
+    const yCenter = groundHeightAt(city.x, city.z);
+    const yAvenue = groundHeightAt(city.x, city.z + 115);
+    assert.ok(Number.isFinite(yCenter) && Number.isFinite(yAvenue));
+    assert.ok(Math.abs(yCenter - yAvenue) <= 0.15, `${id} plaza and avenue must share flat elevation`);
+  }
 });
 
 test('SpatialIndex and AABB circle collision push actors cleanly out of enterable buildings and market props', () => {

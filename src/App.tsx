@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameHud, TouchModePref } from './components/GameHud';
+import { GameLoader, type LoaderBackdropKind } from './components/GameLoader';
 import { GameMenuHub } from './components/GameMenuHub';
 import { InteractiveMapModal } from './components/InteractiveMapModal';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
@@ -8,6 +9,7 @@ import { TutorialOverlay } from './components/TutorialOverlay';
 import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_POLICE_CAMPAIGN_LEVELS } from './game/storyData';
 import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
+import { GHANA_CITIES } from './game/worldLogic';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -120,6 +122,13 @@ export default function App() {
   const [touchModePref, setTouchModePref] = useState<TouchModePref>('auto');
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
   const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
+  const [bootLoading, setBootLoading] = useState<boolean>(!autostart);
+  const [transitionLoader, setTransitionLoader] = useState<{
+    title: string;
+    subtitle: string;
+    backdrop: LoaderBackdropKind;
+  } | null>(null);
+  const transitionTimersRef = useRef<number[]>([]);
   const [viewportRect, setViewportRect] = useState<{ top: number; height: number }>(() => {
     if (typeof window === 'undefined') return { top: 0, height: 800 };
     const vv = window.visualViewport;
@@ -130,6 +139,19 @@ export default function App() {
   });
 
   const showTouchControls = touchModePref === 'on' || (touchModePref === 'auto' && isAutoTouch);
+
+  useEffect(() => {
+    if (!bootLoading) return;
+    const t = window.setTimeout(() => setBootLoading(false), 1100);
+    return () => window.clearTimeout(t);
+  }, [bootLoading]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of transitionTimersRef.current) clearTimeout(id);
+      transitionTimersRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     let timers: number[] = [];
@@ -195,19 +217,86 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const runWithTransitionLoader = (
+    meta: { title: string; subtitle: string; backdrop: LoaderBackdropKind },
+    action: () => void,
+  ) => {
+    for (const id of transitionTimersRef.current) clearTimeout(id);
+    transitionTimersRef.current = [];
+    setTransitionLoader(meta);
+    const execId = window.setTimeout(() => {
+      action();
+    }, 180);
+    const clearId = window.setTimeout(() => {
+      setTransitionLoader(null);
+    }, 680);
+    transitionTimersRef.current = [execId, clearId];
+  };
+
   const handleStartCharacter = (charId: CharacterId) => {
     setSelectedCharacter(charId);
-    engineRef.current?.selectCharacter(charId, true);
+    const prof = CHARACTER_PROFILES[charId];
+    runWithTransitionLoader(
+      {
+        title: `Deploying ${prof.alias}`,
+        subtitle: `${prof.hometown} · Streaming City Grid & Traffic`,
+        backdrop: 'splash',
+      },
+      () => engineRef.current?.selectCharacter(charId, true),
+    );
   };
 
   const handleSwitchCharacter = (charId: CharacterId, restartStory: boolean) => {
     setSelectedCharacter(charId);
-    engineRef.current?.selectCharacter(charId, restartStory);
+    if (restartStory) {
+      const prof = CHARACTER_PROFILES[charId];
+      runWithTransitionLoader(
+        {
+          title: `Starting ${prof.alias}'s Story`,
+          subtitle: `Resetting Level 1 Campaign · ${prof.hometown}`,
+          backdrop: 'splash',
+        },
+        () => engineRef.current?.selectCharacter(charId, true),
+      );
+      return;
+    }
+    engineRef.current?.selectCharacter(charId, false);
   };
 
   const handleStartTutorial = (tutorialMode: TutorialModeId) => {
-    setActiveTutorial(tutorialMode);
-    engineRef.current?.startTutorialMode(tutorialMode);
+    const labelMap: Record<TutorialModeId, { title: string; subtitle: string; backdrop: LoaderBackdropKind }> = {
+      'patrol-combat': {
+        title: 'Target Lock & Combat Drills',
+        subtitle: 'Spawning Patrol Sector & Live Tactical Targets',
+        backdrop: 'police',
+      },
+      'driving-pursuit': {
+        title: 'Cruiser Pursuit & Controls',
+        subtitle: 'Staging Police Interceptor on Boulevard Grid',
+        backdrop: 'splash',
+      },
+      'heist-dining': {
+        title: 'Buildings & Bank Heists',
+        subtitle: 'Linking Bank Vaults, Restaurants & Street Shops',
+        backdrop: 'city',
+      },
+    };
+    runWithTransitionLoader(labelMap[tutorialMode], () => {
+      setActiveTutorial(tutorialMode);
+      engineRef.current?.startTutorialMode(tutorialMode);
+    });
+  };
+
+  const handleFastTravelCity = (cityId: string) => {
+    const city = GHANA_CITIES.find((c) => c.id === cityId);
+    runWithTransitionLoader(
+      {
+        title: `Traveling to ${city?.name ?? cityId}`,
+        subtitle: `${city?.region ?? 'Open World'} · Streaming Buildings, Lamps & Traffic`,
+        backdrop: 'city',
+      },
+      () => engineRef.current?.fastTravelToCity(cityId),
+    );
   };
 
   const handleTogglePause = () => {
@@ -237,7 +326,7 @@ export default function App() {
 
   return (
     <main
-      className="fixed inset-x-0 overflow-hidden bg-slate-950"
+      className="fixed inset-x-0 overflow-hidden bg-[#090a0e]"
       style={{ top: `${viewportRect.top}px`, height: `${viewportRect.height}px` }}
     >
       {/* Isolated WebGL Viewport Container */}
@@ -252,13 +341,22 @@ export default function App() {
           onStartCharacter={handleStartCharacter}
           onSwitchCharacter={handleSwitchCharacter}
           onStartLevel={(lvl) => {
-            setActiveTutorial(null);
-            engineRef.current?.startPoliceLevel(lvl);
+            runWithTransitionLoader(
+              {
+                title: `Level ${lvl} Dispatch`,
+                subtitle: 'Staging Police Ops Targets & Patrol Perimeter',
+                backdrop: 'police',
+              },
+              () => {
+                setActiveTutorial(null);
+                engineRef.current?.startPoliceLevel(lvl);
+              },
+            );
           }}
           onStartTutorial={handleStartTutorial}
           onResume={() => engineRef.current?.setPhase('playing')}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
-          onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}
+          onFastTravel={handleFastTravelCity}
           onOpenMap={() => engineRef.current?.toggleMap()}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onApplyRespray={(hex) => engineRef.current?.applyVehicleRespray(hex)}
@@ -317,7 +415,7 @@ export default function App() {
         <InteractiveMapModal
           hud={hud}
           onClose={() => engineRef.current?.toggleMap()}
-          onFastTravel={(cityId) => engineRef.current?.fastTravelToCity(cityId)}
+          onFastTravel={handleFastTravelCity}
           onSetWaypoint={(x, z) => engineRef.current?.setCustomWaypoint(x, z)}
         />
       )}
@@ -351,6 +449,23 @@ export default function App() {
           onHorn={() => engineRef.current?.triggerHorn()}
           onToggleSiren={() => engineRef.current?.toggleVehicleSiren()}
           onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
+        />
+      )}
+
+      {(bootLoading || transitionLoader) && (
+        <GameLoader
+          variant={bootLoading ? 'boot' : 'transition'}
+          title={
+            bootLoading
+              ? 'Loading Open World Engine'
+              : transitionLoader?.title ?? 'Streaming Sector'
+          }
+          subtitle={
+            bootLoading
+              ? 'Streaming 57 Cities, Traffic Networks, Churches & Tactical Patrols'
+              : transitionLoader?.subtitle ?? ''
+          }
+          backdrop={bootLoading ? 'splash' : transitionLoader?.backdrop ?? 'splash'}
         />
       )}
     </main>

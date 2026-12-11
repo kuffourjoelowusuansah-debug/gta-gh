@@ -27,8 +27,8 @@ export default defineConfig(() => {
           short_name: 'Open World',
           description:
             'Open World action across 56+ cities with homes, churches, bustling civilians, 250+ levels, bank heists, restaurants, driving controls, and 8 3D characters.',
-          theme_color: '#060a14',
-          background_color: '#060a14',
+          theme_color: '#090a0e',
+          background_color: '#090a0e',
           display: 'standalone',
           orientation: 'any',
           scope: '/',

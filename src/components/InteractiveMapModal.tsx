@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, MapPin, Minus, Navigation, Plus, Search, X } from 'lucide-react';
+import openWorldLogo from '../assets/images/open_world_logo_1796998019595.jpg';
 import type { HudSnapshot } from '../game/types';
 import { GHANA_CITIES, ROAD_SEGMENTS, WORLD_BOUNDS } from '../game/worldLogic';
 
@@ -373,59 +374,66 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#060a14]/92 pointer-events-auto p-3 sm:p-4"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-[#090a0e]/94 pointer-events-auto p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Open World Interactive Map"
     >
-      <div className="w-full max-w-3xl p-4 sm:p-5 rounded-2xl bg-[#0e1628] border border-white/15 shadow-2xl flex flex-col gap-3 max-h-[94dvh] overflow-y-auto touch-pan-y overscroll-contain">
+      <div className="w-full max-w-3xl p-4 sm:p-5 rounded-2xl bg-[#12141b] border border-amber-400/25 shadow-2xl flex flex-col gap-3 max-h-[94dvh] overflow-y-auto touch-pan-y overscroll-contain">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-2xl md:text-3xl tracking-wider text-white">
-              OPEN WORLD · INTERACTIVE SATELLITE MAP
-            </h2>
-            <p className="text-xs text-slate-300">
-              <span className="text-amber-300 font-semibold">{hud.district}</span> · 56 Cities · Drag to pan, scroll/pinch buttons to zoom, tap to pin GPS
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={openWorldLogo}
+              alt="Open World crest"
+              className="w-10 h-10 rounded-lg object-cover border border-amber-400/50 shrink-0 hidden sm:block"
+            />
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl md:text-3xl tracking-wider text-white truncate">
+                OPEN WORLD · INTERACTIVE SATELLITE MAP
+              </h2>
+              <p className="text-xs text-stone-300 truncate">
+                <span className="text-amber-400 font-semibold">{hud.district}</span> · {GHANA_CITIES.length} Cities · Drag to pan, scroll/buttons to zoom, tap to pin GPS
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Map"
-            className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0"
+            className="w-10 h-10 rounded-lg bg-[#1a1d27] hover:bg-white/15 border border-white/15 text-white flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Searchable Fast Travel Strip across all 56 Cities */}
+        {/* Searchable Fast Travel Strip across all Cities */}
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={cityQuery}
                 onChange={(e) => setCityQuery(e.target.value)}
-                placeholder={`Fast Travel — Search all ${GHANA_CITIES.length} cities (e.g. Cape Coast, Wa, Ho)...`}
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#080d19] border border-white/15 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
+                placeholder={`Fast Travel — Search all ${GHANA_CITIES.length} cities (e.g. Manhyia, Cape Coast, Wa)...`}
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0d0f15] border border-white/15 text-xs text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
               />
             </div>
-            <span className="text-[11px] font-mono-tabular text-slate-400 shrink-0">
+            <span className="text-[11px] font-mono-tabular text-stone-400 shrink-0">
               {filteredCities.length}/{GHANA_CITIES.length}
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Navigation className="w-3 h-3 text-amber-300" />
+            <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
+              <Navigation className="w-3 h-3 text-amber-400" />
             </span>
             {filteredCities.map((city) => (
               <button
                 key={city.id}
                 type="button"
                 onClick={() => onFastTravel(city.id)}
-                className="px-2.5 py-1 rounded bg-white/8 hover:bg-amber-400 hover:text-slate-950 border border-white/12 text-xs font-semibold text-slate-100 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                className="px-2.5 py-1 rounded bg-[#181b24] hover:bg-amber-400 hover:text-zinc-950 border border-white/12 text-xs font-semibold text-stone-100 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 {city.name}
               </button>
@@ -434,7 +442,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         </div>
 
         {/* Movable Interactive Canvas */}
-        <div className="relative w-full aspect-[16/9] max-h-[430px] rounded-xl overflow-hidden border-2 border-white/20 bg-[#080d19] shadow-inner flex items-center justify-center">
+        <div className="relative w-full aspect-[16/9] max-h-[430px] rounded-xl overflow-hidden border-2 border-amber-400/25 bg-[#0d0f15] shadow-inner flex items-center justify-center">
           <canvas
             ref={canvasRef}
             width={MAP_WIDTH}
@@ -453,7 +461,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
               type="button"
               aria-label="Zoom in map"
               onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z * 1.45))}
-              className="w-8 h-8 rounded-lg bg-[#0b1220]/92 hover:bg-[#16233d] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow"
+              className="w-8 h-8 rounded-lg bg-[#101218]/92 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -461,7 +469,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
               type="button"
               aria-label="Zoom out map"
               onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z / 1.45))}
-              className="w-8 h-8 rounded-lg bg-[#0b1220]/92 hover:bg-[#16233d] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow"
+              className="w-8 h-8 rounded-lg bg-[#101218]/92 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow"
             >
               <Minus className="w-4 h-4" />
             </button>
@@ -473,25 +481,25 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                 setViewCenter({ x: hud.minimap.playerX, z: hud.minimap.playerZ });
                 setZoom(0.24);
               }}
-              className="w-8 h-8 rounded-lg bg-[#0b1220]/92 hover:bg-amber-400 hover:text-slate-950 border border-white/20 text-amber-300 flex items-center justify-center cursor-pointer shadow"
+              className="w-8 h-8 rounded-lg bg-[#101218]/92 hover:bg-amber-400 hover:text-zinc-950 border border-white/20 text-amber-300 flex items-center justify-center cursor-pointer shadow"
             >
               <Crosshair className="w-4 h-4" />
             </button>
             <button
               type="button"
               aria-label="Fit entire open world"
-              title="View All 56 Cities"
+              title={`View All ${GHANA_CITIES.length} Cities`}
               onClick={() => {
                 setViewCenter({ x: 0, z: -200 });
                 setZoom(MIN_ZOOM);
               }}
-              className="px-1.5 py-1 rounded-lg bg-[#0b1220]/92 hover:bg-cyan-400 hover:text-slate-950 border border-white/20 text-cyan-300 text-[10px] font-bold cursor-pointer shadow"
+              className="px-1.5 py-1 rounded-lg bg-[#101218]/92 hover:bg-amber-400 hover:text-zinc-950 border border-white/20 text-amber-300 text-[10px] font-bold cursor-pointer shadow"
             >
               ALL
             </button>
           </div>
 
-          <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:right-auto px-2.5 py-1 rounded bg-[#0b1220]/92 border border-white/15 text-[10px] text-slate-200 flex flex-wrap items-center gap-2.5 pointer-events-none">
+          <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:right-auto px-2.5 py-1 rounded bg-[#101218]/92 border border-white/15 text-[10px] text-stone-200 flex flex-wrap items-center gap-2.5 pointer-events-none">
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> You</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Enemy</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-300 inline-block" /> GPS</span>
@@ -502,15 +510,15 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-slate-300">
+        <div className="flex items-center justify-between text-xs text-stone-300">
           <span className="flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-amber-300" />
+            <MapPin className="w-3.5 h-3.5 text-amber-400" />
             <span>Press <strong className="text-amber-300">M</strong> or <strong className="text-amber-300">Esc</strong> to resume</span>
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold cursor-pointer"
+            className="px-5 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold cursor-pointer"
           >
             Resume Game
           </button>

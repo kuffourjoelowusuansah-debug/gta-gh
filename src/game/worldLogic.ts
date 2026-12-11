@@ -98,7 +98,7 @@ const SATELLITE_CITIES: SatelliteCitySeed[] = [
 
 export const WORLD_CITIES: CityTeleportTarget[] = [
   { id: 'accra', name: 'Accra Central', region: 'Greater Accra · Capital', biome: 'coast', color: '#f59e0b', x: 8, z: 8, heading: -0.4, description: 'Osu Oxford St, Makola Market, Black Star Sq & residential suburbs' },
-  { id: 'kumasi', name: 'Kumasi', region: 'Ashanti · Capital', biome: 'forest', color: '#eab308', x: -332, z: 12, heading: 0, description: 'Adum, Kejetia Mega-Market, Manhyia & leafy suburbs' },
+  { id: 'kumasi', name: 'Kumasi', region: 'Ashanti · Capital', biome: 'forest', color: '#eab308', x: -320, z: 16, heading: 0, description: 'Adum, Kejetia Mega-Market, Manhyia & leafy suburbs' },
   { id: 'tamale', name: 'Tamale', region: 'Northern · Capital', biome: 'savanna', color: '#f97316', x: 12, z: -428, heading: Math.PI, description: 'Northern Savanna Metropolis, Central Mosque & Jubilee Park' },
   { id: 'takoradi', name: 'Takoradi', region: 'Western · Harbour', biome: 'coast', color: '#06b6d4', x: -332, z: 352, heading: Math.PI / 2, description: 'Western Rail, Market Circle, Harbour & oil depot avenues' },
   { id: 'tema', name: 'Tema', region: 'Greater Accra · Port', biome: 'coast', color: '#3b82f6', x: 372, z: 292, heading: 0, description: 'Industrial & Container City along the Atlantic motorway' },
@@ -114,6 +114,17 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
     heading: 0,
     description: c.description,
   })),
+  {
+    id: 'manhyia',
+    name: 'Manhyia',
+    region: 'Ashanti · Royal Palace',
+    biome: 'forest',
+    color: '#f59e0b',
+    x: -410,
+    z: -90,
+    heading: -Math.PI / 2,
+    description: 'Manhyia Heritage Hall, St. Cyprian Cathedral & Kejetia North',
+  },
 ];
 
 export const GHANA_CITIES: CityTeleportTarget[] = WORLD_CITIES;
@@ -499,7 +510,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       z2: 140,
       h: 36,
       style: 'skyscraper',
-      col: 0x1e293b,
+      col: 0x3b4d63,
       acc: 0xfbbf24,
       label: 'Accra Commercial Bank',
       enterable: true,
@@ -531,7 +542,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       z2: 138,
       h: 9,
       style: 'warehouse',
-      col: 0x334155,
+      col: 0x475569,
       acc: 0x22c55e,
       label: 'Osu Auto Respray',
       enterable: false,
@@ -556,15 +567,15 @@ export function createWorldBuildings(): BuildingCollider[] {
       dz: -122,
     },
     // Accra Skyline Towers
-    { id: 'accra-twr-1', x1: -134, x2: -100, z1: -62, z2: -20, h: 46, style: 'skyscraper', col: 0x0f172a, acc: 0x06b6d4 },
-    { id: 'accra-twr-2', x1: -134, x2: -100, z1: 20, z2: 62, h: 52, style: 'skyscraper', col: 0x1e293b, acc: 0xf59e0b },
-    { id: 'accra-twr-3', x1: -134, x2: -100, z1: 100, z2: 140, h: 38, style: 'skyscraper', col: 0x334155, acc: 0x10b981 },
-    { id: 'accra-twr-4', x1: -134, x2: -100, z1: -142, z2: -102, h: 42, style: 'skyscraper', col: 0x1e293b, acc: 0x38bdf8 },
+    { id: 'accra-twr-1', x1: -134, x2: -100, z1: -62, z2: -20, h: 46, style: 'skyscraper', col: 0x334155, acc: 0x06b6d4 },
+    { id: 'accra-twr-2', x1: -134, x2: -100, z1: 20, z2: 62, h: 52, style: 'skyscraper', col: 0x475569, acc: 0xf59e0b },
+    { id: 'accra-twr-3', x1: -134, x2: -100, z1: 100, z2: 140, h: 38, style: 'skyscraper', col: 0x475569, acc: 0x10b981 },
+    { id: 'accra-twr-4', x1: -134, x2: -100, z1: -142, z2: -102, h: 42, style: 'skyscraper', col: 0x3b4d63, acc: 0x38bdf8 },
     { id: 'accra-twr-5', x1: -56, x2: -22, z1: -142, z2: -102, h: 34, style: 'artdeco', col: 0xa8e6cf, acc: 0xf59e0b },
-    { id: 'accra-twr-6', x1: 22, x2: 60, z1: -62, z2: -22, h: 28, style: 'skyscraper', col: 0x1e293b, acc: 0xe11d48 },
+    { id: 'accra-twr-6', x1: 22, x2: 60, z1: -62, z2: -22, h: 28, style: 'skyscraper', col: 0x475569, acc: 0xe11d48 },
     { id: 'accra-mkt-1', x1: -100, x2: -88, z1: 28, z2: 52, h: 6, style: 'market', col: 0xb45309, acc: 0xfacc15, label: 'Makola Pavilion' },
     { id: 'accra-east-1', x1: 112, x2: 150, z1: -142, z2: -104, h: 24, style: 'artdeco', col: 0xe0f2fe, acc: 0x14b8a6 },
-    { id: 'accra-east-2', x1: 112, x2: 150, z1: 102, z2: 142, h: 30, style: 'skyscraper', col: 0x1e293b, acc: 0x22c55e },
+    { id: 'accra-east-2', x1: 112, x2: 150, z1: 102, z2: 142, h: 30, style: 'skyscraper', col: 0x3b4d63, acc: 0x22c55e },
   ];
 
   for (const s of accraSlots) {
@@ -611,7 +622,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       z2: -22,
       h: 42,
       style: 'skyscraper',
-      col: 0x1e293b,
+      col: 0x3b4d63,
       acc: 0xf59e0b,
       label: 'Adum Gold Exchange Bank',
       enterable: true,
@@ -659,7 +670,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       z2: 154,
       h: 9,
       style: 'warehouse',
-      col: 0x334155,
+      col: 0x475569,
       acc: 0x22c55e,
       label: 'Adum Auto Respray',
       shopType: 'garage',
@@ -682,13 +693,13 @@ export function createWorldBuildings(): BuildingCollider[] {
       dx: -426,
       dz: -130,
     },
-    { id: 'kumasi-twr-1', x1: -390, x2: -344, z1: -66, z2: -22, h: 48, style: 'skyscraper', col: 0x0f172a, acc: 0xf59e0b },
-    { id: 'kumasi-twr-2', x1: -390, x2: -344, z1: -152, z2: -110, h: 36, style: 'skyscraper', col: 0x334155, acc: 0x10b981 },
+    { id: 'kumasi-twr-1', x1: -390, x2: -344, z1: -66, z2: -22, h: 48, style: 'skyscraper', col: 0x3b4d63, acc: 0xf59e0b },
+    { id: 'kumasi-twr-2', x1: -390, x2: -344, z1: -152, z2: -110, h: 36, style: 'skyscraper', col: 0x475569, acc: 0x10b981 },
     { id: 'kumasi-twr-3', x1: -480, x2: -434, z1: -66, z2: -22, h: 30, style: 'artdeco', col: 0xfde68a, acc: 0x059669 },
     { id: 'kumasi-mkt-1', x1: -480, x2: -434, z1: 22, z2: 66, h: 8, style: 'market', col: 0xc2410c, acc: 0xfacc15, label: 'Kejetia Central Hall' },
     { id: 'kumasi-twr-4', x1: -480, x2: -434, z1: 112, z2: 154, h: 26, style: 'artdeco', col: 0xe2e8f0, acc: 0xec4899 },
-    { id: 'kumasi-twr-5', x1: -302, x2: -258, z1: -152, z2: -110, h: 38, style: 'skyscraper', col: 0x1e293b, acc: 0x38bdf8 },
-    { id: 'kumasi-twr-6', x1: -302, x2: -258, z1: 112, z2: 154, h: 34, style: 'skyscraper', col: 0x0f172a, acc: 0xf43f5e },
+    { id: 'kumasi-twr-5', x1: -302, x2: -258, z1: -152, z2: -110, h: 38, style: 'skyscraper', col: 0x475569, acc: 0x38bdf8 },
+    { id: 'kumasi-twr-6', x1: -302, x2: -258, z1: 112, z2: 154, h: 34, style: 'skyscraper', col: 0x3b4d63, acc: 0xf43f5e },
   ];
   for (const s of kumasiBlocks) {
     addB({
@@ -867,7 +878,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       z2: 322,
       h: 36,
       style: 'skyscraper',
-      col: 0x0f172a,
+      col: 0x3b4d63,
       acc: 0x38bdf8,
       label: 'Western Oil & Trust Bank',
       enterable: true,
@@ -892,7 +903,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       dx: -448,
       dz: 302,
     },
-    { id: 'tadi-wh-2', x1: -305, x2: -260, z1: 282, z2: 322, h: 28, style: 'skyscraper', col: 0x1e293b, acc: 0xf59e0b },
+    { id: 'tadi-wh-2', x1: -305, x2: -260, z1: 282, z2: 322, h: 28, style: 'skyscraper', col: 0x475569, acc: 0xf59e0b },
     { id: 'tadi-c1', x1: -405, x2: -365, z1: 462, z2: 492, h: 7, style: 'container', col: 0xdc2626, acc: 0xffffff },
     { id: 'tadi-c2', x1: -305, x2: -265, z1: 462, z2: 492, h: 7, style: 'container', col: 0x0284c7, acc: 0xffffff },
   ];
@@ -940,7 +951,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       z2: 242,
       h: 12,
       style: 'warehouse',
-      col: 0x1e293b,
+      col: 0x3b4d63,
       acc: 0xef4444,
       label: 'Tema Heavy Armory',
       enterable: true,
@@ -948,7 +959,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       dx: 382,
       dz: 214,
     },
-    { id: 'tema-wh-1', x1: 388, x2: 454, z1: 318, z2: 392, h: 14, style: 'warehouse', col: 0x334155, acc: 0xf59e0b },
+    { id: 'tema-wh-1', x1: 388, x2: 454, z1: 318, z2: 392, h: 14, style: 'warehouse', col: 0x475569, acc: 0xf59e0b },
     {
       id: 'tema-rest',
       x1: 300,
@@ -1187,7 +1198,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       baseY: bY,
       height: useBank ? 34 : 26,
       style: useBank ? 'skyscraper' : city.biome === 'savanna' ? 'mosque' : 'artdeco',
-      color: useBank ? 0x1e293b : 0xfde68a,
+      color: useBank ? 0x3b4d63 : 0xfde68a,
       accentColor: useBank ? 0xf59e0b : 0xef4444,
       label: useBank ? `${city.name} Commercial Bank` : useArmory ? `${city.name} Tactical Post` : `${city.name} Civic Plaza`,
       enterable: useBank || useArmory,
@@ -1206,7 +1217,7 @@ export function createWorldBuildings(): BuildingCollider[] {
       baseY: bY,
       height: idx % 2 === 0 ? 12 : 30,
       style: idx % 2 === 0 ? 'market' : 'skyscraper',
-      color: idx % 2 === 0 ? 0xc2410c : 0x0f172a,
+      color: idx % 2 === 0 ? 0xc2410c : 0x475569,
       accentColor: 0xfacc15,
       label: `${city.name} Central Market`,
     });
@@ -1290,7 +1301,7 @@ export function createWorldProps(): PropCollider[] {
   const kiosks: Array<[number, number, string]> = [
     [-12, 16, 'Accra MoMo Kiosk'],
     [13, -18, 'Osu Top-Up Stand'],
-    [-333, 18, 'Adum MoMo Booth'],
+    [-338, 22, 'Adum MoMo Booth'],
     [-16, -424, 'Tamale MoMo Stand'],
     [-346, 355, 'Takoradi MoMo Hub'],
     [344, 275, 'Tema Port Kiosk'],
@@ -1467,13 +1478,16 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-// Smooth Ghanaian landscape elevation across Savanna, Urban Plains, Volta River, and Aburi Highlands
+const TRUNK_X_CORRIDORS = [-5600, -4500, -3400, -2300, -1200, 0, 1200, 2300, 3400, 4500, 5600];
+const TRUNK_Z_CORRIDORS = [-5600, -4400, -3200, -2000, -1000, 0, 1000, 2000, 3200, 4400];
+
+// Smooth landscape elevation across Savanna, Urban Plains, Volta River, and Aburi Highlands
 export function baseTerrainHeightAt(x: number, z: number): number {
   let h = 0.14;
 
   // Aburi Highlands & Akuapem Ridge (East of Volta: X >= 285, Z <= 80)
   const eastFactor = smoothstep(285, 355, x) * smoothstep(90, -10, z);
-  if (eastFactor > 0) {
+  if (eastFactor > 0 && x < 720 && z > -650) {
     const ridgeWave =
       4.2 +
       Math.sin(x * 0.022) * 2.2 +
@@ -1490,18 +1504,40 @@ export function baseTerrainHeightAt(x: number, z: number): number {
     h += eastFactor * (2.6 + ridgeWave * (0.28 + 0.72 * roadFlat));
   }
 
-  // Tamale Northern Savanna gentle rolling red-earth plateaus (Z <= -220)
+  // Tamale & Northern Savanna gentle rolling red-earth plateaus (Z <= -220)
   const northFactor = smoothstep(-220, -300, z);
   if (northFactor > 0) {
-    const savannaWave = 1.1 + Math.sin(x * 0.024) * 0.85 + Math.cos(z * 0.028) * 0.75;
-    const distToRoad = Math.min(
-      Math.abs(x - 0),
+    // Smoothly flatten along all regional trunk highways and inside satellite town grids
+    let distToTrunk = Math.min(
       Math.abs(z - -340),
       Math.abs(z - -440),
       Math.abs(z - -520),
     );
-    const roadFlat = smoothstep(8, 26, distToRoad);
-    h += northFactor * (0.65 + savannaWave * (0.22 + 0.78 * roadFlat));
+    for (let i = 0; i < TRUNK_X_CORRIDORS.length; i++) {
+      const d = Math.abs(x - TRUNK_X_CORRIDORS[i]);
+      if (d < distToTrunk) distToTrunk = d;
+    }
+    for (let i = 0; i < TRUNK_Z_CORRIDORS.length; i++) {
+      const d = Math.abs(z - TRUNK_Z_CORRIDORS[i]);
+      if (d < distToTrunk) distToTrunk = d;
+    }
+
+    let inSatellitePlaza = false;
+    for (let i = 0; i < SATELLITE_CITIES.length; i++) {
+      const c = SATELLITE_CITIES[i];
+      if (Math.abs(x - c.x) <= 218 && Math.abs(z - c.z) <= 218) {
+        inSatellitePlaza = true;
+        break;
+      }
+    }
+
+    if (inSatellitePlaza) {
+      h += northFactor * 0.42;
+    } else {
+      const savannaWave = 1.05 + Math.sin(x * 0.024) * 0.8 + Math.cos(z * 0.028) * 0.7;
+      const roadFlat = smoothstep(10, 30, distToTrunk);
+      h += northFactor * (0.42 + savannaWave * roadFlat);
+    }
   }
 
   return h;
@@ -1578,7 +1614,7 @@ export function groundHeightAt(x: number, z: number): number {
     return isOnRoad(x, z) ? 0.0 : 0.2;
   }
 
-  return isOnRoad(x, z) ? Math.max(0.05, baseTerrainHeightAt(x, z) - 0.1) : baseTerrainHeightAt(x, z);
+  return baseTerrainHeightAt(x, z);
 }
 
 export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: number; roll: number } {

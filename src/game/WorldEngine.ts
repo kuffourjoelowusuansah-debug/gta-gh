@@ -191,11 +191,11 @@ const TIME_PRESETS: Record<
     sunColor: 0xffba73,
     sunIntensity: 2.45,
     hemiSky: 0x7dd3fc,
-    hemiGround: 0x7c5338,
-    hemiIntensity: 1.0,
+    hemiGround: 0x8f664a,
+    hemiIntensity: 1.12,
     fogColor: 0xf7b98f,
-    fogDensity: 0.00125,
-    exposure: 1.05,
+    fogDensity: 0.0012,
+    exposure: 1.06,
     nightLights: false,
   },
   noon: {
@@ -206,11 +206,11 @@ const TIME_PRESETS: Record<
     sunColor: 0xfff8e7,
     sunIntensity: 2.65,
     hemiSky: 0xbae6fd,
-    hemiGround: 0x947a5e,
-    hemiIntensity: 1.15,
+    hemiGround: 0x9c8266,
+    hemiIntensity: 1.25,
     fogColor: 0xcbeafe,
-    fogDensity: 0.00095,
-    exposure: 1.02,
+    fogDensity: 0.0009,
+    exposure: 1.04,
     nightLights: false,
   },
   dawn: {
@@ -219,28 +219,28 @@ const TIME_PRESETS: Record<
     turbidity: 4.5,
     rayleigh: 2.1,
     sunColor: 0xffa8b8,
-    sunIntensity: 1.95,
+    sunIntensity: 2.05,
     hemiSky: 0xa5b4fc,
-    hemiGround: 0x52454c,
-    hemiIntensity: 0.9,
+    hemiGround: 0x6b5a63,
+    hemiIntensity: 1.08,
     fogColor: 0xd9b8cb,
-    fogDensity: 0.0014,
-    exposure: 1.0,
+    fogDensity: 0.0013,
+    exposure: 1.05,
     nightLights: true,
   },
   night: {
-    elevation: -4,
+    elevation: 6,
     azimuth: 120,
-    turbidity: 10,
-    rayleigh: 0.4,
-    sunColor: 0x60a5fa,
-    sunIntensity: 0.78,
-    hemiSky: 0x1e293b,
-    hemiGround: 0x0f172a,
-    hemiIntensity: 0.68,
-    fogColor: 0x0b1326,
-    fogDensity: 0.0018,
-    exposure: 0.98,
+    turbidity: 8,
+    rayleigh: 0.75,
+    sunColor: 0x93c5fd,
+    sunIntensity: 1.35,
+    hemiSky: 0x4b6a99,
+    hemiGround: 0x2c384a,
+    hemiIntensity: 1.18,
+    fogColor: 0x182640,
+    fogDensity: 0.0014,
+    exposure: 1.18,
     nightLights: true,
   },
 };
@@ -569,7 +569,7 @@ export class GhanaWorldEngine {
     this.interiorGroup.visible = false;
     this.scene.add(this.interiorGroup);
 
-    this.camera = new THREE.PerspectiveCamera(this.cameraFov, w / h, 0.55, 1150);
+    this.camera = new THREE.PerspectiveCamera(this.cameraFov, w / h, 0.55, 1450);
     this.camera.position.copy(this.camState.pos);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -602,17 +602,17 @@ export class GhanaWorldEngine {
       this.renderer.setPixelRatio(1);
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
-      this.camera.far = 780;
+      this.camera.far = 1250;
     } else if (quality === 'balanced') {
       this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.35));
       this.renderer.shadowMap.enabled = wantShadows;
       this.sunLight.castShadow = wantShadows;
-      this.camera.far = 1050;
+      this.camera.far = 1450;
     } else {
       this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.75));
       this.renderer.shadowMap.enabled = wantShadows;
       this.sunLight.castShadow = wantShadows;
-      this.camera.far = 1280;
+      this.camera.far = 1650;
     }
 
     if (this.sunLight.shadow.mapSize.width !== targetShadowRes) {
@@ -629,7 +629,8 @@ export class GhanaWorldEngine {
 
   private buildEnvironment() {
     this.sky = new Sky();
-    this.sky.scale.setScalar(8000);
+    this.sky.scale.setScalar(950);
+    this.sky.frustumCulled = false;
     this.scene.add(this.sky);
 
     this.hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x7c5338, 1.0);
@@ -665,12 +666,12 @@ export class GhanaWorldEngine {
         label: b.label ?? 'Building',
       }));
 
-    // 1. Broad 14,000m x 14,000m Continental Base Ground Plane + Streamed High-Detail Local Terrain Patch (960m x 960m)
+    // 1. Broad 14,000m x 14,000m Continental Base Ground Plane + Streamed High-Detail Local Terrain Patch (1200m x 1200m)
     const baseGroundGeo = new THREE.PlaneGeometry(14000, 14000, 1, 1);
     baseGroundGeo.rotateX(-Math.PI / 2);
     const baseGroundMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4d3b,
-      roughness: 0.96,
+      color: 0x6b705c,
+      roughness: 0.94,
       metalness: 0.0,
     });
     const baseGroundMesh = new THREE.Mesh(baseGroundGeo, baseGroundMat);
@@ -678,7 +679,7 @@ export class GhanaWorldEngine {
     baseGroundMesh.receiveShadow = true;
     this.worldGroup.add(baseGroundMesh);
 
-    const terrainGeo = new THREE.PlaneGeometry(960, 960, 104, 104);
+    const terrainGeo = new THREE.PlaneGeometry(1200, 1200, 112, 112);
     terrainGeo.rotateX(-Math.PI / 2);
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -753,7 +754,7 @@ export class GhanaWorldEngine {
       const dz = seg.z2 - seg.z1;
       const isNorthSouth = Math.abs(dx) < Math.abs(dz);
       const len = Math.hypot(dx, dz);
-      const lenSegs = len > 450 ? Math.min(48, Math.ceil(len / 240)) : Math.max(4, Math.ceil(len / 8));
+      const lenSegs = len > 450 ? Math.min(220, Math.ceil(len / 54)) : Math.max(4, Math.ceil(len / 8));
       const geo = new THREE.PlaneGeometry(seg.width, len, 2, lenSegs);
       geo.rotateX(-Math.PI / 2);
 
@@ -825,8 +826,8 @@ export class GhanaWorldEngine {
     const snapX = Math.round(focusX / 64) * 64;
     const snapZ = Math.round(focusZ / 64) * 64;
     if (
-      Math.abs(snapX - this.lastTerrainSnapX) < 96 &&
-      Math.abs(snapZ - this.lastTerrainSnapZ) < 96
+      Math.abs(snapX - this.lastTerrainSnapX) < 48 &&
+      Math.abs(snapZ - this.lastTerrainSnapZ) < 48
     ) {
       return;
     }
@@ -1302,9 +1303,14 @@ export class GhanaWorldEngine {
 
   private buildStreetLamps() {
     const spots: Array<[number, number]> = [];
-    // Accra, Kumasi, Tamale, Takoradi, Tema streetlamps
-    for (let z = -156; z <= 156; z += 44) {
-      if (Math.abs(z) > 12) spots.push([9, z], [-9, z], [-311, z]);
+    // Accra, Kumasi, Manhyia, Tamale, Takoradi, Tema streetlamps
+    for (let z = -180; z <= 160; z += 42) {
+      if (Math.abs(z) > 12) {
+        spots.push([9, z], [-9, z], [-311, z], [-401, z], [-419, z], [-491, z]);
+      }
+    }
+    for (let x = -520; x <= -260; x += 48) {
+      spots.push([x, -81], [x, -99], [x, -176], [x, 81]);
     }
     for (let x = -150; x <= 140; x += 48) {
       if (Math.abs(x) > 14) spots.push([x, -432], [x, -348]);
@@ -1315,7 +1321,15 @@ export class GhanaWorldEngine {
       spots.push([x, z]);
     }
     for (const city of GHANA_CITIES.slice(6)) {
-      spots.push([city.x + 12, city.z + 24], [city.x - 12, city.z - 24]);
+      if (city.id === 'manhyia') continue;
+      spots.push(
+        [city.x + 12, city.z + 24],
+        [city.x - 12, city.z - 24],
+        [city.x - 105, city.z - 105],
+        [city.x + 105, city.z - 105],
+        [city.x - 105, city.z + 105],
+        [city.x + 105, city.z + 105],
+      );
     }
 
     const postGeo = new THREE.CylinderGeometry(0.08, 0.13, 5.4, 7);
@@ -1599,6 +1613,9 @@ export class GhanaWorldEngine {
     this.applyTimeOfDay(cfg.startingTime);
     this.spawnPoliceMission(1);
 
+    this.streamWorldAround(this.player.x, this.player.z, true);
+    this.recycleAmbientCrowdAround(this.player.x, this.player.z, true);
+
     this.stuntBanner = `POLICE OPS LVL 1: ${this.missionState.current.title.toUpperCase()}`;
     this.stuntBannerTimer = 3.0;
 
@@ -1715,10 +1732,14 @@ export class GhanaWorldEngine {
     this.player.vy = 0;
     this.camState.yaw = this.player.heading;
     this.camState.driveYawOffset = 0;
+    this.streamWorldAround(this.player.x, this.player.z, true);
+    this.recycleAmbientCrowdAround(this.player.x, this.player.z, true);
     this.mapOpen = false;
     this.phase = 'playing';
     this.audio.unlock();
     this.snapCameraBehindPlayer();
+    this.updateSceneVisuals(0.016);
+    this.renderer.render(this.scene, this.camera);
     this.stuntBannerTimer = 3.0;
     this.onPhaseChange('playing');
     this.emitHud();
@@ -2031,7 +2052,7 @@ export class GhanaWorldEngine {
       { x: -490, z: -40, shirt: 0xb45309, pants: 0x1c1917, personality: 'civilian', weapon: 'fists', route: [[-490, -125], [-490, 80]] },
       { x: -424, z: -11.5, shirt: 0xea580c, pants: 0x1e293b, personality: 'trader', weapon: 'fists', route: [[-424, -11.5]], traderName: 'Maame Efua (Tilapia & Banku)', traderKind: 'food' },
       { x: -396, z: -11.5, shirt: 0xdc2626, pants: 0x0f172a, personality: 'trader', weapon: 'fists', route: [[-396, -11.5]], traderName: 'Kejetia Tactical Trader', traderKind: 'gear' },
-      { x: -333, z: 20.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-333, 20.5]], traderName: 'Adum MoMo Booth', traderKind: 'momo' },
+      { x: -338, z: 24.5, shirt: 0xfacc15, pants: 0x0284c7, personality: 'trader', weapon: 'fists', route: [[-338, 24.5]], traderName: 'Adum MoMo Booth', traderKind: 'momo' },
 
       // --- Tamale (Northern Savanna Metropolis) ---
       { x: 10, z: -420, shirt: 0xf8fafc, pants: 0x166534, personality: 'civilian', weapon: 'fists', route: [[10, -510], [10, -345]] },
@@ -2524,6 +2545,8 @@ export class GhanaWorldEngine {
     const order: TimeOfDay[] = ['golden', 'noon', 'dawn', 'night'];
     const next = target ?? order[(order.indexOf(this.timeOfDay) + 1) % order.length];
     this.applyTimeOfDay(next);
+    this.updateSceneVisuals(0.016);
+    this.renderer.render(this.scene, this.camera);
     this.emitHud();
   }
 
@@ -2549,6 +2572,7 @@ export class GhanaWorldEngine {
     this.hemiLight.groundColor.setHex(p.hemiGround);
     this.hemiLight.intensity = p.hemiIntensity;
 
+    this.scene.background = new THREE.Color(p.fogColor);
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.setHex(p.fogColor);
       const qMul = this.graphicsQuality === 'fast' ? 1.4 : this.graphicsQuality === 'high' ? 0.72 : 1.0;
