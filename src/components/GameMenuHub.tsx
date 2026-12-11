@@ -137,6 +137,8 @@ const RESPRAY_SWATCHES: Array<{ name: string; hex: number; css: string }> = [
   { name: 'Royal Violet', hex: 0x8b5cf6, css: '#8b5cf6' },
 ];
 
+const LEVELS_PER_PAGE = 25;
+
 const TIME_OPTIONS: Array<{ id: TimeOfDay; label: string }> = [
   { id: 'golden', label: 'Sunset' },
   { id: 'noon', label: 'Midday' },
@@ -245,11 +247,31 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   const [showArmorPreview, setShowArmorPreview] = useState<boolean>(false);
   const [citySearch, setCitySearch] = useState<string>('');
   const [cityBiomeFilter, setCityBiomeFilter] = useState<'all' | 'coast' | 'forest' | 'volta' | 'savanna'>('all');
-  const [customLevel, setCustomLevel] = useState<number>(hud.story.levelNumber);
+  const [customLevel, setCustomLevel] = useState<number>(
+    Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber)),
+  );
+  const [levelPage, setLevelPage] = useState<number>(
+    Math.floor((Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber)) - 1) / LEVELS_PER_PAGE),
+  );
 
   useEffect(() => {
-    setCustomLevel(hud.story.levelNumber);
+    const level = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber));
+    setCustomLevel(level);
+    setLevelPage(Math.floor((level - 1) / LEVELS_PER_PAGE));
   }, [hud.story.levelNumber]);
+
+  const selectLevel = (level: number) => {
+    const boundedLevel = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, Math.floor(level)));
+    setCustomLevel(boundedLevel);
+    setLevelPage(Math.floor((boundedLevel - 1) / LEVELS_PER_PAGE));
+  };
+  const levelPageCount = Math.ceil(TOTAL_POLICE_CAMPAIGN_LEVELS / LEVELS_PER_PAGE);
+  const firstLevelOnPage = levelPage * LEVELS_PER_PAGE + 1;
+  const lastLevelOnPage = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, firstLevelOnPage + LEVELS_PER_PAGE - 1);
+  const levelsOnPage = Array.from(
+    { length: lastLevelOnPage - firstLevelOnPage + 1 },
+    (_, index) => firstLevelOnPage + index,
+  );
 
   const inspectedProfile = CHARACTER_PROFILES[inspectedCharId];
   const inspectedPath = LIFE_PATHS[inspectedProfile.lifePathId];
@@ -748,7 +770,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   <button
                     type="button"
                     aria-label="Decrease selected level"
-                    onClick={() => setCustomLevel((l) => Math.max(1, l - 1))}
+                    onClick={() => selectLevel(customLevel - 1)}
                     className="w-9 h-9 rounded-md bg-white/5 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
                   >
                     <Minus className="w-4 h-4" />
@@ -762,7 +784,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   <button
                     type="button"
                     aria-label="Increase selected level"
-                    onClick={() => setCustomLevel((l) => Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, l + 1))}
+                    onClick={() => selectLevel(customLevel + 1)}
                     className="w-9 h-9 rounded-md bg-white/5 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
@@ -778,33 +800,72 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 </div>
               </div>
 
-              {/* Milestone Level Selector Grid */}
+              {/* Full Campaign Level Picker */}
               <div className="rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5">
-                <div className="text-xs font-bold uppercase tracking-wider text-stone-300 mb-3">
-                  Quick Jump Tiers (Levels 1 – 250)
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-                  {[
-                    { lvl: 1, label: 'Lvl 1 · Patrol' },
-                    { lvl: 5, label: 'Lvl 5 · Boss' },
-                    { lvl: 10, label: 'Lvl 10 · Lord' },
-                    { lvl: 25, label: 'Lvl 25 · Raid' },
-                    { lvl: 50, label: 'Lvl 50 · Cartel' },
-                    { lvl: 100, label: 'Lvl 100 · Elite' },
-                    { lvl: 175, label: 'Lvl 175 · Siege' },
-                    { lvl: 250, label: 'Lvl 250 · Final' },
-                  ].map((tier) => (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-stone-300">
+                      Choose a Campaign Level
+                    </div>
+                    <div className="text-[11px] text-stone-500 mt-1">
+                      Showing levels {firstLevelOnPage}–{lastLevelOnPage} of {TOTAL_POLICE_CAMPAIGN_LEVELS}
+                    </div>
+                  </div>
+                  <nav className="flex flex-wrap items-center gap-1.5" aria-label="Level picker pages">
                     <button
-                      key={tier.lvl}
                       type="button"
-                      onClick={() => onStartLevel(tier.lvl)}
-                      className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer border ${
-                        hud.story.levelNumber === tier.lvl
+                      aria-label="Previous level page"
+                      disabled={levelPage === 0}
+                      onClick={() => setLevelPage((page) => Math.max(0, page - 1))}
+                      className="px-2.5 py-1.5 rounded-md bg-[#0d0f15] border border-white/12 text-xs text-stone-200 hover:border-amber-400 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Prev
+                    </button>
+                    {Array.from({ length: levelPageCount }, (_, page) => (
+                      <button
+                        key={page}
+                        type="button"
+                        aria-label={`Show levels ${page * LEVELS_PER_PAGE + 1}–${Math.min(
+                          TOTAL_POLICE_CAMPAIGN_LEVELS,
+                          (page + 1) * LEVELS_PER_PAGE,
+                        )}`}
+                        aria-current={levelPage === page ? 'page' : undefined}
+                        onClick={() => setLevelPage(page)}
+                        className={`min-w-7 px-2 py-1.5 rounded-md border text-xs font-semibold ${
+                          levelPage === page
+                            ? 'bg-amber-400 border-amber-200 text-zinc-950'
+                            : 'bg-[#0d0f15] border-white/12 text-stone-200 hover:border-amber-400'
+                        }`}
+                      >
+                        {page + 1}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-label="Next level page"
+                      disabled={levelPage === levelPageCount - 1}
+                      onClick={() => setLevelPage((page) => Math.min(levelPageCount - 1, page + 1))}
+                      className="px-2.5 py-1.5 rounded-md bg-[#0d0f15] border border-white/12 text-xs text-stone-200 hover:border-amber-400 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Next
+                    </button>
+                  </nav>
+                </div>
+                <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-10 gap-2">
+                  {levelsOnPage.map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      aria-label={`Select level ${level}`}
+                      aria-pressed={customLevel === level}
+                      onClick={() => selectLevel(level)}
+                      className={`py-2.5 px-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer border ${
+                        customLevel === level
                           ? 'bg-amber-400 border-amber-200 text-zinc-950'
                           : 'bg-[#0d0f15] border-white/12 text-stone-200 hover:border-amber-400'
                       }`}
                     >
-                      {tier.label}
+                      {level}
                     </button>
                   ))}
                 </div>
