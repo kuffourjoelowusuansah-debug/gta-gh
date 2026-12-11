@@ -281,6 +281,9 @@ export interface BuildingCollider {
     | 'market'
     | 'palace'
     | 'house'
+    | 'modern'
+    | 'monument'
+    | 'industrial'
     | 'church';
   color: number;
   accentColor: number;

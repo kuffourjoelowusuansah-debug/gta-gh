@@ -5844,6 +5844,8 @@ export class GhanaWorldEngine {
       vehicleName: activeDriven ? activeDriven.spec.name : null,
       vehicleHealth: activeDriven ? Math.max(0, Math.min(100, Math.round((activeDriven.health / 130) * 100))) : 100,
       vehicleIsPolice: Boolean(activeDriven?.spec.isPolice),
+      vehicleIsAircraft: Boolean(activeDriven?.spec.isAircraft),
+      vehicleAltitudeMeters: activeDriven?.spec.isAircraft ? Math.max(0, Math.round(activeDriven.y)) : 0,
       vehicleSirenOn: Boolean(activeDriven?.spec.isPolice && this.playerSirenOn),
       vehicleHeadlightsOn: Boolean(activeDriven?.headlightsOn),
       vehicleDrifting: Boolean(activeDriven?.drifting),

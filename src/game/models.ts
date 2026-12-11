@@ -303,7 +303,7 @@ export function createVehicleMesh(
       chassisGroup,
       targetMarker,
       lockMarker,
-      propeller: propHub,
+      propeller: undefined,
     };
   }
 
