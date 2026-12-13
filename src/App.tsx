@@ -9,13 +9,15 @@ import { TouchControls } from './components/TouchControls';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { createEmptyButtonsState } from './game/gamepad';
 import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_POLICE_CAMPAIGN_LEVELS } from './game/storyData';
-import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId } from './game/types';
+import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId, WorldRealm } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
-import { GHANA_CITIES } from './game/worldLogic';
+import { GHANA_CITIES, MOON_CITIES, WORLD_CITIES } from './game/worldLogic';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
   mode: 'onfoot',
+  realm: 'earth',
+  country: 'Ghana',
   characterId: 'kwame',
   characterName: CHARACTER_PROFILES.kwame.name,
   district: 'Osu Oxford St · Accra',
@@ -34,6 +36,9 @@ const INITIAL_HUD: HudSnapshot = {
   vehicleIsPolice: false,
   vehicleIsAircraft: false,
   vehicleIsWatercraft: false,
+  vehicleIsSpacecraft: false,
+  vehicleSpacecraftRole: null,
+  rocketLaunching: false,
   vehicleAltitudeMeters: 0,
   vehicleAutoHold: true,
   vehicleLandingMode: false,
@@ -45,6 +50,9 @@ const INITIAL_HUD: HudSnapshot = {
   nearbyVehicleNeedsKill: false,
   nearbyVehicleIsAircraft: false,
   nearbyVehicleIsWatercraft: false,
+  nearbyVehicleIsSpacecraft: false,
+  nearbyVehicleIsRocket: false,
+  nearbySpaceDestPrompt: false,
   enterableBuildingName: null,
   nearbyTraderName: null,
   interior: null,
@@ -218,6 +226,7 @@ export default function App() {
   useEffect(() => {
     document.body.dataset.state = phase;
     document.body.dataset.mode = hud.mode;
+    document.body.dataset.realm = hud.realm;
     document.body.dataset.district = hud.district;
     document.body.dataset.character = hud.characterId;
     document.body.dataset.life = hud.story.lifePathId;
@@ -225,7 +234,7 @@ export default function App() {
     document.body.dataset.weapon = hud.weaponId;
     document.body.dataset.kills = String(hud.kills);
     document.body.dataset.touch = showTouchControls ? 'on' : 'off';
-  }, [phase, hud.mode, hud.district, hud.characterId, hud.story.lifePathId, hud.story.chapterIndex, hud.weaponId, hud.kills, showTouchControls]);
+  }, [phase, hud.mode, hud.realm, hud.district, hud.characterId, hud.story.lifePathId, hud.story.chapterIndex, hud.weaponId, hud.kills, showTouchControls]);
 
   useEffect(() => {
     const mount = canvasMountRef.current;
@@ -316,12 +325,49 @@ export default function App() {
     });
   };
 
+  const handleTravelSpace = (dest: WorldRealm, cityId?: string) => {
+    const moonTarget = cityId ? MOON_CITIES.find((c) => c.id === cityId) : undefined;
+    const meta =
+      dest === 'iss'
+        ? {
+            title: 'Docking at Orbital ISS Station',
+            subtitle: 'Low-Earth Orbit · 408km Above Planet Earth',
+            backdrop: 'space' as LoaderBackdropKind,
+          }
+        : dest === 'moon'
+          ? {
+              title: moonTarget ? `Landing at ${moonTarget.name}` : 'Landing on The Moon',
+              subtitle: '0.16g Lunar Surface · Rovers, Alien Citadel & Bio-Domes',
+              backdrop: 'space' as LoaderBackdropKind,
+            }
+          : {
+              title: 'Re-Entering Earth Atmosphere',
+              subtitle: 'Returning to Planetary Surface & Open World Traffic',
+              backdrop: 'city' as LoaderBackdropKind,
+            };
+
+    runWithTransitionLoader(meta, () => engineRef.current?.travelToSpaceRealm(dest, cityId));
+  };
+
+  const handleLaunchRocket = (dest: WorldRealm) => {
+    engineRef.current?.launchRocketTo(dest);
+  };
+
   const handleFastTravelCity = (cityId: string) => {
-    const city = GHANA_CITIES.find((c) => c.id === cityId);
+    if (cityId === 'iss') {
+      handleTravelSpace('iss');
+      return;
+    }
+    const moonCity = MOON_CITIES.find((c) => c.id === cityId);
+    if (moonCity) {
+      handleTravelSpace('moon', cityId);
+      return;
+    }
+    const city = WORLD_CITIES.find((c) => c.id === cityId);
     runWithTransitionLoader(
       {
         title: `Traveling to ${city?.name ?? cityId}`,
-        subtitle: `${city?.region ?? 'Open World'} · Streaming Buildings, Lamps & Traffic`,
+        subtitle: `${city?.country ?? 'Earth'} · ${city?.region ?? 'Open World'} · Streaming City & Traffic`,
         backdrop: 'city',
       },
       () => engineRef.current?.fastTravelToCity(cityId),
@@ -337,7 +383,7 @@ export default function App() {
   };
 
   const canInteractTouch = Boolean(
-    hud.enterableBuildingName || hud.nearbyTraderName || hud.interior,
+    hud.enterableBuildingName || hud.nearbyTraderName || hud.nearbySpaceDestPrompt || hud.interior,
   );
   const interactTouchLabel = hud.interior
     ? hud.interior.nearZone === 'exit' || hud.interior.atExitDoor
@@ -349,9 +395,11 @@ export default function App() {
           : hud.interior.nearZone === 'relax'
             ? 'Relax'
             : 'Use'
-    : hud.enterableBuildingName
-      ? 'Enter'
-      : 'Trade';
+    : hud.nearbySpaceDestPrompt
+      ? 'Earth'
+      : hud.enterableBuildingName
+        ? 'Enter'
+        : 'Talk';
 
   return (
     <main
@@ -386,6 +434,7 @@ export default function App() {
           onResume={() => engineRef.current?.setPhase('playing')}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
           onFastTravel={handleFastTravelCity}
+          onTravelSpace={handleTravelSpace}
           onOpenMap={() => engineRef.current?.toggleMap()}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onApplyRespray={(hex) => engineRef.current?.applyVehicleRespray(hex)}
@@ -431,6 +480,8 @@ export default function App() {
           onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
           onUnlockTarget={() => engineRef.current?.unlockTarget()}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
+          onTravelSpace={handleTravelSpace}
+          onLaunchRocket={handleLaunchRocket}
         />
       )}
 
@@ -451,6 +502,7 @@ export default function App() {
           hud={hud}
           onClose={() => engineRef.current?.toggleMap()}
           onFastTravel={handleFastTravelCity}
+          onTravelSpace={handleTravelSpace}
           onSetWaypoint={(x, z) => engineRef.current?.setCustomWaypoint(x, z)}
         />
       )}
@@ -473,11 +525,14 @@ export default function App() {
       {phase === 'playing' && showTouchControls && (
         <TouchControls
           mode={hud.mode}
+          realm={hud.realm}
           isSwimming={hud.isSwimming}
           nearbyVehicleName={hud.nearbyVehicleName}
           nearbyVehicleNeedsKill={hud.nearbyVehicleNeedsKill}
           nearbyVehicleIsAircraft={hud.nearbyVehicleIsAircraft}
           nearbyVehicleIsWatercraft={hud.nearbyVehicleIsWatercraft}
+          nearbyVehicleIsSpacecraft={hud.nearbyVehicleIsSpacecraft}
+          nearbyVehicleIsRocket={hud.nearbyVehicleIsRocket}
           canInteract={canInteractTouch}
           interactLabel={interactTouchLabel}
           weaponId={hud.weaponId}
@@ -486,6 +541,9 @@ export default function App() {
           vehicleIsPolice={hud.vehicleIsPolice}
           vehicleIsAircraft={hud.vehicleIsAircraft}
           vehicleIsWatercraft={hud.vehicleIsWatercraft}
+          vehicleIsSpacecraft={hud.vehicleIsSpacecraft}
+          vehicleSpacecraftRole={hud.vehicleSpacecraftRole}
+          rocketLaunching={hud.rocketLaunching}
           vehicleAutoHold={hud.vehicleAutoHold}
           vehicleLandingMode={hud.vehicleLandingMode}
           vehicleSirenOn={hud.vehicleSirenOn}
@@ -501,6 +559,7 @@ export default function App() {
           onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
           onToggleAutoHold={() => engineRef.current?.toggleFlightAutoHold()}
           onTriggerLanding={() => engineRef.current?.triggerAircraftLanding()}
+          onLaunchRocket={handleLaunchRocket}
         />
       )}
 
@@ -514,7 +573,7 @@ export default function App() {
           }
           subtitle={
             bootLoading
-              ? `Streaming ${GHANA_CITIES.length} Regions, Airports, Marinas & Peaceful Streets`
+              ? `Streaming ${GHANA_CITIES.length}+ Earth Cities, Spaceports, ISS & Moon Colony`
               : transitionLoader?.subtitle ?? ''
           }
           backdrop={bootLoading ? 'splash' : transitionLoader?.backdrop ?? 'splash'}

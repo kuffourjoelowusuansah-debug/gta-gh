@@ -5,15 +5,18 @@ import {
   Compass,
   Crosshair,
   Gamepad2,
+  Globe,
   GraduationCap,
   MapPin,
   Minus,
   Monitor,
   Navigation,
+  Orbit,
   Paintbrush,
   Play,
   Plus,
   Radio,
+  Rocket,
   RotateCcw,
   Search,
   Shield,
@@ -49,8 +52,9 @@ import type {
   TimeOfDay,
   TutorialModeId,
   WeaponId,
+  WorldRealm,
 } from '../game/types';
-import { GHANA_CITIES, VEHICLE_SPECS, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
+import { GHANA_CITIES, MOON_CITIES, VEHICLE_SPECS, WEAPON_ORDER, WEAPON_SPECS, WORLD_CITIES } from '../game/worldLogic';
 
 export type HubPageId = 'play' | 'missions' | 'loadout' | 'cities' | 'settings';
 export type LoadoutSubTab = 'operators' | 'armory' | 'garage';
@@ -70,6 +74,7 @@ interface GameMenuHubProps {
   onResume: () => void;
   onRespawn: () => void;
   onFastTravel: (cityId: string) => void;
+  onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
   onOpenMap: () => void;
   onSelectWeapon: (weaponId: WeaponId) => void;
   onApplyRespray: (colorHex: number) => void;
@@ -220,6 +225,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onResume,
   onRespawn,
   onFastTravel,
+  onTravelSpace,
   onOpenMap,
   onSelectWeapon,
   onApplyRespray,
@@ -246,7 +252,9 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   );
   const [showArmorPreview, setShowArmorPreview] = useState<boolean>(false);
   const [citySearch, setCitySearch] = useState<string>('');
-  const [cityBiomeFilter, setCityBiomeFilter] = useState<'all' | 'coast' | 'forest' | 'volta' | 'savanna'>('all');
+  const [cityBiomeFilter, setCityBiomeFilter] = useState<
+    'all' | 'global' | 'spaceports' | 'coast' | 'forest' | 'volta' | 'savanna'
+  >('all');
   const [customLevel, setCustomLevel] = useState<number>(
     Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber)),
   );
@@ -279,11 +287,19 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   const vehicleRows = useMemo(() => Object.values(VEHICLE_SPECS), []);
   const filteredCities = useMemo(() => {
     const q = citySearch.trim().toLowerCase();
-    return GHANA_CITIES.filter((c) => {
-      const biomeOk = cityBiomeFilter === 'all' || c.biome === cityBiomeFilter;
+    return WORLD_CITIES.filter((c) => {
+      const biomeOk =
+        cityBiomeFilter === 'all'
+          ? true
+          : cityBiomeFilter === 'global'
+            ? (c.country ?? 'Ghana') !== 'Ghana'
+            : cityBiomeFilter === 'spaceports'
+              ? Boolean(c.isSpaceport)
+              : c.biome === cityBiomeFilter;
       const qOk =
         !q ||
         c.name.toLowerCase().includes(q) ||
+        (c.country ?? '').toLowerCase().includes(q) ||
         c.region.toLowerCase().includes(q) ||
         c.description.toLowerCase().includes(q);
       return biomeOk && qOk;
@@ -1265,17 +1281,17 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
           )}
 
           {/* =============================================================== */}
-          {/* PAGE 4: WORLD ATLAS (57 CITIES + INTERACTIVE SATELLITE MAP)     */}
+          {/* PAGE 4: WORLD ATLAS (GLOBAL COUNTRIES, SPACEPORTS, ISS & MOON)  */}
           {/* =============================================================== */}
           {activePage === 'cities' && (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-2xl sm:text-3xl tracking-wider text-white">
-                    {GHANA_CITIES.length} OPEN-WORLD CITIES &amp; REGIONS
+                    {WORLD_CITIES.length} GLOBAL CITIES · ISS ORBIT · {MOON_CITIES.length} MOON COLONIES
                   </h2>
                   <p className="text-xs sm:text-sm text-stone-300">
-                    Deploy or fast travel directly across a 100× expanded world packed with homes, churches, shops &amp; patrols.
+                    Deploy across 24+ Earth countries, board orbital rockets at Spaceports, visit the ISS, or explore Alien cities on the Moon.
                   </p>
                 </div>
                 {mode === 'paused' && (
@@ -1290,7 +1306,94 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 )}
               </div>
 
-              {/* City Search & Biome Filter Bar */}
+              {/* Off-World Space Transit Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-xl bg-[#0e1526] border border-sky-400/45 p-3.5 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                      <span>Orbital Station · 408km</span>
+                      <Orbit className="w-3.5 h-3.5" />
+                    </div>
+                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">ISS Space Station</h3>
+                    <p className="text-[11px] text-stone-300 mt-0.5">
+                      Walk solar trusses overlooking rotating Planet Earth, meet Astronauts &amp; launch onward.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onTravelSpace('iss')}
+                    className="w-full py-2 px-3 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Orbit className="w-3.5 h-3.5" />
+                    <span>Launch to ISS</span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-[#16132b] border border-violet-400/45 p-3.5 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                      <span>Lunar World · 0.16g</span>
+                      <Rocket className="w-3.5 h-3.5" />
+                    </div>
+                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">Tranquility Moon City</h3>
+                    <p className="text-[11px] text-stone-300 mt-0.5">
+                      Pressurized colony domes, cantinas, Lunar Rovers &amp; low-gravity jumps beneath Earth.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onTravelSpace('moon', 'moon-tranquility')}
+                    className="w-full py-2 px-3 rounded bg-violet-400 hover:bg-violet-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Rocket className="w-3.5 h-3.5" />
+                    <span>Deploy to Moon</span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-[#0e211b] border border-emerald-400/45 p-3.5 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      <span>Moon Alien Sector</span>
+                      <Globe className="w-3.5 h-3.5" />
+                    </div>
+                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">Xenon Alien Citadel</h3>
+                    <p className="text-[11px] text-stone-300 mt-0.5">
+                      Crystal spires inhabited by friendly Xenon Aliens — trade &amp; fly Alien Saucers!
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onTravelSpace('moon', 'moon-xenon')}
+                    className="w-full py-2 px-3 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    <span>Visit Aliens</span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-[#191624] border border-amber-400/45 p-3.5 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      <span>Earth Rocket Pads</span>
+                      <Rocket className="w-3.5 h-3.5" />
+                    </div>
+                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">Earth Spaceports</h3>
+                    <p className="text-[11px] text-stone-300 mt-0.5">
+                      Board grounded rockets at Black Star Accra, Cape Canaveral USA, Paris or Tokyo.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onFastTravel('kotoka-spaceport')}
+                    className="w-full py-2 px-3 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Rocket className="w-3.5 h-3.5" />
+                    <span>Black Star Launchpad</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* City Search & Country / Biome Filter Bar */}
               <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1298,12 +1401,12 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     type="text"
                     value={citySearch}
                     onChange={(e) => setCitySearch(e.target.value)}
-                    placeholder={`Search ${GHANA_CITIES.length} cities or regions...`}
+                    placeholder={`Search countries (USA, UK, Nigeria, Japan...), cities, or spaceports...`}
                     className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#0d0f15] border border-white/15 text-xs text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
                   />
                 </div>
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {(['all', 'coast', 'forest', 'volta', 'savanna'] as const).map((biome) => (
+                  {(['all', 'global', 'spaceports', 'coast', 'forest', 'volta', 'savanna'] as const).map((biome) => (
                     <button
                       key={biome}
                       type="button"
@@ -1314,7 +1417,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                           : 'bg-[#0d0f15] border border-white/12 text-stone-300 hover:text-white'
                       }`}
                     >
-                      {biome === 'all' ? `All (${GHANA_CITIES.length})` : biome}
+                      {biome === 'all' ? `All (${WORLD_CITIES.length})` : biome === 'global' ? 'Countries' : biome}
                     </button>
                   ))}
                 </div>
@@ -1323,15 +1426,19 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {filteredCities.map((city) => {
                   const info = CITY_HIGHLIGHTS[city.id];
+                  const countryLabel = city.country ?? 'Ghana';
                   return (
                     <div
                       key={city.id}
-                      className="rounded-xl bg-[#12141b]/95 border border-white/12 p-4 flex flex-col justify-between gap-3 hover:border-amber-400/40 transition-colors"
+                      className={`rounded-xl bg-[#12141b]/95 border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                        city.isSpaceport ? 'border-violet-400/45 hover:border-violet-300' : 'border-white/12 hover:border-amber-400/40'
+                      }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                            {info?.subtitle ?? city.region}
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5 truncate">
+                            {city.isSpaceport && <Rocket className="w-3 h-3 text-violet-300 shrink-0" />}
+                            <span>{countryLabel} · {info?.subtitle ?? city.region}</span>
                           </span>
                           <span
                             className="w-3 h-3 rounded-full shrink-0"
@@ -1341,8 +1448,8 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         <h3 className="font-display text-2xl tracking-wider text-white">{city.name}</h3>
                         <p className="text-xs text-stone-300 mt-1">{info?.landmarks ?? city.description}</p>
                         <div className="mt-2.5 pt-2.5 border-t border-white/10 text-[11px] text-stone-400">
-                          <span className="text-emerald-400 font-semibold">Enterables: </span>
-                          {info?.enterables ?? 'Community Church · Residential Homes · Chop Bar · Armory · Bank'}
+                          <span className="text-emerald-400 font-semibold">Services: </span>
+                          {info?.enterables ?? (city.isSpaceport ? 'Orbital Rocket Pad · Armory · Safehouse' : 'Church · Homes · Restaurant · Armory · Bank')}
                         </div>
                       </div>
 
@@ -1351,7 +1458,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         onClick={() => onFastTravel(city.id)}
                         className="w-full py-2.5 px-3 rounded-md bg-[#181b24] hover:bg-amber-400 hover:text-zinc-950 border border-white/10 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <Navigation className="w-3.5 h-3.5" />
+                        {city.isSpaceport ? <Rocket className="w-3.5 h-3.5" /> : <Navigation className="w-3.5 h-3.5" />}
                         <span>{mode === 'title' ? `Deploy to ${city.name}` : `Fast Travel to ${city.name}`}</span>
                       </button>
                     </div>

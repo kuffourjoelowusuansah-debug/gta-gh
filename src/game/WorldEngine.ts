@@ -24,11 +24,13 @@ import {
   createCharacterMesh,
   createCollectibleMesh,
   createInteriorStage,
+  createIssStage,
   createPickupDropMesh,
   createStuntRampMesh,
   createVehicleMesh,
   createWaypointBeacon,
   InteriorStage,
+  IssStage,
   VehicleRig,
 } from './models';
 import { createWorldTextures, WorldTextureSet } from './textures';
@@ -51,6 +53,7 @@ import type {
   TutorialModeId,
   VehicleState,
   WeaponId,
+  WorldRealm,
 } from './types';
 import {
   applyStoryChoiceOutcome,
@@ -63,19 +66,30 @@ import {
   TOTAL_POLICE_CAMPAIGN_LEVELS,
 } from './storyData';
 import {
+  ALL_SATELLITE_CITIES,
   baseTerrainHeightAt,
   buildSpatialIndex,
   computeCameraRelativeMoveAngle,
   computeStreetRouteWaypoints,
   createInitialCollectibles,
   createInitialVehicles,
+  createIssBuildings,
+  createMoonBuildings,
+  createMoonProps,
+  createMoonVehicles,
   createWorldBuildings,
   createWorldProps,
   dampAngle,
   getDistrictName,
+  getRealmLocationDetails,
   GHANA_CITIES,
   groundHeightAt,
   isInVoltaWater,
+  ISS_BOUNDS,
+  MOON_BOUNDS,
+  MOON_CITIES,
+  MOON_ROADS,
+  moonGroundHeightAt,
   resolveCircleRectCollisions,
   resolveCircleVsVehicleOBB,
   resolveVehicleOBBvsBuildings,
@@ -90,6 +104,7 @@ import {
   WEAPON_ORDER,
   WEAPON_SPECS,
   WORLD_BOUNDS,
+  WORLD_CITIES,
 } from './worldLogic';
 
 interface ParticleSlot {
@@ -151,6 +166,8 @@ interface PedActor {
   missionLevel?: number;
   isBoss?: boolean;
   isAmbient?: boolean;
+  isAlien?: boolean;
+  isAstronaut?: boolean;
   pauseTimer?: number;
 }
 
@@ -378,6 +395,44 @@ export class GhanaWorldEngine {
   private nextDropId = 1;
   private garageCooldowns = new Map<string, number>();
 
+  // Multi-realm state (Earth, ISS Orbit, Lunar Moon Colony)
+  private realm: WorldRealm = 'earth';
+  private earthBuildings: BuildingCollider[] = [];
+  private earthProps: PropCollider[] = [];
+  private earthSpatialIndex!: SpatialIndex;
+  private earthVehicles: VehicleState[] = [];
+  private earthVehicleRigs = new Map<string, VehicleRig>();
+  private earthPeds: PedActor[] = [];
+  private earthEnterableMinimapCache: Array<{ x: number; z: number; shopType: ShopType; label: string }> = [];
+  private savedEarthPlayer = { x: 8.5, y: 0.14, z: 6.5, heading: -0.4 };
+
+  private issGroup = new THREE.Group();
+  private issStage!: IssStage;
+  private issBuildings: BuildingCollider[] = [];
+  private issSpatialIndex!: SpatialIndex;
+  private issPeds: PedActor[] = [];
+
+  private moonGroup = new THREE.Group();
+  private moonBuildings: BuildingCollider[] = [];
+  private moonProps: PropCollider[] = [];
+  private moonSpatialIndex!: SpatialIndex;
+  private moonVehicles: VehicleState[] = [];
+  private moonVehicleRigs = new Map<string, VehicleRig>();
+  private moonPeds: PedActor[] = [];
+  private moonLocalTerrainMesh!: THREE.Mesh;
+  private lastMoonTerrainSnapX = 999999;
+  private lastMoonTerrainSnapZ = 999999;
+  private moonEnterableMinimapCache: Array<{ x: number; z: number; shopType: ShopType; label: string }> = [];
+  private spaceStars!: THREE.Points;
+  private moonEarthGlobe!: THREE.Mesh;
+  private rocketLaunchState: {
+    active: boolean;
+    dest: WorldRealm;
+    timer: number;
+    vehicleId: string;
+    startY: number;
+  } | null = null;
+
   private activeInterior: ActiveInteriorRuntime | null = null;
   private customWaypoint: { x: number; z: number } | null = null;
 
@@ -538,6 +593,8 @@ export class GhanaWorldEngine {
     this.buildEnvironment();
     this.buildWorldGeometry();
     this.buildActors();
+    this.buildIssWorld();
+    this.buildMoonWorld();
     this.buildParticles();
     this.buildProjectiles();
     this.applyGraphicsQuality(this.isSoftwareGl ? 'fast' : 'balanced');
@@ -700,12 +757,41 @@ export class GhanaWorldEngine {
     this.sunLight.shadow.normalBias = 0.025;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    // Orbital & Lunar Starfield (visible in ISS & Moon realms)
+    const starCount = 1500;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const u = Math.random();
+      const v = Math.random();
+      const theta = 2 * Math.PI * u;
+      const phi = Math.acos(2 * v - 1);
+      const r = 720 + Math.random() * 280;
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: 0xf8fafc,
+      size: 2.8,
+      sizeAttenuation: false,
+      fog: false,
+    });
+    this.spaceStars = new THREE.Points(starGeo, starMat);
+    this.spaceStars.frustumCulled = false;
+    this.spaceStars.visible = false;
+    this.scene.add(this.spaceStars);
   }
 
   private buildWorldGeometry() {
     this.buildings = createWorldBuildings();
     this.props = createWorldProps();
     this.spatialIndex = buildSpatialIndex(this.buildings, this.props);
+    this.earthBuildings = this.buildings;
+    this.earthProps = this.props;
+    this.earthSpatialIndex = this.spatialIndex;
 
     this.enterableMinimapCache = this.buildings
       .filter((b) => b.enterable || b.shopType === 'garage')
@@ -715,9 +801,10 @@ export class GhanaWorldEngine {
         shopType: b.shopType ?? 'safehouse',
         label: b.label ?? 'Building',
       }));
+    this.earthEnterableMinimapCache = this.enterableMinimapCache;
 
-    // 1. Broad 14,000m x 14,000m Continental Base Ground Plane + Streamed High-Detail Local Terrain Patch (1200m x 1200m)
-    const baseGroundGeo = new THREE.PlaneGeometry(14000, 14000, 1, 1);
+    // 1. Broad 24,500m x 24,500m Global Continental Base Ground Plane + Streamed High-Detail Local Terrain Patch (1200m x 1200m)
+    const baseGroundGeo = new THREE.PlaneGeometry(24500, 24500, 1, 1);
     baseGroundGeo.rotateX(-Math.PI / 2);
     const baseGroundMat = new THREE.MeshStandardMaterial({
       color: 0x737b63,
@@ -1071,6 +1158,24 @@ export class GhanaWorldEngine {
       if (wx < -185 && wx > -245 && wz > -220 && wz < 250) {
         tmpCol.lerp(colHighland, 0.55);
       }
+      if (Math.abs(wx) > 750 || Math.abs(wz) > 750) {
+        // Tint international cities by continent/biome smoothly
+        for (let ci = 0; ci < ALL_SATELLITE_CITIES.length; ci++) {
+          const sc = ALL_SATELLITE_CITIES[ci];
+          const d = Math.hypot(wx - sc.x, wz - sc.z);
+          if (d < 340) {
+            const w = Math.min(1, (340 - d) / 140);
+            const targetTint =
+              sc.biome === 'savanna'
+                ? colSavanna
+                : sc.biome === 'forest' || sc.biome === 'volta'
+                  ? colHighland
+                  : colIndustrial;
+            tmpCol.lerp(targetTint, w * 0.72);
+            break;
+          }
+        }
+      }
       const riverCenterX = 245 + Math.sin(wz * 0.012) * 16;
       const distRiver = Math.abs(wx - riverCenterX);
       if (distRiver < 38) {
@@ -1095,6 +1200,7 @@ export class GhanaWorldEngine {
   }
 
   private streamWorldAround(focusX: number, focusZ: number, force = false) {
+    if (this.realm !== 'earth') return;
     this.rebuildLocalTerrain(focusX, focusZ);
     if (!force && Math.hypot(focusX - this.lastStreamX, focusZ - this.lastStreamZ) < 48) {
       return;
@@ -1756,6 +1862,10 @@ export class GhanaWorldEngine {
 
   private syncWaypointBeaconPosition() {
     if (!this.waypointBeacon) return;
+    if (this.realm !== 'earth') {
+      this.waypointBeacon.visible = false;
+      return;
+    }
     const wp = this.getActiveWaypoint();
     if (!wp) {
       this.waypointBeacon.visible = false;
@@ -1765,22 +1875,253 @@ export class GhanaWorldEngine {
     this.waypointBeacon.position.set(wp.x, groundHeightAt(wp.x, wp.z), wp.z);
   }
 
+  private activeGroundY(x: number, z: number): number {
+    if (this.realm === 'iss') return 0;
+    if (this.realm === 'moon') return moonGroundHeightAt(x, z);
+    return groundHeightAt(x, z);
+  }
+
+  private activeInWater(x: number, z: number): boolean {
+    return this.realm === 'earth' && isInVoltaWater(x, z);
+  }
+
   public setCustomWaypoint(x: number, z: number) {
+    const bounds =
+      this.realm === 'moon' ? MOON_BOUNDS : this.realm === 'iss' ? ISS_BOUNDS : WORLD_BOUNDS;
     this.customWaypoint = {
-      x: THREE.MathUtils.clamp(x, WORLD_BOUNDS.minX + 10, WORLD_BOUNDS.maxX - 10),
-      z: THREE.MathUtils.clamp(z, WORLD_BOUNDS.minZ + 10, WORLD_BOUNDS.maxZ - 10),
+      x: THREE.MathUtils.clamp(x, bounds.minX + 10, bounds.maxX - 10),
+      z: THREE.MathUtils.clamp(z, bounds.minZ + 10, bounds.maxZ - 10),
     };
     this.syncWaypointBeaconPosition();
-    this.stuntBanner = `GPS SET: ${getDistrictName(this.customWaypoint.x, this.customWaypoint.z).toUpperCase()}`;
+    const loc = getRealmLocationDetails(this.realm, this.customWaypoint.x, this.customWaypoint.z);
+    this.stuntBanner = `GPS SET: ${loc.district.toUpperCase()}`;
     this.stuntBannerTimer = 2.2;
     this.emitHud();
   }
 
+  public travelToSpaceRealm(targetRealm: WorldRealm, cityId?: string) {
+    if (this.activeInterior) {
+      this.exitCurrentInterior(false);
+    }
+    this.rocketLaunchState = null;
+    this.switchRealm(targetRealm, cityId);
+    this.mapOpen = false;
+    this.phase = 'playing';
+    this.onPhaseChange('playing');
+    this.audio.unlock();
+    this.snapCameraBehindPlayer();
+    this.updateSceneVisuals(0.016);
+    this.renderer.render(this.scene, this.camera);
+    this.audio.playPickup();
+    this.stuntBanner =
+      targetRealm === 'iss'
+        ? 'DOCKED AT INTERNATIONAL SPACE STATION!'
+        : targetRealm === 'moon'
+          ? 'WELCOME TO THE MOON — MEET ALIENS & EXPLORE!'
+          : 'RE-ENTRY COMPLETE — WELCOME BACK TO EARTH!';
+    this.stuntBannerTimer = 3.2;
+    this.emitHud();
+  }
+
+  public launchRocketTo(dest: WorldRealm) {
+    if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
+    const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+    if (!v || v.spec.spacecraftRole !== 'rocket') return;
+    if (this.rocketLaunchState?.active) return;
+
+    this.rocketLaunchState = {
+      active: true,
+      dest,
+      timer: 2.35,
+      vehicleId: v.id,
+      startY: v.y,
+    };
+    this.audio.unlock();
+    this.audio.playMassiveExplosion();
+    this.camState.trauma = 0.72;
+    const destName = dest === 'iss' ? 'ISS ORBITAL STATION' : dest === 'moon' ? 'THE MOON COLONY' : 'PLANET EARTH';
+    this.stuntBanner = `IGNITION! LAUNCHING TO ${destName}...`;
+    this.stuntBannerTimer = 2.8;
+    this.emitHud();
+  }
+
+  private switchRealm(targetRealm: WorldRealm, cityId?: string) {
+    if (this.player.drivenVehicleId) {
+      const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
+      if (cur) cur.isPlayerDriven = false;
+      this.player.drivenVehicleId = null;
+      this.playerRig.group.visible = true;
+    }
+
+    if (this.realm === 'earth') {
+      this.savedEarthPlayer = {
+        x: this.player.x,
+        y: this.player.y,
+        z: this.player.z,
+        heading: this.player.heading,
+      };
+    }
+
+    this.realm = targetRealm;
+    this.lockedTarget = null;
+    this.lastDamagedTarget = null;
+    this.customWaypoint = null;
+    this.player.wantedHeat = 0;
+    this.player.wantedLevel = 0;
+
+    if (targetRealm === 'earth') {
+      this.buildings = this.earthBuildings;
+      this.props = this.earthProps;
+      this.spatialIndex = this.earthSpatialIndex;
+      this.vehicles = this.earthVehicles;
+      this.vehicleRigs = this.earthVehicleRigs;
+      this.peds = this.earthPeds;
+      this.enterableMinimapCache = this.earthEnterableMinimapCache;
+    } else if (targetRealm === 'iss') {
+      this.buildings = this.issBuildings;
+      this.props = [];
+      this.spatialIndex = this.issSpatialIndex;
+      this.vehicles = [];
+      this.vehicleRigs = new Map();
+      this.peds = this.issPeds;
+      this.enterableMinimapCache = [];
+    } else {
+      this.buildings = this.moonBuildings;
+      this.props = this.moonProps;
+      this.spatialIndex = this.moonSpatialIndex;
+      this.vehicles = this.moonVehicles;
+      this.vehicleRigs = this.moonVehicleRigs;
+      this.peds = this.moonPeds;
+      this.enterableMinimapCache = this.moonEnterableMinimapCache;
+    }
+
+    this.worldGroup.visible = targetRealm === 'earth';
+    this.issGroup.visible = targetRealm === 'iss';
+    this.moonGroup.visible = targetRealm === 'moon';
+
+    if (targetRealm === 'earth') {
+      this.sky.visible = true;
+      if (this.cloudInst) this.cloudInst.visible = true;
+      if (this.spaceStars) this.spaceStars.visible = false;
+      this.scene.fog = new THREE.FogExp2(TIME_PRESETS[this.timeOfDay].fogColor, TIME_PRESETS[this.timeOfDay].fogDensity);
+      this.applyTimeOfDay(this.timeOfDay);
+
+      const city =
+        (cityId ? WORLD_CITIES.find((c) => c.id === cityId) : null) ??
+        WORLD_CITIES.find((c) => c.id === 'kotoka-spaceport');
+      const sx = city ? city.x : this.savedEarthPlayer.x;
+      const sz = city ? city.z : this.savedEarthPlayer.z;
+      this.player.x = sx;
+      this.player.z = sz;
+      this.player.y = groundHeightAt(sx, sz);
+      this.player.vy = 0;
+      this.player.heading = city?.heading ?? this.savedEarthPlayer.heading;
+      this.streamWorldAround(sx, sz, true);
+      this.recycleAmbientCrowdAround(sx, sz, true);
+      this.syncWaypointBeaconPosition();
+    } else if (targetRealm === 'iss') {
+      this.sky.visible = false;
+      if (this.cloudInst) this.cloudInst.visible = false;
+      if (this.rainLines) this.rainLines.visible = false;
+      if (this.spaceStars) this.spaceStars.visible = true;
+      this.scene.fog = null;
+      this.scene.background = new THREE.Color(0x02040a);
+      this.sunLight.color.setHex(0xfffbeb);
+      this.sunLight.intensity = 2.65;
+      this.hemiLight.color.setHex(0xdbeafe);
+      this.hemiLight.groundColor.setHex(0x1e293b);
+      this.hemiLight.intensity = 1.25;
+      this.renderer.toneMappingExposure = 1.1;
+
+      this.player.x = 0;
+      this.player.z = 2.5;
+      this.player.y = 0;
+      this.player.vy = 0;
+      this.player.heading = Math.PI;
+    } else {
+      this.sky.visible = false;
+      if (this.cloudInst) this.cloudInst.visible = false;
+      if (this.rainLines) this.rainLines.visible = false;
+      if (this.spaceStars) this.spaceStars.visible = true;
+      this.scene.fog = null;
+      this.scene.background = new THREE.Color(0x03050d);
+      this.sunLight.color.setHex(0xf8fafc);
+      this.sunLight.intensity = 2.4;
+      this.hemiLight.color.setHex(0x94a3b8);
+      this.hemiLight.groundColor.setHex(0x1e293b);
+      this.hemiLight.intensity = 1.15;
+      this.renderer.toneMappingExposure = 1.08;
+
+      const mCity = (cityId ? MOON_CITIES.find((c) => c.id === cityId) : null) ?? MOON_CITIES[0];
+      const mx = mCity.x;
+      const mz = mCity.z + 10;
+      this.player.x = mx;
+      this.player.z = mz;
+      this.player.y = moonGroundHeightAt(mx, mz);
+      this.player.vy = 0;
+      this.player.heading = mCity.heading ?? 0;
+      this.rebuildMoonTerrain(mx, mz);
+      this.recycleAmbientCrowdAround(mx, mz, true);
+    }
+
+    this.camState.yaw = this.player.heading;
+    this.camState.driveYawOffset = 0;
+  }
+
   public fastTravelToCity(cityId: string) {
-    const city = GHANA_CITIES.find((c) => c.id === cityId);
+    if (cityId === 'iss') {
+      this.travelToSpaceRealm('iss');
+      return;
+    }
+    const moonCity = MOON_CITIES.find((c) => c.id === cityId);
+    if (moonCity) {
+      if (this.activeInterior) {
+        this.exitCurrentInterior(false);
+      }
+      if (this.realm !== 'moon') {
+        this.switchRealm('moon', moonCity.id);
+      } else {
+        const my = moonGroundHeightAt(moonCity.x, moonCity.z + 10);
+        if (this.player.drivenVehicleId) {
+          const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+          if (v) {
+            v.x = moonCity.x;
+            v.z = moonCity.z + 10;
+            v.y = my;
+            v.speed = 0;
+            v.lateralVel = 0;
+          }
+        }
+        this.player.x = moonCity.x;
+        this.player.z = moonCity.z + 10;
+        this.player.y = my;
+        this.player.vy = 0;
+        this.player.heading = moonCity.heading ?? 0;
+        this.rebuildMoonTerrain(this.player.x, this.player.z);
+        this.recycleAmbientCrowdAround(this.player.x, this.player.z, true);
+      }
+      this.camState.yaw = this.player.heading;
+      this.camState.driveYawOffset = 0;
+      this.mapOpen = false;
+      this.phase = 'playing';
+      this.onPhaseChange('playing');
+      this.snapCameraBehindPlayer();
+      this.updateSceneVisuals(0.016);
+      this.renderer.render(this.scene, this.camera);
+      this.stuntBanner = `LUNAR ARRIVAL: ${moonCity.name.toUpperCase()}`;
+      this.stuntBannerTimer = 2.6;
+      this.audio.playPickup();
+      this.emitHud();
+      return;
+    }
+
+    const city = WORLD_CITIES.find((c) => c.id === cityId);
     if (!city) return;
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
+    }
+    if (this.realm !== 'earth') {
+      this.switchRealm('earth', city.id);
     }
     const gy = groundHeightAt(city.x, city.z);
     if (this.player.drivenVehicleId) {
@@ -1809,8 +2150,8 @@ export class GhanaWorldEngine {
     this.snapCameraBehindPlayer();
     this.updateSceneVisuals(0.016);
     this.renderer.render(this.scene, this.camera);
-    this.stuntBanner = `ARRIVED IN ${city.name.toUpperCase()}`;
-    this.stuntBannerTimer = 2.4;
+    this.stuntBanner = `ARRIVED IN ${city.name.toUpperCase()}${city.country ? ` · ${city.country.toUpperCase()}` : ''}`;
+    this.stuntBannerTimer = 2.6;
     this.audio.playPickup();
     this.emitHud();
   }
@@ -1839,6 +2180,9 @@ export class GhanaWorldEngine {
   public startLifePath(lifeId: LifePathId, charOverride?: CharacterId) {
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
+    }
+    if (this.realm !== 'earth') {
+      this.switchRealm('earth');
     }
     const matchingChar =
       charOverride ??
@@ -1937,6 +2281,9 @@ export class GhanaWorldEngine {
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
     }
+    if (this.realm !== 'earth') {
+      this.switchRealm('earth');
+    }
     if (this.player.drivenVehicleId) {
       const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
       if (cur) cur.isPlayerDriven = false;
@@ -1986,6 +2333,9 @@ export class GhanaWorldEngine {
   public startTutorialMode(mode: TutorialModeId) {
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
+    }
+    if (this.realm !== 'earth') {
+      this.switchRealm('earth');
     }
     if (this.player.drivenVehicleId) {
       const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
@@ -2465,24 +2815,26 @@ export class GhanaWorldEngine {
       });
     });
 
-    // 38 Dense Ambient Citizens & Churchgoers recycled dynamically around whichever of the 56 cities the player visits!
-    const ambShirts = [0xf59e0b, 0x06b6d4, 0x10b981, 0xf8fafc, 0xf43f5e, 0x8b5cf6, 0xea580c, 0x2563eb];
-    const ambPants = [0x0f172a, 0x1e293b, 0x334155, 0x292524];
-    for (let i = 0; i < 38; i++) {
+    // 72 Dense Diverse Global Citizens recycled dynamically around whichever of the 95+ Earth cities the player visits!
+    const ambShirts = [0xf59e0b, 0x06b6d4, 0x10b981, 0xf8fafc, 0xf43f5e, 0x8b5cf6, 0xea580c, 0x2563eb, 0x1e293b, 0xbe123c];
+    const ambPants = [0x0f172a, 0x1e293b, 0x334155, 0x292524, 0x475569];
+    const ambSkins = [0x7b4c2d, 0x5c361f, 0xc68642, 0xe0ac69, 0xf1c27d, 0x8d5524];
+    const ambHairs = [0x141210, 0x292524, 0x78350f, 0x0f172a];
+    for (let i = 0; i < 72; i++) {
       const pers: PedActor['personality'] = 'civilian';
       const shirt = ambShirts[i % ambShirts.length];
       const rig = createCharacterMesh(
         this.textures.contactShadowMap,
         shirt,
         ambPants[i % ambPants.length],
-        i % 2 === 0 ? 0x7b4c2d : 0x5c361f,
-        0x141210,
-        false,
+        ambSkins[i % ambSkins.length],
+        ambHairs[i % ambHairs.length],
+        i % 7 === 0,
         0xfacc15,
       );
       rig.armorVest.visible = false;
-      const ang = (i / 38) * Math.PI * 2;
-      const dist = 22 + (i % 6) * 14;
+      const ang = (i / 72) * Math.PI * 2;
+      const dist = 16 + (i % 8) * 14;
       const px = this.player.x + Math.cos(ang) * dist;
       const pz = this.player.z + Math.sin(ang) * dist;
       const col = resolveCircleRectCollisions(px, pz, 0.5, this.buildings, this.props, this.spatialIndex);
@@ -2522,7 +2874,7 @@ export class GhanaWorldEngine {
       });
     }
 
-    // 14 Ambient Roaming Traffic Cars & Motorcycles recycled near active player across all 56 cities
+    // 14 Ambient Roaming Traffic Cars & Motorcycles recycled near active player across Earth cities
     const ambVehKinds: Array<keyof typeof VEHICLE_SPECS> = [
       'taxi', 'trotro', 'okada', 'sedan', 'superbike',
     ];
@@ -2572,11 +2924,413 @@ export class GhanaWorldEngine {
       this.vehicleRigs.set(vehState.id, rig);
     }
 
+    this.earthVehicles = this.vehicles;
+    this.earthVehicleRigs = this.vehicleRigs;
+    this.earthPeds = this.peds;
     this.spawnPoliceMission(1);
   }
 
+  private buildIssWorld() {
+    this.issGroup.visible = false;
+    this.scene.add(this.issGroup);
+    this.issStage = createIssStage(this.textures, this.isSoftwareGl);
+    this.issGroup.add(this.issStage.group);
+    this.issBuildings = createIssBuildings();
+    this.issSpatialIndex = buildSpatialIndex(this.issBuildings, []);
+
+    const astronauts: Array<{ x: number; z: number; name: string; color: number; route: Array<[number, number]> }> = [
+      { x: -7, z: -2, name: 'Cmdr. Tariq (ISS Orbital Ops)', color: 0xf97316, route: [[-10, -2], [10, -2]] },
+      { x: 9, z: 3, name: 'Dr. Elena (Payload Spec)', color: 0xf8fafc, route: [[9, -6], [9, 5]] },
+      { x: -13, z: 4, name: 'Maj. Kojo (Flight Eng)', color: 0x38bdf8, route: [[-18, 4], [-8, 4]] },
+      { x: 2.5, z: 6.2, name: 'Airlock Pilot (Earth/Moon Shuttle)', color: 0xfacc15, route: [[2.5, 6.2]] },
+    ];
+    astronauts.forEach((a, idx) => {
+      const rig = createCharacterMesh(this.textures.contactShadowMap, a.color, 0xe2e8f0, 0x8d5524, 0x111827, false, 0x38bdf8);
+      rig.applyProfile({
+        shirtColor: a.color,
+        pantsColor: 0xe2e8f0,
+        skinColor: idx % 2 === 0 ? 0x8d5524 : 0xe0ac69,
+        hairColor: 0x111827,
+        accentColor: 0x38bdf8,
+        headgear: 'helmet',
+        headgearColor: 0xf8fafc,
+        outfitStyle: 'tactical',
+        hasSunglasses: false,
+        hasChain: false,
+        hasBackpack: true,
+        hasBeard: false,
+        buildScale: 1.0,
+      });
+      rig.group.position.set(a.x, 0, a.z);
+      this.issGroup.add(rig.group);
+      this.issPeds.push({
+        id: 5000 + idx,
+        rig,
+        x: a.x,
+        z: a.z,
+        spawnX: a.x,
+        spawnZ: a.z,
+        heading: 0,
+        speed: idx === 3 ? 0 : 1.35,
+        walkCycle: idx * 1.1,
+        waypointIdx: 0,
+        route: a.route,
+        personality: idx === 3 ? 'trader' : 'civilian',
+        traderName: a.name,
+        traderKind: 'gear',
+        weapon: 'fists',
+        hp: 150,
+        maxHp: 150,
+        armor: 25,
+        alive: true,
+        hostile: false,
+        fleeing: false,
+        fireCooldown: 1,
+        burstLeft: 0,
+        staggerTimer: 0,
+        aimAnimTimer: 0,
+        meleeTimer: 0,
+        respawnTimer: 8,
+        isAstronaut: true,
+      });
+    });
+  }
+
+  private buildMoonWorld() {
+    this.moonGroup.visible = false;
+    this.scene.add(this.moonGroup);
+    this.moonBuildings = createMoonBuildings();
+    this.moonProps = createMoonProps();
+    this.moonSpatialIndex = buildSpatialIndex(this.moonBuildings, this.moonProps);
+    this.moonEnterableMinimapCache = this.moonBuildings
+      .filter((b) => b.enterable)
+      .map((b) => ({
+        x: b.doorX ?? (b.minX + b.maxX) * 0.5,
+        z: b.doorZ ?? (b.minZ + b.maxZ) * 0.5,
+        shopType: b.shopType ?? 'safehouse',
+        label: b.label ?? 'Moon Facility',
+      }));
+
+    // Broad cratered lunar plain + 1000m high-detail sculpted lunar terrain
+    const moonBaseGeo = new THREE.PlaneGeometry(3600, 3600, 1, 1);
+    moonBaseGeo.rotateX(-Math.PI / 2);
+    const moonBaseMat = new THREE.MeshStandardMaterial({
+      color: 0xb8c2cf,
+      map: this.textures.moonSurfaceMap,
+      bumpMap: this.textures.moonBumpMap,
+      bumpScale: 0.25,
+      roughness: 0.94,
+    });
+    const moonBase = new THREE.Mesh(moonBaseGeo, moonBaseMat);
+    moonBase.position.y = -0.35;
+    this.moonGroup.add(moonBase);
+
+    const mGeo = new THREE.PlaneGeometry(1000, 1000, 96, 96);
+    mGeo.rotateX(-Math.PI / 2);
+    const mMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: this.textures.moonSurfaceMap,
+      bumpMap: this.textures.moonBumpMap,
+      bumpScale: 0.22,
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    this.moonLocalTerrainMesh = new THREE.Mesh(mGeo, mMat);
+    this.moonLocalTerrainMesh.receiveShadow = true;
+    this.moonGroup.add(this.moonLocalTerrainMesh);
+    this.rebuildMoonTerrain(0, 0);
+
+    // Planet Earth hanging magnificently in the black lunar sky!
+    this.moonEarthGlobe = new THREE.Mesh(
+      new THREE.SphereGeometry(88, 36, 24),
+      new THREE.MeshStandardMaterial({
+        map: this.textures.earthGlobeMap,
+        roughness: 0.62,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.34,
+        fog: false,
+      }),
+    );
+    this.moonEarthGlobe.position.set(125, 165, 670);
+    const moonEarthAtmo = new THREE.Mesh(
+      new THREE.RingGeometry(90, 99, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: this.isSoftwareGl ? 0.28 : 0.38,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    moonEarthAtmo.position.copy(this.moonEarthGlobe.position);
+    moonEarthAtmo.lookAt(0, 0, 0);
+    this.moonGroup.add(this.moonEarthGlobe, moonEarthAtmo);
+
+    // Lunar rover causeways
+    const mRoadMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      map: this.textures.asphaltMap,
+      roughness: 0.72,
+      metalness: 0.14,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const mEdgeMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.0,
+    });
+    for (const seg of MOON_ROADS) {
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz);
+      const geo = new THREE.PlaneGeometry(seg.width, len, 1, Math.max(4, Math.ceil(len / 16)));
+      geo.rotateX(-Math.PI / 2);
+      const yaw = Math.atan2(dx, dz);
+      const mesh = new THREE.Mesh(geo, mRoadMat);
+      mesh.position.set((seg.x1 + seg.x2) * 0.5, 0.2, (seg.z1 + seg.z2) * 0.5);
+      mesh.rotation.y = yaw;
+      this.moonGroup.add(mesh);
+
+      for (const side of [-1, 1]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, len), mEdgeMat);
+        edge.position.set(
+          (seg.x1 + seg.x2) * 0.5 + Math.cos(yaw) * (seg.width * 0.5 * side),
+          0.24,
+          (seg.z1 + seg.z2) * 0.5 - Math.sin(yaw) * (seg.width * 0.5 * side),
+        );
+        edge.rotation.y = yaw;
+        this.moonGroup.add(edge);
+      }
+    }
+
+    // Moon bio-domes, alien crystal spires, lunar shops, & Tycho return launchpad
+    for (const b of this.moonBuildings) {
+      const g = createBuildingGroup(b, this.textures, this.isSoftwareGl);
+      this.moonGroup.add(g);
+    }
+
+    // Moon crystals, beacons, boulders & bazaars
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x6366f1,
+      emissiveIntensity: 1.4,
+      roughness: 0.15,
+      metalness: 0.65,
+    });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+    const beaconPoleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7 });
+    const beaconGlowMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 1.8 });
+
+    for (const p of this.moonProps) {
+      const y = moonGroundHeightAt(p.x, p.z);
+      if (p.kind === 'crystal') {
+        const g = new THREE.Group();
+        const mainC = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), crystalMat);
+        mainC.scale.set(0.75, 2.2, 0.75);
+        mainC.position.y = 2.0;
+        const sideC = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), crystalMat);
+        sideC.scale.set(0.7, 1.7, 0.7);
+        sideC.position.set(0.7, 1.1, 0.4);
+        sideC.rotation.z = -0.35;
+        g.add(mainC, sideC);
+        g.position.set(p.x, y, p.z);
+        this.moonGroup.add(g);
+      } else if (p.kind === 'beacon') {
+        const g = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5.2, 8), beaconPoleMat);
+        pole.position.y = 2.6;
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), beaconGlowMat);
+        orb.position.y = 5.35;
+        g.add(pole, orb);
+        g.position.set(p.x, y, p.z);
+        this.moonGroup.add(g);
+      } else if (p.kind === 'boulder') {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(p.radius, 0), rockMat);
+        rock.position.set(p.x, y + p.radius * 0.55, p.z);
+        this.moonGroup.add(rock);
+      } else if (p.kind === 'stall') {
+        const g = new THREE.Group();
+        const desk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 1.4), beaconPoleMat);
+        desk.position.y = 0.55;
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 1.9), crystalMat);
+        canopy.position.y = 2.4;
+        g.add(desk, canopy);
+        g.position.set(p.x, y, p.z);
+        this.moonGroup.add(g);
+      }
+    }
+
+    // Lunar Rovers, Alien Saucers (UFOs), and Tycho Return Rocket
+    this.moonVehicles = createMoonVehicles();
+    for (const v of this.moonVehicles) {
+      const rig = createVehicleMesh(v.spec, this.textures.contactShadowMap, this.isSoftwareGl);
+      rig.group.position.set(v.x, v.y, v.z);
+      rig.group.rotation.y = v.heading;
+      this.moonGroup.add(rig.group);
+      this.moonVehicleRigs.set(v.id, rig);
+    }
+
+    // Friendly Aliens, Lunar Traders, and Astronaut Colonists across Moon Cities
+    const alienColors = [0x4ade80, 0x22d3ee, 0xc084fc, 0x34d399, 0xfacc15];
+    const moonCitizenConfigs: Array<{
+      x: number;
+      z: number;
+      isAlien: boolean;
+      skin: number;
+      suit: number;
+      route: Array<[number, number]>;
+      traderName?: string;
+      traderKind?: 'food' | 'gear' | 'momo';
+      isAmbient?: boolean;
+    }> = [
+      // Tranquility Moon City Aliens & Colonists
+      { x: 14, z: 17, isAlien: true, skin: 0x4ade80, suit: 0x312e81, route: [[14, 17]], traderName: 'Zylar the Alien Merchant', traderKind: 'food' },
+      { x: -12, z: 16, isAlien: false, skin: 0x8d5524, suit: 0xf8fafc, route: [[-16, 16], [12, 16]] },
+      { x: 8, z: -16, isAlien: true, skin: 0x22d3ee, suit: 0x1e293b, route: [[8, -22], [8, 22]] },
+      { x: -18, z: -18, isAlien: true, skin: 0xc084fc, suit: 0x0f172a, route: [[-24, -18], [16, -18]] },
+      // Xenon Alien Citadel
+      { x: 465, z: -306, isAlien: true, skin: 0x4ade80, suit: 0x581c87, route: [[465, -306]], traderName: 'High Elder Vex (Xenon Bazaar)', traderKind: 'gear' },
+      { x: 478, z: -322, isAlien: true, skin: 0x22d3ee, suit: 0x312e81, route: [[460, -340], [510, -290]] },
+      { x: 492, z: -315, isAlien: true, skin: 0xc084fc, suit: 0x1e1b4b, route: [[492, -350], [492, -280]] },
+      { x: 455, z: -335, isAlien: true, skin: 0x34d399, suit: 0x0f172a, route: [[445, -335], [515, -335]] },
+      { x: 505, z: -295, isAlien: true, skin: 0xfacc15, suit: 0x312e81, route: [[505, -295], [470, -295]] },
+      // Artemis Bio-Dome
+      { x: -480, z: -315, isAlien: false, skin: 0xe0ac69, suit: 0x22c55e, route: [[-505, -315], [-455, -315]] },
+      { x: -472, z: -332, isAlien: true, skin: 0x4ade80, suit: 0x1e293b, route: [[-488, -345], [-460, -310]] },
+      // Tycho Spaceport
+      { x: 10, z: 465, isAlien: false, skin: 0x6f4329, suit: 0xf97316, route: [[10, 445], [10, 495]] },
+      { x: -12, z: 468, isAlien: true, skin: 0x22d3ee, suit: 0x1e293b, route: [[-18, 468], [16, 468]] },
+    ];
+
+    // Add 14 dynamic ambient Alien & Astronaut explorers recycled around active Moon settlement!
+    for (let k = 0; k < 14; k++) {
+      const ang = (k / 14) * Math.PI * 2;
+      const isAl = k % 2 === 0;
+      moonCitizenConfigs.push({
+        x: Math.cos(ang) * (14 + (k % 4) * 9),
+        z: Math.sin(ang) * (14 + (k % 4) * 9),
+        isAlien: isAl,
+        skin: isAl ? alienColors[k % alienColors.length] : k % 3 === 0 ? 0x8d5524 : 0xe0ac69,
+        suit: isAl ? 0x312e81 : 0xf1f5f9,
+        route: [
+          [Math.cos(ang) * 18, Math.sin(ang) * 18],
+          [Math.cos(ang + 1.2) * 26, Math.sin(ang + 1.2) * 26],
+        ],
+        isAmbient: true,
+      });
+    }
+
+    moonCitizenConfigs.forEach((mc, idx) => {
+      const rig = createCharacterMesh(this.textures.contactShadowMap, mc.suit, 0x1e293b, mc.skin, 0x0f172a, false, 0x22d3ee);
+      rig.applyProfile({
+        shirtColor: mc.suit,
+        pantsColor: 0x1e293b,
+        skinColor: mc.skin,
+        hairColor: 0x0f172a,
+        accentColor: mc.isAlien ? 0x22d3ee : 0xf97316,
+        headgear: mc.isAlien ? 'none' : 'helmet',
+        headgearColor: 0xf8fafc,
+        outfitStyle: 'tactical',
+        hasSunglasses: false,
+        hasChain: false,
+        hasBackpack: !mc.isAlien,
+        hasBeard: false,
+        buildScale: mc.isAlien ? 1.04 : 1.0,
+        isAlien: mc.isAlien,
+      });
+      rig.group.position.set(mc.x, moonGroundHeightAt(mc.x, mc.z), mc.z);
+      this.moonGroup.add(rig.group);
+      this.moonPeds.push({
+        id: 7000 + idx,
+        rig,
+        x: mc.x,
+        z: mc.z,
+        spawnX: mc.x,
+        spawnZ: mc.z,
+        heading: idx * 0.7,
+        speed: mc.traderName ? 0 : mc.isAlien ? 2.0 : 1.65,
+        walkCycle: idx * 0.8,
+        waypointIdx: 0,
+        route: mc.route,
+        personality: mc.traderName ? 'trader' : 'civilian',
+        traderName: mc.traderName,
+        traderKind: mc.traderKind,
+        weapon: 'fists',
+        hp: 110,
+        maxHp: 110,
+        armor: 0,
+        alive: true,
+        hostile: false,
+        fleeing: false,
+        fireCooldown: 1,
+        burstLeft: 0,
+        staggerTimer: 0,
+        aimAnimTimer: 0,
+        meleeTimer: 0,
+        respawnTimer: 8,
+        isAlien: mc.isAlien,
+        isAmbient: mc.isAmbient,
+      });
+    });
+  }
+
+  private rebuildMoonTerrain(focusX: number, focusZ: number) {
+    if (!this.moonLocalTerrainMesh) return;
+    const snapX = Math.round(focusX / 64) * 64;
+    const snapZ = Math.round(focusZ / 64) * 64;
+    if (
+      Math.abs(snapX - this.lastMoonTerrainSnapX) < 48 &&
+      Math.abs(snapZ - this.lastMoonTerrainSnapZ) < 48
+    ) {
+      return;
+    }
+    this.lastMoonTerrainSnapX = snapX;
+    this.lastMoonTerrainSnapZ = snapZ;
+
+    const geo = this.moonLocalTerrainMesh.geometry as THREE.PlaneGeometry;
+    const posAttr = geo.attributes.position;
+    let colorAttr = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+    const colors = colorAttr ? (colorAttr.array as Float32Array) : new Float32Array(posAttr.count * 3);
+
+    const colRegolith = new THREE.Color(0xcbd5e1);
+    const colCrater = new THREE.Color(0x64748b);
+    const colAlien = new THREE.Color(0x6366f1);
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const wx = posAttr.getX(i) + snapX;
+      const wz = posAttr.getZ(i) + snapZ;
+      const wy = moonGroundHeightAt(wx, wz);
+      posAttr.setY(i, wy);
+
+      tmpCol.copy(colRegolith);
+      if (wy < -0.5) {
+        tmpCol.lerp(colCrater, Math.min(1, (-wy) / 4.5));
+      }
+      if (wx > 310 && wz < -140) {
+        const alienMix = Math.min(1, (wx - 310) / 160) * Math.min(1, (-140 - wz) / 160);
+        tmpCol.lerp(colAlien, alienMix * 0.55);
+      }
+      colors[i * 3] = tmpCol.r;
+      colors[i * 3 + 1] = tmpCol.g;
+      colors[i * 3 + 2] = tmpCol.b;
+    }
+    posAttr.needsUpdate = true;
+    if (!colorAttr) {
+      colorAttr = new THREE.BufferAttribute(colors, 3);
+      geo.setAttribute('color', colorAttr);
+    } else {
+      colorAttr.needsUpdate = true;
+    }
+    geo.computeVertexNormals();
+    this.moonLocalTerrainMesh.position.set(snapX, 0, snapZ);
+  }
+
   private recycleAmbientCrowdAround(focusX: number, focusZ: number, force = false) {
-    // 1. Keep 38 ambient citizens populating sidewalks, churches & homes around the player
+    // 1. Keep ambient citizens (Earth) or Moon explorers/aliens populated around the player
     for (let i = 0; i < this.peds.length; i++) {
       const p = this.peds[i];
       if (!p.isAmbient || p.hostile || p.linkedVehicleId) continue;
@@ -2584,7 +3338,7 @@ export class GhanaWorldEngine {
       if (!force && distSq <= 145 * 145) continue;
 
       const ang = ((p.id * 1.7 + this.elapsedSec) % (Math.PI * 2));
-      const r = 24 + (p.id % 7) * 11;
+      const r = 18 + (p.id % 7) * 10;
       const col = resolveCircleRectCollisions(
         focusX + Math.cos(ang) * r,
         focusZ + Math.sin(ang) * r,
@@ -2607,7 +3361,9 @@ export class GhanaWorldEngine {
       p.rig.group.rotation.x = 0;
     }
 
-    // 2. Keep ambient road vehicles circulating within ~280m of any of the 56 cities
+    if (this.realm !== 'earth') return;
+
+    // 2. Keep ambient road vehicles circulating within ~280m of any Earth city
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       if (!v.id.startsWith('ambient-veh-') || v.isPlayerDriven || v.destroyed) continue;
@@ -2834,12 +3590,17 @@ export class GhanaWorldEngine {
   private spawnCombatDrop(x: number, z: number, kind: 'medkit' | 'armor' | 'ammo') {
     if (this.drops.length >= 16) {
       const oldest = this.drops.shift();
-      if (oldest) this.worldGroup.remove(oldest.mesh);
+      if (oldest) {
+        this.worldGroup.remove(oldest.mesh);
+        this.issGroup.remove(oldest.mesh);
+        this.moonGroup.remove(oldest.mesh);
+      }
     }
-    const y = groundHeightAt(x, z) + 0.45;
+    const y = this.activeGroundY(x, z) + 0.45;
     const mesh = createPickupDropMesh(kind);
     mesh.position.set(x, y, z);
-    this.worldGroup.add(mesh);
+    const parentGroup = this.realm === 'moon' ? this.moonGroup : this.realm === 'iss' ? this.issGroup : this.worldGroup;
+    parentGroup.add(mesh);
     this.drops.push({ id: this.nextDropId++, kind, x, y, z, life: 32, mesh });
   }
 
@@ -3272,6 +4033,8 @@ export class GhanaWorldEngine {
     };
 
     this.worldGroup.visible = false;
+    this.issGroup.visible = false;
+    this.moonGroup.visible = false;
     this.interiorGroup.visible = true;
     this.player.x = stage.exitX;
     this.player.z = stage.exitZ - 1.6;
@@ -3301,15 +4064,21 @@ export class GhanaWorldEngine {
 
     this.activeInterior = null;
     this.interiorGroup.visible = false;
-    this.worldGroup.visible = true;
+    this.worldGroup.visible = this.realm === 'earth';
+    this.issGroup.visible = this.realm === 'iss';
+    this.moonGroup.visible = this.realm === 'moon';
 
     const col = resolveCircleRectCollisions(exitX, exitZ, 0.5, this.buildings, this.props, this.spatialIndex);
     this.player.x = col.x;
     this.player.z = col.z;
-    this.player.y = groundHeightAt(col.x, col.z);
+    this.player.y = this.activeGroundY(col.x, col.z);
     this.player.vy = 0;
     this.camState.yaw = this.player.heading;
-    this.streamWorldAround(col.x, col.z, true);
+    if (this.realm === 'earth') {
+      this.streamWorldAround(col.x, col.z, true);
+    } else if (this.realm === 'moon') {
+      this.rebuildMoonTerrain(col.x, col.z);
+    }
     this.snapCameraBehindPlayer();
     this.audio.playDoorSlam();
     if (showBanner) {
@@ -3550,6 +4319,11 @@ export class GhanaWorldEngine {
       return;
     }
 
+    if (this.realm === 'iss' && Math.hypot(this.player.x, this.player.z - 6.8) < 3.6 && Math.abs(this.player.x) < 2.2) {
+      this.travelToSpaceRealm('earth');
+      return;
+    }
+
     const nearBuilding = this.findNearestEnterableBuilding();
     if (nearBuilding) {
       this.enterBuildingInterior(nearBuilding);
@@ -3565,6 +4339,9 @@ export class GhanaWorldEngine {
   public respawnAtBeach() {
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
+    }
+    if (this.realm !== 'earth') {
+      this.switchRealm('earth');
     }
     if (this.player.drivenVehicleId) {
       const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
@@ -3929,10 +4706,13 @@ export class GhanaWorldEngine {
         const col = resolveCircleRectCollisions(exitX, exitZ, 0.55, this.buildings, this.props, this.spatialIndex);
         this.player.x = col.x;
         this.player.z = col.z;
-        const exitInWater = isInVoltaWater(col.x, col.z);
-        this.player.y = exitInWater ? -0.74 : groundHeightAt(col.x, col.z);
+        const exitInWater = this.activeInWater(col.x, col.z);
+        this.player.y = exitInWater ? -0.74 : this.activeGroundY(col.x, col.z);
         this.player.heading = v.heading;
         this.camState.yaw = v.heading;
+      }
+      if (this.rocketLaunchState) {
+        this.rocketLaunchState = null;
       }
       this.flightLandingMode = false;
       this.player.drivenVehicleId = null;
@@ -3992,7 +4772,23 @@ export class GhanaWorldEngine {
         near.isPoliceChaser = false;
         near.isPlayerDriven = true;
         this.player.drivenVehicleId = near.id;
-        if (near.spec.isAircraft) {
+        if (near.spec.spacecraftRole === 'rocket') {
+          this.flightAutoHold = false;
+          this.flightLandingMode = false;
+          this.stuntBanner =
+            this.realm === 'moon'
+              ? 'RETURN ROCKET READY — PRESS [SPACE] OR LAUNCH BUTTON!'
+              : 'ORBITAL ROCKET BOARDED — PRESS [SPACE] OR CLICK LAUNCH!';
+          this.stuntBannerTimer = 3.2;
+        } else if (near.spec.spacecraftRole === 'ufo') {
+          this.flightAutoHold = true;
+          this.flightLandingMode = false;
+          this.stuntBanner = 'ALIEN SAUCER · [W] FLY · [SPACE] HOVER UP · [SHIFT] DOWN';
+          this.stuntBannerTimer = 2.8;
+        } else if (near.spec.spacecraftRole === 'rover') {
+          this.stuntBanner = 'LUNAR ROVER — EXPLORE MOON CRATERS & ALIENS';
+          this.stuntBannerTimer = 2.4;
+        } else if (near.spec.isAircraft) {
           this.flightAutoHold = true;
           this.flightLandingMode = false;
           this.stuntBanner = `${near.spec.kind === 'jetliner' ? 'SKYBUS JET' : 'SKYHAWK'} · [W] FLY · [SPACE] UP · [V] LAND`;
@@ -4197,234 +4993,282 @@ export class GhanaWorldEngine {
         this.touchInput.moveX;
       const steer = THREE.MathUtils.clamp(kbSteer + touchSteer + gpIntent.steer, -1, 1);
 
-      const handbrake =
-        !activeDriven.spec.isAircraft &&
-        (this.keysHeld.has('Space') || this.touchInput.handbrake || gpIntent.handbrake);
-      this.playerBraking =
-        handbrake || (throttle < -0.05 && activeDriven.speed > 1.2) || (throttle < -0.1 && Math.abs(activeDriven.speed) <= 1.2);
+      const heightLookup = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
 
-      const res = stepVehiclePhysics(
-        activeDriven,
-        { throttle, steer, handbrake },
-        dt,
-        this.buildings,
-        this.props,
-        this.spatialIndex,
-      );
-      if (activeDriven.spec.isAircraft) {
-        const climbInput =
-          (this.keysHeld.has('Space') || this.keysHeld.has('KeyI') || this.touchInput.pitchUp || gpIntent.handbrake ? 1 : 0) -
-          (this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.keysHeld.has('KeyK') || this.touchInput.pitchDown ? 1 : 0);
-        const targetGround = groundHeightAt(activeDriven.x, activeDriven.z);
-        const minFlightY = isInVoltaWater(activeDriven.x, activeDriven.z) ? -0.35 : targetGround;
-        const distGround = activeDriven.y - minFlightY;
+      if (activeDriven.spec.spacecraftRole === 'rocket') {
+        activeDriven.speed = 0;
+        activeDriven.lateralVel = 0;
+        activeDriven.angularVel = 0;
+        activeDriven.pitchAngle = 0;
+        activeDriven.rollAngle = 0;
 
-        if (climbInput !== 0) {
-          this.flightLandingMode = false;
-        }
-
-        if (this.flightLandingMode) {
-          // Smooth safe landing glide without crashing
-          activeDriven.speed = Math.max(0, THREE.MathUtils.damp(activeDriven.speed, distGround > 1.5 ? 16 : 0, 1.4, dt));
-          const sinkRate = distGround > 15 ? -7.5 : distGround > 4 ? -4.2 : -2.2;
-          const nextY = THREE.MathUtils.clamp(activeDriven.y + sinkRate * dt, minFlightY, 160);
-          activeDriven.y = nextY;
-          activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, nextY <= minFlightY + 0.35 ? 0 : 0.08, 6, dt);
-          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 6, dt);
-          if (nextY <= minFlightY + 0.35) {
-            activeDriven.y = minFlightY;
-            this.flightLandingMode = false;
-            this.flightAutoHold = true;
-            this.player.airtime = 0;
-            this.stuntBanner = 'SAFE TOUCHDOWN — WELCOME BACK ON GROUND!';
-            this.stuntBannerTimer = 2.4;
-          }
-        } else if (Math.abs(activeDriven.speed) > 3.5 || distGround > 0.8) {
-          if (climbInput > 0 && activeDriven.speed < 22) {
-            activeDriven.speed = Math.min(22, activeDriven.speed + 24 * dt);
-          }
-          let autoClimb = 0;
-          if (climbInput === 0) {
-            if (distGround <= 0.8 && throttle > 0.2 && Math.abs(activeDriven.speed) > 14) {
-              // Runway takeoff rotation
-              autoClimb = 6.4;
-            } else if (this.flightAutoHold && distGround > 0.8) {
-              // Hold level cruise + automatically gain altitude if terrain or tall buildings lie ahead!
-              const lookDist = 32;
-              const fwdX = activeDriven.x + Math.sin(activeDriven.heading) * lookDist;
-              const fwdZ = activeDriven.z + Math.cos(activeDriven.heading) * lookDist;
-              const nearX = activeDriven.x + Math.sin(activeDriven.heading) * 16;
-              const nearZ = activeDriven.z + Math.cos(activeDriven.heading) * 16;
-              const obFwd = resolveVehicleOBBvsBuildings(
-                fwdX,
-                fwdZ,
-                activeDriven.heading,
-                activeDriven.spec.width * 0.65,
-                activeDriven.spec.length * 0.65,
-                this.buildings,
-                [],
-                this.spatialIndex,
-                activeDriven.y,
-              );
-              const obNear = resolveVehicleOBBvsBuildings(
-                nearX,
-                nearZ,
-                activeDriven.heading,
-                activeDriven.spec.width * 0.65,
-                activeDriven.spec.length * 0.65,
-                this.buildings,
-                [],
-                this.spatialIndex,
-                activeDriven.y,
-              );
-              const aheadTerrain = Math.max(groundHeightAt(fwdX, fwdZ), groundHeightAt(nearX, nearZ));
-              if (obFwd.hit || obNear.hit || aheadTerrain + 6 > activeDriven.y) {
-                autoClimb = 15.0;
-              } else {
-                autoClimb = 0;
-              }
-            } else if (!this.flightAutoHold && distGround > 0.6) {
-              autoClimb = -2.4;
-            }
-          }
-          const climbRate = climbInput !== 0 ? climbInput * 24 : autoClimb;
-          const nextY = THREE.MathUtils.clamp(
-            activeDriven.y + climbRate * dt,
-            minFlightY,
-            160,
-          );
-          activeDriven.y = nextY;
-          const targetPitch = nextY <= minFlightY + 0.2 ? 0 : THREE.MathUtils.clamp(-climbRate * 0.015, -0.32, 0.26);
-          activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, targetPitch, 6, dt);
-          // Realistic aircraft turn banking when airborne
-          const targetBank =
-            nextY > minFlightY + 0.9 ? -steer * Math.min(1, Math.abs(activeDriven.speed) / 34) * 0.44 : 0;
-          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, targetBank, 5.5, dt);
-          if (Math.abs(activeDriven.speed) > 28 && nextY > minFlightY + 4 && Math.random() < 0.55) {
-            const halfW = activeDriven.spec.width * 0.42;
-            const perpX = Math.cos(activeDriven.heading);
-            const perpZ = -Math.sin(activeDriven.heading);
-            const aftX = activeDriven.x - Math.sin(activeDriven.heading) * 3.8;
-            const aftZ = activeDriven.z - Math.cos(activeDriven.heading) * 3.8;
-            for (const side of [-1, 1]) {
-              this.spawnParticle(
-                aftX + perpX * halfW * side,
-                activeDriven.y + 1.45,
-                aftZ + perpZ * halfW * side,
-                (Math.random() - 0.5) * 0.6,
-                0.2,
-                (Math.random() - 0.5) * 0.6,
-                0xf8fafc,
-                0.35,
-                0.7,
-              );
-            }
-          }
-          if (nextY > minFlightY + 0.5) {
-            this.player.airtime += dt;
-          } else {
-            this.player.airtime = 0;
-          }
-        } else {
-          activeDriven.y = minFlightY;
-          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 8, dt);
-          this.player.airtime = 0;
-        }
-        this.wasInWater = isInVoltaWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.4;
-      } else if (activeDriven.spec.isWatercraft) {
-        const waveY = -0.36 + Math.sin(this.elapsedSec * 3.4 + activeDriven.z * 0.08) * 0.06;
-        activeDriven.y = THREE.MathUtils.damp(activeDriven.y, waveY, 8, dt);
-        const bowLift = -THREE.MathUtils.clamp(activeDriven.speed / 30, -0.04, 0.12);
-        activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, bowLift, 6, dt);
-        const waveRoll = -steer * Math.min(1, Math.abs(activeDriven.speed) / 22) * 0.16 + Math.sin(this.elapsedSec * 2.4) * 0.03;
-        activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, waveRoll, 6, dt);
-        this.player.airtime = 0;
-        this.wasInWater = true;
-        if (Math.abs(activeDriven.speed) > 2.4 && Math.random() < 0.85) {
-          const halfL = activeDriven.spec.length * 0.46;
-          this.spawnParticle(
-            activeDriven.x - Math.sin(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
-            -0.2,
-            activeDriven.z - Math.cos(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
-            (Math.random() - 0.5) * 3.0,
-            1.8 + Math.random() * 1.8,
-            (Math.random() - 0.5) * 3.0,
-            0xe0f2fe,
-            0.55,
-            0.65,
-          );
-        }
-      } else {
-        const targetGround = groundHeightAt(activeDriven.x, activeDriven.z);
-        const vehInWater = isInVoltaWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.45;
-        if (vehInWater) {
-          if (!this.wasInWater) {
-            this.audio.playWaterSplash();
-            for (let s = 0; s < 14; s++) {
-              const ang = (s / 14) * Math.PI * 2;
-              this.spawnParticle(
-                activeDriven.x,
-                -0.15,
-                activeDriven.z,
-                Math.cos(ang) * 5.2,
-                3.5 + Math.random() * 3.5,
-                Math.sin(ang) * 5.2,
-                s % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
-                0.55,
-                0.65,
-              );
-            }
-          }
-          activeDriven.speed *= Math.max(0, 1 - 1.65 * dt);
-          activeDriven.y = Math.max(-0.55, targetGround) + Math.sin(this.elapsedSec * 4.5) * 0.04;
-          if (Math.abs(activeDriven.speed) > 2.2 && Math.random() < 0.72) {
+        if (this.rocketLaunchState?.active && this.rocketLaunchState.vehicleId === activeDriven.id) {
+          this.rocketLaunchState.timer -= dt;
+          activeDriven.y += 28 * dt;
+          this.camState.trauma = Math.min(1, this.camState.trauma + dt * 1.4);
+          for (let ex = 0; ex < 3; ex++) {
             this.spawnParticle(
-              activeDriven.x - Math.sin(activeDriven.heading) * 1.4 + (Math.random() - 0.5) * 1.2,
-              -0.18,
-              activeDriven.z - Math.cos(activeDriven.heading) * 1.4 + (Math.random() - 0.5) * 1.2,
-              (Math.random() - 0.5) * 2.8,
-              2.2 + Math.random() * 1.8,
-              (Math.random() - 0.5) * 2.8,
-              0xbae6fd,
-              0.48,
-              0.52,
+              activeDriven.x + (Math.random() - 0.5) * 1.4,
+              activeDriven.y + 0.4,
+              activeDriven.z + (Math.random() - 0.5) * 1.4,
+              (Math.random() - 0.5) * 4.5,
+              -8 - Math.random() * 6,
+              (Math.random() - 0.5) * 4.5,
+              ex === 0 ? 0xfef08a : ex === 1 ? 0xf97316 : 0xe2e8f0,
+              1.1,
+              0.55,
             );
           }
-        } else if (activeDriven.y > targetGround + 0.15) {
-          activeDriven.vy -= 19 * dt;
-          activeDriven.y = Math.max(targetGround, activeDriven.y + activeDriven.vy * dt);
-          this.player.airtime += dt;
-        } else {
-          if (this.player.airtime > 0.65) {
-            const bonus = Math.round(this.player.airtime * 380);
-            this.player.cash += bonus;
-            this.stuntBanner = `AIR STUNT +₵${bonus}`;
-            this.stuntBannerTimer = 2.6;
-            this.camState.trauma = Math.min(1, this.camState.trauma + 0.35);
-            this.audio.playPickup();
+          if (this.rocketLaunchState.timer <= 0) {
+            const dest = this.rocketLaunchState.dest;
+            activeDriven.y = this.activeGroundY(activeDriven.x, activeDriven.z);
+            this.rocketLaunchState = null;
+            this.travelToSpaceRealm(dest);
+            return;
           }
-          this.player.airtime = 0;
-          activeDriven.y = targetGround;
-          activeDriven.vy = Math.max(0, activeDriven.speed * 0.12);
+        } else {
+          activeDriven.y = this.activeGroundY(activeDriven.x, activeDriven.z);
+          if (this.keysHeld.has('Space') || this.touchInput.gas || this.touchInput.jump || gpIntent.handbrake) {
+            this.launchRocketTo(this.realm === 'moon' ? 'earth' : 'iss');
+          }
         }
-        this.wasInWater = vehInWater;
+        this.player.x = activeDriven.x;
+        this.player.y = activeDriven.y;
+        this.player.z = activeDriven.z;
+        this.player.heading = activeDriven.heading;
+      } else {
+        const handbrake =
+          !activeDriven.spec.isAircraft &&
+          (this.keysHeld.has('Space') || this.touchInput.handbrake || gpIntent.handbrake);
+        this.playerBraking =
+          handbrake || (throttle < -0.05 && activeDriven.speed > 1.2) || (throttle < -0.1 && Math.abs(activeDriven.speed) <= 1.2);
+
+        const res = stepVehiclePhysics(
+          activeDriven,
+          { throttle, steer, handbrake },
+          dt,
+          this.buildings,
+          this.props,
+          this.spatialIndex,
+          heightLookup,
+        );
+        if (this.realm === 'moon') {
+          activeDriven.x = THREE.MathUtils.clamp(activeDriven.x, MOON_BOUNDS.minX + 20, MOON_BOUNDS.maxX - 20);
+          activeDriven.z = THREE.MathUtils.clamp(activeDriven.z, MOON_BOUNDS.minZ + 20, MOON_BOUNDS.maxZ - 20);
+        }
+
+        if (activeDriven.spec.isAircraft) {
+          const climbInput =
+            (this.keysHeld.has('Space') || this.keysHeld.has('KeyI') || this.touchInput.pitchUp || gpIntent.handbrake ? 1 : 0) -
+            (this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.keysHeld.has('KeyK') || this.touchInput.pitchDown ? 1 : 0);
+          const targetGround = this.activeGroundY(activeDriven.x, activeDriven.z);
+          const minFlightY = this.activeInWater(activeDriven.x, activeDriven.z) ? -0.35 : targetGround;
+          const distGround = activeDriven.y - minFlightY;
+
+          if (climbInput !== 0) {
+            this.flightLandingMode = false;
+          }
+
+          if (this.flightLandingMode) {
+            activeDriven.speed = Math.max(0, THREE.MathUtils.damp(activeDriven.speed, distGround > 1.5 ? 16 : 0, 1.4, dt));
+            const sinkRate = distGround > 15 ? -7.5 : distGround > 4 ? -4.2 : -2.2;
+            const nextY = THREE.MathUtils.clamp(activeDriven.y + sinkRate * dt, minFlightY, 160);
+            activeDriven.y = nextY;
+            activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, nextY <= minFlightY + 0.35 ? 0 : 0.08, 6, dt);
+            activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 6, dt);
+            if (nextY <= minFlightY + 0.35) {
+              activeDriven.y = minFlightY;
+              this.flightLandingMode = false;
+              this.flightAutoHold = true;
+              this.player.airtime = 0;
+              this.stuntBanner = 'SAFE TOUCHDOWN — WELCOME BACK ON GROUND!';
+              this.stuntBannerTimer = 2.4;
+            }
+          } else if (activeDriven.spec.spacecraftRole === 'ufo' || Math.abs(activeDriven.speed) > 3.5 || distGround > 0.8) {
+            if (climbInput > 0 && activeDriven.spec.spacecraftRole !== 'ufo' && activeDriven.speed < 22) {
+              activeDriven.speed = Math.min(22, activeDriven.speed + 24 * dt);
+            }
+            let autoClimb = 0;
+            if (climbInput === 0) {
+              if (distGround <= 0.8 && throttle > 0.2 && Math.abs(activeDriven.speed) > 14) {
+                autoClimb = 6.4;
+              } else if (this.flightAutoHold && distGround > 0.8) {
+                const lookDist = 32;
+                const fwdX = activeDriven.x + Math.sin(activeDriven.heading) * lookDist;
+                const fwdZ = activeDriven.z + Math.cos(activeDriven.heading) * lookDist;
+                const nearX = activeDriven.x + Math.sin(activeDriven.heading) * 16;
+                const nearZ = activeDriven.z + Math.cos(activeDriven.heading) * 16;
+                const obFwd = resolveVehicleOBBvsBuildings(
+                  fwdX,
+                  fwdZ,
+                  activeDriven.heading,
+                  activeDriven.spec.width * 0.65,
+                  activeDriven.spec.length * 0.65,
+                  this.buildings,
+                  [],
+                  this.spatialIndex,
+                  activeDriven.y,
+                );
+                const obNear = resolveVehicleOBBvsBuildings(
+                  nearX,
+                  nearZ,
+                  activeDriven.heading,
+                  activeDriven.spec.width * 0.65,
+                  activeDriven.spec.length * 0.65,
+                  this.buildings,
+                  [],
+                  this.spatialIndex,
+                  activeDriven.y,
+                );
+                const aheadTerrain = Math.max(this.activeGroundY(fwdX, fwdZ), this.activeGroundY(nearX, nearZ));
+                if (obFwd.hit || obNear.hit || aheadTerrain + 6 > activeDriven.y) {
+                  autoClimb = 15.0;
+                } else {
+                  autoClimb = 0;
+                }
+              } else if (!this.flightAutoHold && distGround > 0.6) {
+                autoClimb = -2.4;
+              }
+            }
+            const climbRate = climbInput !== 0 ? climbInput * 24 : autoClimb;
+            const nextY = THREE.MathUtils.clamp(
+              activeDriven.y + climbRate * dt,
+              minFlightY,
+              160,
+            );
+            activeDriven.y = nextY;
+            const targetPitch = nextY <= minFlightY + 0.2 ? 0 : THREE.MathUtils.clamp(-climbRate * 0.015, -0.32, 0.26);
+            activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, targetPitch, 6, dt);
+            const targetBank =
+              nextY > minFlightY + 0.9 ? -steer * Math.min(1, Math.abs(activeDriven.speed) / 34) * 0.44 : 0;
+            activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, targetBank, 5.5, dt);
+            if (Math.abs(activeDriven.speed) > 28 && nextY > minFlightY + 4 && Math.random() < 0.55) {
+              const halfW = activeDriven.spec.width * 0.42;
+              const perpX = Math.cos(activeDriven.heading);
+              const perpZ = -Math.sin(activeDriven.heading);
+              const aftX = activeDriven.x - Math.sin(activeDriven.heading) * 3.8;
+              const aftZ = activeDriven.z - Math.cos(activeDriven.heading) * 3.8;
+              for (const side of [-1, 1]) {
+                this.spawnParticle(
+                  aftX + perpX * halfW * side,
+                  activeDriven.y + 1.45,
+                  aftZ + perpZ * halfW * side,
+                  (Math.random() - 0.5) * 0.6,
+                  0.2,
+                  (Math.random() - 0.5) * 0.6,
+                  activeDriven.spec.spacecraftRole === 'ufo' ? 0x22d3ee : 0xf8fafc,
+                  0.35,
+                  0.7,
+                );
+              }
+            }
+            if (nextY > minFlightY + 0.5) {
+              this.player.airtime += dt;
+            } else {
+              this.player.airtime = 0;
+            }
+          } else {
+            activeDriven.y = minFlightY;
+            activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 8, dt);
+            this.player.airtime = 0;
+          }
+          this.wasInWater = this.activeInWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.4;
+        } else if (activeDriven.spec.isWatercraft) {
+          const waveY = -0.36 + Math.sin(this.elapsedSec * 3.4 + activeDriven.z * 0.08) * 0.06;
+          activeDriven.y = THREE.MathUtils.damp(activeDriven.y, waveY, 8, dt);
+          const bowLift = -THREE.MathUtils.clamp(activeDriven.speed / 30, -0.04, 0.12);
+          activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, bowLift, 6, dt);
+          const waveRoll = -steer * Math.min(1, Math.abs(activeDriven.speed) / 22) * 0.16 + Math.sin(this.elapsedSec * 2.4) * 0.03;
+          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, waveRoll, 6, dt);
+          this.player.airtime = 0;
+          this.wasInWater = true;
+          if (Math.abs(activeDriven.speed) > 2.4 && Math.random() < 0.85) {
+            const halfL = activeDriven.spec.length * 0.46;
+            this.spawnParticle(
+              activeDriven.x - Math.sin(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
+              -0.2,
+              activeDriven.z - Math.cos(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
+              (Math.random() - 0.5) * 3.0,
+              1.8 + Math.random() * 1.8,
+              (Math.random() - 0.5) * 3.0,
+              0xe0f2fe,
+              0.55,
+              0.65,
+            );
+          }
+        } else {
+          const targetGround = this.activeGroundY(activeDriven.x, activeDriven.z);
+          const vehInWater = this.activeInWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.45;
+          if (vehInWater) {
+            if (!this.wasInWater) {
+              this.audio.playWaterSplash();
+              for (let s = 0; s < 14; s++) {
+                const ang = (s / 14) * Math.PI * 2;
+                this.spawnParticle(
+                  activeDriven.x,
+                  -0.15,
+                  activeDriven.z,
+                  Math.cos(ang) * 5.2,
+                  3.5 + Math.random() * 3.5,
+                  Math.sin(ang) * 5.2,
+                  s % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
+                  0.55,
+                  0.65,
+                );
+              }
+            }
+            activeDriven.speed *= Math.max(0, 1 - 1.65 * dt);
+            activeDriven.y = Math.max(-0.55, targetGround) + Math.sin(this.elapsedSec * 4.5) * 0.04;
+            if (Math.abs(activeDriven.speed) > 2.2 && Math.random() < 0.72) {
+              this.spawnParticle(
+                activeDriven.x - Math.sin(activeDriven.heading) * 1.4 + (Math.random() - 0.5) * 1.2,
+                -0.18,
+                activeDriven.z - Math.cos(activeDriven.heading) * 1.4 + (Math.random() - 0.5) * 1.2,
+                (Math.random() - 0.5) * 2.8,
+                2.2 + Math.random() * 1.8,
+                (Math.random() - 0.5) * 2.8,
+                0xbae6fd,
+                0.48,
+                0.52,
+              );
+            }
+          } else if (activeDriven.y > targetGround + 0.15) {
+            activeDriven.vy -= (this.realm === 'moon' ? 6.2 : 19) * dt;
+            activeDriven.y = Math.max(targetGround, activeDriven.y + activeDriven.vy * dt);
+            this.player.airtime += dt;
+          } else {
+            if (this.player.airtime > 0.65) {
+              const bonus = Math.round(this.player.airtime * 380);
+              this.player.cash += bonus;
+              this.stuntBanner = `AIR STUNT +₵${bonus}`;
+              this.stuntBannerTimer = 2.6;
+              this.camState.trauma = Math.min(1, this.camState.trauma + 0.35);
+              this.audio.playPickup();
+            }
+            this.player.airtime = 0;
+            activeDriven.y = targetGround;
+            activeDriven.vy = Math.max(0, activeDriven.speed * 0.12);
+          }
+          this.wasInWater = vehInWater;
+        }
+        if (res.crashed) {
+          this.camState.trauma = Math.min(1, this.camState.trauma + 0.48);
+          this.audio.playCrash();
+          this.spawnParticle(
+            activeDriven.x,
+            activeDriven.y + 0.6,
+            activeDriven.z,
+            (Math.random() - 0.5) * 6,
+            4,
+            (Math.random() - 0.5) * 6,
+            0xfbbf24,
+            0.35,
+            0.45,
+          );
+        }
       }
 
-      if (res.crashed) {
-        this.camState.trauma = Math.min(1, this.camState.trauma + 0.48);
-        this.audio.playCrash();
-        this.spawnParticle(
-          activeDriven.x,
-          activeDriven.y + 0.6,
-          activeDriven.z,
-          (Math.random() - 0.5) * 6,
-          4,
-          (Math.random() - 0.5) * 6,
-          0xfbbf24,
-          0.35,
-          0.45,
-        );
-      }
+      // crash feedback handled inside non-rocket branch
 
       if (activeDriven.drifting && Math.random() < 0.45) {
         this.spawnParticle(
@@ -4484,7 +5328,7 @@ export class GhanaWorldEngine {
           this.mergedGamepad.buttons.l3 ||
           analogMag > 0.82;
         const canSprint = sprinting && this.player.stamina > 4;
-        const inVoltaNow = !this.activeInterior && isInVoltaWater(this.player.x, this.player.z);
+        const inVoltaNow = !this.activeInterior && this.activeInWater(this.player.x, this.player.z);
         const moveSpeed = inVoltaNow
           ? (canSprint ? 7.6 : 4.8) * charProfile.speedMult
           : (canSprint ? 11.2 : 6.2) * charProfile.speedMult;
@@ -4504,8 +5348,21 @@ export class GhanaWorldEngine {
             this.player.z + vz * dt,
             0.48,
           );
-          this.player.x = col.x;
-          this.player.z = col.z;
+          if (!this.activeInterior) {
+            if (this.realm === 'iss') {
+              this.player.x = THREE.MathUtils.clamp(col.x, ISS_BOUNDS.minX, ISS_BOUNDS.maxX);
+              this.player.z = THREE.MathUtils.clamp(col.z, ISS_BOUNDS.minZ, ISS_BOUNDS.maxZ);
+            } else if (this.realm === 'moon') {
+              this.player.x = THREE.MathUtils.clamp(col.x, MOON_BOUNDS.minX + 20, MOON_BOUNDS.maxX - 20);
+              this.player.z = THREE.MathUtils.clamp(col.z, MOON_BOUNDS.minZ + 20, MOON_BOUNDS.maxZ - 20);
+            } else {
+              this.player.x = col.x;
+              this.player.z = col.z;
+            }
+          } else {
+            this.player.x = col.x;
+            this.player.z = col.z;
+          }
           this.player.speed = activeSpeed;
           this.player.heading = dampAngle(this.player.heading, moveAngle, 14, dt);
 
@@ -4535,13 +5392,13 @@ export class GhanaWorldEngine {
       }
 
       if ((this.keysHeld.has('Space') || this.touchInput.jump || this.mergedGamepad.buttons.a) && this.player.grounded) {
-        this.player.vy = 7.5;
+        this.player.vy = this.realm === 'moon' ? 6.4 : this.realm === 'iss' ? 5.2 : 7.5;
         this.player.grounded = false;
         this.player.squashY = 1.18;
       }
 
-      const rawGroundY = this.activeInterior ? 0 : groundHeightAt(this.player.x, this.player.z);
-      const inWater = !this.activeInterior && isInVoltaWater(this.player.x, this.player.z);
+      const rawGroundY = this.activeInterior ? 0 : this.activeGroundY(this.player.x, this.player.z);
+      const inWater = !this.activeInterior && this.activeInWater(this.player.x, this.player.z);
       const groundY = inWater ? Math.max(rawGroundY, -0.74 + Math.sin(this.elapsedSec * 3.5) * 0.04) : rawGroundY;
       if (inWater && !this.wasInWater) {
         this.audio.playWaterSplash();
@@ -4575,8 +5432,9 @@ export class GhanaWorldEngine {
       }
       this.wasInWater = inWater;
 
+      const footGrav = this.realm === 'moon' ? 5.8 : this.realm === 'iss' ? 7.2 : 19.5;
       if (!this.player.grounded || this.player.y > groundY) {
-        this.player.vy -= 19.5 * dt;
+        this.player.vy -= footGrav * dt;
         this.player.y += this.player.vy * dt;
         if (this.player.y <= groundY) {
           this.player.y = groundY;
@@ -4627,7 +5485,11 @@ export class GhanaWorldEngine {
     }
 
     // Stream world terrain & nearby buildings and keep ambient citizens/traffic alive near the player
-    this.streamWorldAround(this.player.x, this.player.z);
+    if (this.realm === 'earth') {
+      this.streamWorldAround(this.player.x, this.player.z);
+    } else if (this.realm === 'moon') {
+      this.rebuildMoonTerrain(this.player.x, this.player.z);
+    }
     this.recycleAmbientCrowdAround(this.player.x, this.player.z);
 
     // Step Peds, Combat, Drops & Projectiles
@@ -4760,6 +5622,7 @@ export class GhanaWorldEngine {
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
+            const aiHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
             stepVehiclePhysics(
               v,
               { throttle: 0.48, steer, handbrake: false },
@@ -4767,8 +5630,9 @@ export class GhanaWorldEngine {
               this.buildings,
               this.props,
               this.spatialIndex,
+              aiHeightFn,
             );
-            v.y = groundHeightAt(v.x, v.z);
+            v.y = aiHeightFn(v.x, v.z);
           }
         } else if (v.spec.isPolice && this.player.wantedLevel > 0 && v.hasDriver && !v.driverEliminated) {
           v.isPoliceChaser = true;
@@ -4782,6 +5646,7 @@ export class GhanaWorldEngine {
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             const steer = THREE.MathUtils.clamp(diff * 2.4, -1, 1);
+            const chaseHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
             stepVehiclePhysics(
               v,
               { throttle: dist > 8.5 ? 0.92 : 0.05, steer, handbrake: false },
@@ -4789,8 +5654,9 @@ export class GhanaWorldEngine {
               this.buildings,
               this.props,
               this.spatialIndex,
+              chaseHeightFn,
             );
-            v.y = groundHeightAt(v.x, v.z);
+            v.y = chaseHeightFn(v.x, v.z);
           }
           v.sirenPhase += dt * 10;
         } else {
@@ -4809,6 +5675,7 @@ export class GhanaWorldEngine {
             v.y = -0.36 + Math.sin(this.elapsedSec * 3.0 + v.z * 0.08) * 0.05;
             v.rollAngle = Math.sin(this.elapsedSec * 2.1 + v.x) * 0.035;
           } else if (Math.abs(v.speed) > 0.1 || Math.abs(v.lateralVel) > 0.1) {
+            const coastHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
             stepVehiclePhysics(
               v,
               { throttle: 0, steer: 0, handbrake: true },
@@ -4816,8 +5683,9 @@ export class GhanaWorldEngine {
               this.buildings,
               this.props,
               this.spatialIndex,
+              coastHeightFn,
             );
-            v.y = groundHeightAt(v.x, v.z);
+            v.y = coastHeightFn(v.x, v.z);
           }
         }
       }
@@ -4861,23 +5729,25 @@ export class GhanaWorldEngine {
     this.player.wantedLevel = wanted.wantedLevel;
     this.player.wantedCooldown = wanted.cooldownProgress;
 
-    // Collectibles
-    for (const c of this.collectibles) {
-      if (c.collected) continue;
-      if (Math.hypot(c.x - this.player.x, c.z - this.player.z) < 3.0) {
-        c.collected = true;
-        this.player.cash += c.value;
-        this.stuntBanner = `${c.label.toUpperCase()} +₵${c.value}`;
-        this.stuntBannerTimer = 2.8;
-        this.audio.playPickup();
-        const mesh = this.collectibleMeshes.get(c.id);
-        if (mesh) mesh.visible = false;
-        for (let k = 0; k < 10; k++) {
-          this.spawnParticle(
-            c.x, c.y, c.z,
-            (Math.random() - 0.5) * 6, 3 + Math.random() * 4, (Math.random() - 0.5) * 6,
-            0xfbbf24, 0.35, 0.8,
-          );
+    // Collectibles (Earth)
+    if (this.realm === 'earth') {
+      for (const c of this.collectibles) {
+        if (c.collected) continue;
+        if (Math.hypot(c.x - this.player.x, c.z - this.player.z) < 3.0) {
+          c.collected = true;
+          this.player.cash += c.value;
+          this.stuntBanner = `${c.label.toUpperCase()} +₵${c.value}`;
+          this.stuntBannerTimer = 2.8;
+          this.audio.playPickup();
+          const mesh = this.collectibleMeshes.get(c.id);
+          if (mesh) mesh.visible = false;
+          for (let k = 0; k < 10; k++) {
+            this.spawnParticle(
+              c.x, c.y, c.z,
+              (Math.random() - 0.5) * 6, 3 + Math.random() * 4, (Math.random() - 0.5) * 6,
+              0xfbbf24, 0.35, 0.8,
+            );
+          }
         }
       }
     }
@@ -4888,6 +5758,8 @@ export class GhanaWorldEngine {
       d.life -= dt;
       if (d.life <= 0) {
         this.worldGroup.remove(d.mesh);
+        this.issGroup.remove(d.mesh);
+        this.moonGroup.remove(d.mesh);
         this.drops.splice(i, 1);
         continue;
       }
@@ -4908,6 +5780,8 @@ export class GhanaWorldEngine {
         this.stuntBannerTimer = 1.6;
         this.audio.playPickup();
         this.worldGroup.remove(d.mesh);
+        this.issGroup.remove(d.mesh);
+        this.moonGroup.remove(d.mesh);
         this.drops.splice(i, 1);
       }
     }
@@ -4921,7 +5795,9 @@ export class GhanaWorldEngine {
       this.audio.playPickup();
     }
 
-    this.stepMissionObjective();
+    if (this.realm === 'earth') {
+      this.stepMissionObjective();
+    }
 
     const speedRatio = activeDriven
       ? Math.min(1, Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed)
@@ -5064,8 +5940,8 @@ export class GhanaWorldEngine {
     if (wId === 'bomb') {
       const bx = this.player.x + Math.sin(this.player.heading) * 9;
       const bz = this.player.z + Math.cos(this.player.heading) * 9;
-      const hitWater = !this.activeInterior && isInVoltaWater(bx, bz);
-      const by = (hitWater ? -0.3 : groundHeightAt(bx, bz)) + 0.4;
+      const hitWater = !this.activeInterior && this.activeInWater(bx, bz);
+      const by = (hitWater ? -0.3 : this.activeGroundY(bx, bz)) + 0.4;
       this.audio.playMassiveExplosion();
       if (hitWater) this.audio.playWaterSplash();
       this.camState.trauma = 0.98;
@@ -5296,7 +6172,7 @@ export class GhanaWorldEngine {
     ped.x = col.x;
     ped.z = col.z;
 
-    const py = groundHeightAt(ped.x, ped.z) + 1.25;
+    const py = this.activeGroundY(ped.x, ped.z) + 1.25;
     for (let i = 0; i < (heavy ? 7 : 4); i++) {
       this.spawnParticle(
         ped.x, py, ped.z,
@@ -5484,7 +6360,7 @@ export class GhanaWorldEngine {
           ped.aimAnimTimer = 0.38;
 
           const shotYaw = ped.heading + (Math.random() - 0.5) * 0.14;
-          const pedY = groundHeightAt(ped.x, ped.z) + 1.36;
+          const pedY = this.activeGroundY(ped.x, ped.z) + 1.36;
           const mx = ped.x + Math.sin(shotYaw) * 0.65;
           const mz = ped.z + Math.cos(shotYaw) * 0.65;
           this.spawnProjectile(
@@ -5658,7 +6534,7 @@ export class GhanaWorldEngine {
       const segZ = proj.z - prevZ;
       const segLenSq = segX * segX + segZ * segZ || 1e-6;
 
-      const hitWater = isInVoltaWater(proj.x, proj.z) && proj.y <= -0.25;
+      const hitWater = this.activeInWater(proj.x, proj.z) && proj.y <= -0.25;
       const bCol = resolveCircleRectCollisions(proj.x, proj.z, 0.12, this.buildings, this.props, this.spatialIndex);
       if (hitWater) {
         proj.active = false;
@@ -5678,7 +6554,7 @@ export class GhanaWorldEngine {
         }
         continue;
       }
-      if (bCol.hit || proj.y < groundHeightAt(proj.x, proj.z)) {
+      if (bCol.hit || proj.y < this.activeGroundY(proj.x, proj.z)) {
         proj.active = false;
         this.spawnParticle(proj.x, proj.y, proj.z, 0, 2, 0, 0xfbbf24, 0.22, 0.25);
         continue;
@@ -5738,7 +6614,7 @@ export class GhanaWorldEngine {
           const cz = prevZ + segZ * t;
           const dx = ped.x - cx;
           const dz = ped.z - cz;
-          const pedY = groundHeightAt(ped.x, ped.z);
+          const pedY = this.activeGroundY(ped.x, ped.z);
           if (dx * dx + dz * dz < 0.92 * 0.92 && proj.y >= pedY - 0.2 && proj.y <= pedY + 2.1) {
             proj.active = false;
             const len = Math.hypot(proj.vx, proj.vz) || 1;
@@ -6018,133 +6894,153 @@ export class GhanaWorldEngine {
   }
 
   private updateSceneVisuals(dt: number) {
-    this.riverShaderUniforms.uTime.value = this.elapsedSec;
-    if (this.textures?.waterNormalMap) {
-      this.textures.waterNormalMap.offset.x = (this.textures.waterNormalMap.offset.x + dt * 0.015) % 1;
-      this.textures.waterNormalMap.offset.y = (this.textures.waterNormalMap.offset.y - dt * 0.048) % 1;
-    }
-    if (this.sky) {
-      this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
-    }
-
-    // Autonomous Day/Night Time & Weather Progression
+    // Autonomous Day/Night Time Progression
     this.gameTimeSeconds += dt * 90; // 90x real-time speed
     this.gameTimeSeconds %= 86400;
-    const totalMin = Math.floor(this.gameTimeSeconds / 60);
-    const hours = Math.floor(totalMin / 60) % 24;
 
-    let computedTod: TimeOfDay = 'noon';
-    if (hours >= 5 && hours < 7) computedTod = 'dawn';
-    else if (hours >= 7 && hours < 17) computedTod = 'noon';
-    else if (hours >= 17 && hours < 19.5) computedTod = 'golden';
-    else computedTod = 'night';
-
-    if (computedTod !== this.timeOfDay) {
-      this.applyTimeOfDay(computedTod);
-    }
-
-    this.weatherTimer -= dt;
-    if (this.weatherTimer <= 0) {
-      this.weatherTimer = 180 + Math.random() * 180;
-      const roll = Math.random();
-      if (roll < 0.58) this.weather = 'clear';
-      else if (roll < 0.84) this.weather = 'rain';
-      else this.weather = 'storm';
-    }
-
-    // Smooth wet pavement specular glossiness when raining or storming
-    const targetWet = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.72 : 1.0;
-    this.wetRoadFactor = THREE.MathUtils.damp(this.wetRoadFactor, targetWet, 0.85, dt);
-    if (this.roadMatEW && this.roadMatNS && this.runwayMat) {
-      const roadRough = THREE.MathUtils.lerp(0.78, 0.16, this.wetRoadFactor);
-      const roadMetal = THREE.MathUtils.lerp(0.04, 0.24, this.wetRoadFactor);
-      this.roadMatEW.roughness = roadRough;
-      this.roadMatNS.roughness = roadRough;
-      this.roadMatEW.metalness = roadMetal;
-      this.roadMatNS.metalness = roadMetal;
-      this.runwayMat.roughness = THREE.MathUtils.lerp(0.72, 0.18, this.wetRoadFactor);
-      this.runwayMat.metalness = roadMetal;
-    }
-
-    if (this.cloudInst && this.cloudData.length > 0) {
-      const cloudMat = this.cloudInst.material as THREE.MeshStandardMaterial;
-      const targetCloudHex =
-        this.weather === 'storm'
-          ? 0x475569
-          : this.weather === 'rain'
-            ? 0x94a3b8
-            : this.timeOfDay === 'golden'
-              ? 0xfed7aa
-              : this.timeOfDay === 'dawn'
-                ? 0xfbcfe8
-                : this.timeOfDay === 'night'
-                  ? 0x1e293b
-                  : 0xf8fafc;
-      cloudMat.color.lerp(new THREE.Color(targetCloudHex), Math.min(1, dt * 1.5));
-      cloudMat.opacity = this.weather === 'clear' ? 0.74 : 0.9;
-
-      const camX = this.camera.position.x;
-      const camZ = this.camera.position.z;
-      for (let i = 0; i < this.cloudData.length; i++) {
-        const c = this.cloudData[i];
-        c.x += c.speed * dt;
-        // Wrap cloud layer smoothly around camera horizon
-        if (c.x - camX > 900) c.x -= 1800;
-        if (c.x - camX < -900) c.x += 1800;
-        if (c.z - camZ > 900) c.z -= 1800;
-        if (c.z - camZ < -900) c.z += 1800;
-        _scale.set(c.sx, c.sy, c.sz);
-        _quat.identity();
-        _v3A.set(c.x, c.y, c.z);
-        _mat4.compose(_v3A, _quat, _scale);
-        this.cloudInst.setMatrixAt(i, _mat4);
+    if (this.realm === 'earth') {
+      this.riverShaderUniforms.uTime.value = this.elapsedSec;
+      if (this.textures?.waterNormalMap) {
+        this.textures.waterNormalMap.offset.x = (this.textures.waterNormalMap.offset.x + dt * 0.015) % 1;
+        this.textures.waterNormalMap.offset.y = (this.textures.waterNormalMap.offset.y - dt * 0.048) % 1;
       }
-      this.cloudInst.instanceMatrix.needsUpdate = true;
-    }
+      if (this.sky) {
+        this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
+      }
 
-    if (this.rainLines) {
-      this.rainLines.position.set(this.camera.position.x, 0, this.camera.position.z);
-      const mat = this.rainLines.material as THREE.LineBasicMaterial;
-      const targetOpacity = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.56 : 0.78;
-      mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 3, dt);
-      this.rainLines.visible = mat.opacity > 0.01;
+      const totalMin = Math.floor(this.gameTimeSeconds / 60);
+      const hours = Math.floor(totalMin / 60) % 24;
 
-      if (this.rainLines.visible) {
-        const posAttr = this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute;
-        const arr = posAttr.array as Float32Array;
-        const fall = dt * 42;
-        const windX = dt * 6;
-        for (let i = 0; i < arr.length; i += 6) {
-          arr[i] -= windX;
-          arr[i + 1] -= fall;
-          arr[i + 3] -= windX;
-          arr[i + 4] -= fall;
-          if (arr[i + 1] < 0) {
-            const rx = (Math.random() - 0.5) * 105;
-            const ry = 35 + Math.random() * 10;
-            const rz = (Math.random() - 0.5) * 105;
-            arr[i] = rx;
-            arr[i + 1] = ry;
-            arr[i + 2] = rz;
-            arr[i + 3] = rx - 0.22;
-            arr[i + 4] = ry + 1.55;
-            arr[i + 5] = rz - 0.12;
-          }
+      let computedTod: TimeOfDay = 'noon';
+      if (hours >= 5 && hours < 7) computedTod = 'dawn';
+      else if (hours >= 7 && hours < 17) computedTod = 'noon';
+      else if (hours >= 17 && hours < 19.5) computedTod = 'golden';
+      else computedTod = 'night';
+
+      if (computedTod !== this.timeOfDay) {
+        this.applyTimeOfDay(computedTod);
+      }
+
+      this.weatherTimer -= dt;
+      if (this.weatherTimer <= 0) {
+        this.weatherTimer = 180 + Math.random() * 180;
+        const roll = Math.random();
+        if (roll < 0.58) this.weather = 'clear';
+        else if (roll < 0.84) this.weather = 'rain';
+        else this.weather = 'storm';
+      }
+
+      // Smooth wet pavement specular glossiness when raining or storming
+      const targetWet = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.72 : 1.0;
+      this.wetRoadFactor = THREE.MathUtils.damp(this.wetRoadFactor, targetWet, 0.85, dt);
+      if (this.roadMatEW && this.roadMatNS && this.runwayMat) {
+        const roadRough = THREE.MathUtils.lerp(0.78, 0.16, this.wetRoadFactor);
+        const roadMetal = THREE.MathUtils.lerp(0.04, 0.24, this.wetRoadFactor);
+        this.roadMatEW.roughness = roadRough;
+        this.roadMatNS.roughness = roadRough;
+        this.roadMatEW.metalness = roadMetal;
+        this.roadMatNS.metalness = roadMetal;
+        this.runwayMat.roughness = THREE.MathUtils.lerp(0.72, 0.18, this.wetRoadFactor);
+        this.runwayMat.metalness = roadMetal;
+      }
+
+      if (this.cloudInst && this.cloudData.length > 0) {
+        const cloudMat = this.cloudInst.material as THREE.MeshStandardMaterial;
+        const targetCloudHex =
+          this.weather === 'storm'
+            ? 0x475569
+            : this.weather === 'rain'
+              ? 0x94a3b8
+              : this.timeOfDay === 'golden'
+                ? 0xfed7aa
+                : this.timeOfDay === 'dawn'
+                  ? 0xfbcfe8
+                  : this.timeOfDay === 'night'
+                    ? 0x1e293b
+                    : 0xf8fafc;
+        cloudMat.color.lerp(new THREE.Color(targetCloudHex), Math.min(1, dt * 1.5));
+        cloudMat.opacity = this.weather === 'clear' ? 0.74 : 0.9;
+
+        const camX = this.camera.position.x;
+        const camZ = this.camera.position.z;
+        for (let i = 0; i < this.cloudData.length; i++) {
+          const c = this.cloudData[i];
+          c.x += c.speed * dt;
+          if (c.x - camX > 900) c.x -= 1800;
+          if (c.x - camX < -900) c.x += 1800;
+          if (c.z - camZ > 900) c.z -= 1800;
+          if (c.z - camZ < -900) c.z += 1800;
+          _scale.set(c.sx, c.sy, c.sz);
+          _quat.identity();
+          _v3A.set(c.x, c.y, c.z);
+          _mat4.compose(_v3A, _quat, _scale);
+          this.cloudInst.setMatrixAt(i, _mat4);
         }
-        posAttr.needsUpdate = true;
+        this.cloudInst.instanceMatrix.needsUpdate = true;
       }
-    }
 
-    if (this.weather === 'storm') {
-      this.lightningTimer -= dt;
-      if (this.lightningTimer <= 0) {
-        this.lightningTimer = 9 + Math.random() * 15;
-        this.sunLight.intensity = 5.2;
-        setTimeout(() => {
-          this.sunLight.intensity = TIME_PRESETS[this.timeOfDay].sunIntensity;
-        }, 110);
-        this.audio.playExplosion();
+      if (this.rainLines) {
+        this.rainLines.position.set(this.camera.position.x, 0, this.camera.position.z);
+        const mat = this.rainLines.material as THREE.LineBasicMaterial;
+        const targetOpacity = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.56 : 0.78;
+        mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 3, dt);
+        this.rainLines.visible = mat.opacity > 0.01;
+
+        if (this.rainLines.visible) {
+          const posAttr = this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const arr = posAttr.array as Float32Array;
+          const fall = dt * 42;
+          const windX = dt * 6;
+          for (let i = 0; i < arr.length; i += 6) {
+            arr[i] -= windX;
+            arr[i + 1] -= fall;
+            arr[i + 3] -= windX;
+            arr[i + 4] -= fall;
+            if (arr[i + 1] < 0) {
+              const rx = (Math.random() - 0.5) * 105;
+              const ry = 35 + Math.random() * 10;
+              const rz = (Math.random() - 0.5) * 105;
+              arr[i] = rx;
+              arr[i + 1] = ry;
+              arr[i + 2] = rz;
+              arr[i + 3] = rx - 0.22;
+              arr[i + 4] = ry + 1.55;
+              arr[i + 5] = rz - 0.12;
+            }
+          }
+          posAttr.needsUpdate = true;
+        }
       }
+
+      if (this.weather === 'storm') {
+        this.lightningTimer -= dt;
+        if (this.lightningTimer <= 0) {
+          this.lightningTimer = 9 + Math.random() * 15;
+          this.sunLight.intensity = 5.2;
+          setTimeout(() => {
+            if (this.realm === 'earth') {
+              this.sunLight.intensity = TIME_PRESETS[this.timeOfDay].sunIntensity;
+            }
+          }, 110);
+          this.audio.playExplosion();
+        }
+      }
+    } else if (this.realm === 'iss') {
+      if (this.issStage?.earthSphere) {
+        this.issStage.earthSphere.rotation.y += dt * 0.014;
+      }
+      if (this.spaceStars) {
+        this.spaceStars.position.copy(this.camera.position);
+      }
+      if (this.rainLines) this.rainLines.visible = false;
+    } else if (this.realm === 'moon') {
+      if (this.moonEarthGlobe) {
+        this.moonEarthGlobe.rotation.y += dt * 0.018;
+      }
+      if (this.spaceStars) {
+        this.spaceStars.position.copy(this.camera.position);
+      }
+      if (this.rainLines) this.rainLines.visible = false;
     }
     if (!this.activeInterior) {
       this.updateShadowFrustumCenter();
@@ -6218,14 +7114,14 @@ export class GhanaWorldEngine {
         if (!ped.alive) {
           if (ped.rig.targetMarker) ped.rig.targetMarker.visible = false;
           if (ped.rig.lockMarker) ped.rig.lockMarker.visible = false;
-          ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z) + 0.16, ped.z);
+          ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + 0.16, ped.z);
           ped.rig.group.rotation.y = ped.heading;
           ped.rig.group.rotation.x = THREE.MathUtils.damp(ped.rig.group.rotation.x, -Math.PI / 2, 12, dt);
           continue;
         }
 
         ped.rig.group.rotation.x = 0;
-        ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z), ped.z);
+        ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z), ped.z);
         ped.rig.group.rotation.y = ped.heading;
 
         const isMissionTarget = ped.missionLevel === this.missionState.levelNumber;
@@ -6260,12 +7156,14 @@ export class GhanaWorldEngine {
         }
       }
 
-      for (const c of this.collectibles) {
-        if (c.collected) continue;
-        const mesh = this.collectibleMeshes.get(c.id);
-        if (mesh) {
-          mesh.rotation.y = this.elapsedSec * 2.2;
-          mesh.position.y = c.y + Math.sin(this.elapsedSec * 3.0 + c.x) * 0.16;
+      if (this.realm === 'earth') {
+        for (const c of this.collectibles) {
+          if (c.collected) continue;
+          const mesh = this.collectibleMeshes.get(c.id);
+          if (mesh) {
+            mesh.rotation.y = this.elapsedSec * 2.2;
+            mesh.position.y = c.y + Math.sin(this.elapsedSec * 3.0 + c.x) * 0.16;
+          }
         }
       }
       for (const d of this.drops) {
@@ -6273,7 +7171,7 @@ export class GhanaWorldEngine {
         d.mesh.position.y = d.y + Math.sin(this.elapsedSec * 3.5 + d.id) * 0.12;
       }
 
-      if (this.waypointBeacon && this.waypointBeacon.visible) {
+      if (this.realm === 'earth' && this.waypointBeacon && this.waypointBeacon.visible) {
         this.waypointBeacon.rotation.y = this.elapsedSec * 1.4;
         const pulse = 1 + Math.sin(this.elapsedSec * 3.5) * 0.12;
         this.waypointBeacon.scale.set(pulse, 1, pulse);
@@ -6333,6 +7231,19 @@ export class GhanaWorldEngine {
           const rpm = v.destroyed ? 0 : v.isPlayerDriven ? Math.max(14, Math.abs(v.speed) * 1.45) : Math.abs(v.speed) * 1.2;
           rig.propeller.rotation.z += rpm * dt;
         }
+        if (rig.flameCone) {
+          const burning = Boolean(
+            this.rocketLaunchState?.active && this.rocketLaunchState.vehicleId === v.id,
+          );
+          rig.flameCone.visible = burning;
+          if (burning) {
+            rig.flameCone.scale.set(
+              0.92 + Math.random() * 0.25,
+              0.85 + Math.random() * 0.55,
+              0.92 + Math.random() * 0.25,
+            );
+          }
+        }
         if (rig.sirenRed && rig.sirenBlue) {
           const active = !v.destroyed && (v.isPoliceChaser || (v.isPlayerDriven && v.spec.isPolice && this.playerSirenOn));
           const flash = active && Math.sin(this.elapsedSec * 16) > 0;
@@ -6345,7 +7256,7 @@ export class GhanaWorldEngine {
         if (rig.headlightBeam) {
           rig.headlightBeam.visible =
             Boolean(v.headlightsOn && !v.destroyed) &&
-            (this.timeOfDay === 'night' || this.timeOfDay === 'dawn' || this.weather !== 'clear' || v.isPlayerDriven);
+            (this.realm !== 'earth' || this.timeOfDay === 'night' || this.timeOfDay === 'dawn' || this.weather !== 'clear' || v.isPlayerDriven);
         }
         rig.taillightMat.emissiveIntensity =
           v.destroyed ? 0.1 : v.isPlayerDriven && this.playerBraking ? 4.2 : v.headlightsOn ? 1.85 : 0.7;
@@ -6354,7 +7265,7 @@ export class GhanaWorldEngine {
 
     // Sync Player Rig
     const playerSwimming =
-      !this.activeInterior && !this.player.drivenVehicleId && isInVoltaWater(this.player.x, this.player.z);
+      !this.activeInterior && !this.player.drivenVehicleId && this.activeInWater(this.player.x, this.player.z);
     this.playerRig.armorVest.visible = this.player.armor > 0;
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
     this.playerRig.group.rotation.y = this.player.heading;
@@ -6455,7 +7366,14 @@ export class GhanaWorldEngine {
         this.camState.driveYawOffset = dampAngle(this.camState.driveYawOffset, 0, 3.2, dt);
       }
       targetYaw = activeDriven.heading + this.camState.driveYawOffset;
-      if (activeDriven.spec.isAircraft) {
+      if (activeDriven.spec.spacecraftRole === 'rocket') {
+        dist = isShortLandscape ? 16.5 : 19.5;
+        height = isShortLandscape ? 6.5 : 7.8;
+        targetYaw = activeDriven.heading + 0.65;
+      } else if (activeDriven.spec.spacecraftRole === 'ufo') {
+        dist = isShortLandscape ? 8.2 : 9.5;
+        height = isShortLandscape ? 2.7 : 3.2;
+      } else if (activeDriven.spec.isAircraft) {
         if (this.cameraMode === 'chase-far') {
           dist = isShortLandscape ? 10.5 : 12.2;
           height = isShortLandscape ? 3.5 : 4.2;
@@ -6518,7 +7436,7 @@ export class GhanaWorldEngine {
         desiredX = THREE.MathUtils.lerp(focus.x, col.x, 0.88);
         desiredZ = THREE.MathUtils.lerp(focus.z, col.z, 0.88);
       }
-      const groundAtCam = groundHeightAt(desiredX, desiredZ);
+      const groundAtCam = this.activeGroundY(desiredX, desiredZ);
       if (desiredY < groundAtCam + 1.0) desiredY = groundAtCam + 1.0;
     }
 
@@ -6633,15 +7551,19 @@ export class GhanaWorldEngine {
         const p = this.peds.find((ped) => ped.id === activeTargetRef.id);
         if (p && (p.alive || (this.lastDamagedTarget && this.lastDamagedTarget.id === p.id && this.lastDamagedTarget.timer > 0))) {
           const isMission = p.missionLevel !== undefined;
-          const name = p.isBoss
-            ? 'CRIME SYNDICATE BOSS'
-            : isMission
-              ? 'ARMED SUSPECT'
-              : p.personality === 'police'
-                ? 'POLICE OFFICER'
-                : p.personality === 'armed' || p.personality === 'enforcer'
-                  ? 'ROAD CRIMINAL'
-                  : 'CIVILIAN';
+          const name = p.isAlien
+            ? (p.traderName?.toUpperCase() ?? 'XENON ALIEN')
+            : p.isAstronaut
+              ? (p.traderName?.toUpperCase() ?? 'ISS ASTRONAUT')
+              : p.isBoss
+                ? 'CRIME SYNDICATE BOSS'
+                : isMission
+                  ? 'ARMED SUSPECT'
+                  : p.personality === 'police'
+                    ? 'POLICE OFFICER'
+                    : p.personality === 'armed' || p.personality === 'enforcer'
+                      ? 'ROAD CRIMINAL'
+                      : 'CIVILIAN';
           const dist = Math.round(Math.hypot(p.x - this.player.x, p.z - this.player.z));
           targetHud = {
             name,
@@ -6727,7 +7649,7 @@ export class GhanaWorldEngine {
       if (firstEnemy) navTargetPos = { x: firstEnemy.x, z: firstEnemy.z };
     }
 
-    if (navTargetPos && Math.hypot(worldPlayerX - navTargetPos.x, worldPlayerZ - navTargetPos.z) > 10) {
+    if (this.realm === 'earth' && navTargetPos && Math.hypot(worldPlayerX - navTargetPos.x, worldPlayerZ - navTargetPos.z) > 10) {
       routeWaypoints = computeStreetRouteWaypoints(worldPlayerX, worldPlayerZ, navTargetPos.x, navTargetPos.z);
     }
 
@@ -6738,14 +7660,30 @@ export class GhanaWorldEngine {
     const h12 = hours % 12 === 0 ? 12 : hours % 12;
     const timeString = `${String(h12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${ampm}`;
 
+    const loc = getRealmLocationDetails(this.realm, worldPlayerX, worldPlayerZ);
+    const nearbySpaceDestPrompt =
+      this.realm === 'iss' &&
+      !activeDriven &&
+      !this.activeInterior &&
+      Math.hypot(this.player.x, this.player.z - 6.8) < 3.6;
+
+    const spaceObjective =
+      this.realm === 'iss'
+        ? 'Explore the Orbital ISS Station — use Airlock [E] or Orbital Transit to visit the Moon or return to Earth'
+        : this.realm === 'moon'
+          ? 'Explore the Lunar Colony, talk to Xenon Aliens [E], drive Rovers/UFOs or board a Rocket back to Earth'
+          : mission.objective;
+
     this.onHudUpdate({
       phase: this.phase,
       mode: activeDriven ? 'driving' : 'onfoot',
+      realm: this.realm,
+      country: loc.country,
       characterId: this.characterId,
       characterName: charProfile.name,
       district: this.activeInterior
         ? `${this.activeInterior.building.label ?? 'Indoor'} · Inside`
-        : getDistrictName(this.player.x, this.player.z),
+        : loc.district,
       timeOfDay: this.timeOfDay,
       timeString,
       weather: this.weather,
@@ -6761,12 +7699,15 @@ export class GhanaWorldEngine {
       vehicleIsPolice: Boolean(activeDriven?.spec.isPolice),
       vehicleIsAircraft: Boolean(activeDriven?.spec.isAircraft),
       vehicleIsWatercraft: Boolean(activeDriven?.spec.isWatercraft),
+      vehicleIsSpacecraft: Boolean(activeDriven?.spec.isSpacecraft),
+      vehicleSpacecraftRole: activeDriven?.spec.spacecraftRole ?? null,
+      rocketLaunching: Boolean(this.rocketLaunchState?.active),
       vehicleAltitudeMeters: activeDriven?.spec.isAircraft
-        ? Math.max(0, Math.round(activeDriven.y - Math.max(0, groundHeightAt(activeDriven.x, activeDriven.z))))
+        ? Math.max(0, Math.round(activeDriven.y - Math.max(0, this.activeGroundY(activeDriven.x, activeDriven.z))))
         : 0,
       vehicleAutoHold: this.flightAutoHold,
       vehicleLandingMode: this.flightLandingMode,
-      isSwimming: !this.activeInterior && !activeDriven && isInVoltaWater(this.player.x, this.player.z),
+      isSwimming: !this.activeInterior && !activeDriven && this.activeInWater(this.player.x, this.player.z),
       vehicleSirenOn: Boolean(activeDriven?.spec.isPolice && this.playerSirenOn),
       vehicleHeadlightsOn: Boolean(activeDriven?.headlightsOn),
       vehicleDrifting: Boolean(activeDriven?.drifting),
@@ -6774,6 +7715,9 @@ export class GhanaWorldEngine {
       nearbyVehicleNeedsKill: Boolean(near && near.hasDriver && !near.driverEliminated),
       nearbyVehicleIsAircraft: Boolean(near?.spec.isAircraft),
       nearbyVehicleIsWatercraft: Boolean(near?.spec.isWatercraft),
+      nearbyVehicleIsSpacecraft: Boolean(near?.spec.isSpacecraft),
+      nearbyVehicleIsRocket: near?.spec.spacecraftRole === 'rocket',
+      nearbySpaceDestPrompt,
       enterableBuildingName: nearBldg ? (nearBldg.label ?? 'Enterable Building') : null,
       nearbyTraderName: nearTrader ? (nearTrader.traderName ?? 'Market Trader') : null,
       interior: interiorHud,
@@ -6843,11 +7787,16 @@ export class GhanaWorldEngine {
         chaptersTotal: TOTAL_POLICE_CAMPAIGN_LEVELS,
         completed: false,
         reputation: this.story.reputation,
-        chapterTitle: mission.title,
+        chapterTitle:
+          this.realm === 'iss'
+            ? 'ISS Orbital Station'
+            : this.realm === 'moon'
+              ? 'Lunar Colony Sector'
+              : mission.title,
         objective: this.customWaypoint
-          ? `Follow GPS pin to ${getDistrictName(this.customWaypoint.x, this.customWaypoint.z)}`
-          : mission.objective,
-        locationName: mission.locationName,
+          ? `Follow GPS pin to ${loc.district}`
+          : spaceObjective,
+        locationName: this.realm === 'earth' ? mission.locationName : loc.district,
         targetX: wp ? wp.x : mission.targetX,
         targetZ: wp ? wp.z : mission.targetZ,
         distanceMeters: nav.distanceMeters,
@@ -6864,10 +7813,11 @@ export class GhanaWorldEngine {
           isPolice: Boolean(v.spec.isPolice),
           isAircraft: Boolean(v.spec.isAircraft),
           isWatercraft: Boolean(v.spec.isWatercraft),
+          isSpacecraft: Boolean(v.spec.isSpacecraft),
           isDriven: v.isPlayerDriven,
           destroyed: v.destroyed,
         })),
-        collectibles: this.collectibles.filter((c) => !c.collected).map((c) => ({ x: c.x, z: c.z })),
+        collectibles: this.realm === 'earth' ? this.collectibles.filter((c) => !c.collected).map((c) => ({ x: c.x, z: c.z })) : [],
         enterables: this.enterableMinimapCache,
         waypoint: wp,
         enemies: enemiesOnMap,

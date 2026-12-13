@@ -10,11 +10,12 @@ import {
   DoorOpen,
   Lightbulb,
   Plane,
+  Rocket,
   ShoppingBag,
   Siren,
   Volume2,
 } from 'lucide-react';
-import type { WeaponId } from '../game/types';
+import type { WeaponId, WorldRealm } from '../game/types';
 import { computeJoystickVector } from '../game/worldLogic';
 
 type TouchAction =
@@ -30,11 +31,14 @@ type TouchAction =
 
 interface TouchControlsProps {
   mode: 'onfoot' | 'driving';
+  realm?: WorldRealm;
   isSwimming?: boolean;
   nearbyVehicleName: string | null;
   nearbyVehicleNeedsKill: boolean;
   nearbyVehicleIsAircraft?: boolean;
   nearbyVehicleIsWatercraft?: boolean;
+  nearbyVehicleIsSpacecraft?: boolean;
+  nearbyVehicleIsRocket?: boolean;
   canInteract: boolean;
   interactLabel: string;
   weaponId: WeaponId;
@@ -43,6 +47,9 @@ interface TouchControlsProps {
   vehicleIsPolice: boolean;
   vehicleIsAircraft?: boolean;
   vehicleIsWatercraft?: boolean;
+  vehicleIsSpacecraft?: boolean;
+  vehicleSpacecraftRole?: 'rocket' | 'rover' | 'ufo' | null;
+  rocketLaunching?: boolean;
   vehicleAutoHold?: boolean;
   vehicleLandingMode?: boolean;
   vehicleSirenOn: boolean;
@@ -58,6 +65,7 @@ interface TouchControlsProps {
   onToggleHeadlights: () => void;
   onToggleAutoHold: () => void;
   onTriggerLanding: () => void;
+  onLaunchRocket?: (dest: WorldRealm) => void;
 }
 
 const MAX_STICK_RADIUS = 34;
@@ -74,11 +82,14 @@ function tryCapturePointer(el: Element, pointerId: number) {
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
   mode,
+  realm = 'earth',
   isSwimming = false,
   nearbyVehicleName,
   nearbyVehicleNeedsKill,
   nearbyVehicleIsAircraft = false,
   nearbyVehicleIsWatercraft = false,
+  nearbyVehicleIsSpacecraft = false,
+  nearbyVehicleIsRocket = false,
   canInteract,
   interactLabel,
   weaponId,
@@ -87,6 +98,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   vehicleIsPolice,
   vehicleIsAircraft = false,
   vehicleIsWatercraft = false,
+  vehicleIsSpacecraft = false,
+  vehicleSpacecraftRole = null,
+  rocketLaunching = false,
   vehicleAutoHold = true,
   vehicleLandingMode = false,
   vehicleSirenOn,
@@ -102,6 +116,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onToggleHeadlights,
   onToggleAutoHold,
   onTriggerLanding,
+  onLaunchRocket,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -392,16 +407,20 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     onEnterExitVehicle();
                   }}
                   className={`h-10 px-2.5 rounded-xl font-bold text-[11px] flex items-center gap-1 shadow-md border touch-none cursor-pointer ${
-                    nearbyVehicleIsAircraft
-                      ? 'bg-sky-400 active:bg-sky-300 text-slate-950 border-sky-200'
-                      : nearbyVehicleIsWatercraft
-                        ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 border-cyan-200'
-                        : nearbyVehicleNeedsKill
-                          ? 'bg-rose-500 active:bg-rose-400 text-white border-rose-200'
-                          : 'bg-amber-400 active:bg-amber-300 text-slate-950 border-amber-200'
+                    nearbyVehicleIsRocket || nearbyVehicleIsSpacecraft
+                      ? 'bg-violet-400 active:bg-violet-300 text-slate-950 border-violet-200'
+                      : nearbyVehicleIsAircraft
+                        ? 'bg-sky-400 active:bg-sky-300 text-slate-950 border-sky-200'
+                        : nearbyVehicleIsWatercraft
+                          ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 border-cyan-200'
+                          : nearbyVehicleNeedsKill
+                            ? 'bg-rose-500 active:bg-rose-400 text-white border-rose-200'
+                            : 'bg-amber-400 active:bg-amber-300 text-slate-950 border-amber-200'
                   }`}
                 >
-                  {nearbyVehicleIsAircraft ? (
+                  {nearbyVehicleIsRocket ? (
+                    <Rocket className="w-3.5 h-3.5" />
+                  ) : nearbyVehicleIsAircraft ? (
                     <Plane className="w-3.5 h-3.5" />
                   ) : nearbyVehicleIsWatercraft ? (
                     <Anchor className="w-3.5 h-3.5" />
@@ -409,13 +428,15 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     <Car className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {nearbyVehicleIsAircraft
-                      ? 'Fly'
-                      : nearbyVehicleIsWatercraft
-                        ? 'Sail'
-                        : nearbyVehicleNeedsKill
-                          ? 'Hijack'
-                          : 'Drive'}
+                    {nearbyVehicleIsRocket
+                      ? 'Board'
+                      : nearbyVehicleIsAircraft
+                        ? 'Fly'
+                        : nearbyVehicleIsWatercraft
+                          ? 'Sail'
+                          : nearbyVehicleNeedsKill
+                            ? 'Hijack'
+                            : 'Drive'}
                   </span>
                 </button>
               )}
@@ -494,7 +515,63 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           </>
         ) : (
           <>
-            {vehicleIsAircraft ? (
+            {vehicleSpacecraftRole === 'rocket' ? (
+              <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-[205px]">
+                {realm !== 'iss' && (
+                  <button
+                    type="button"
+                    disabled={rocketLaunching}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onLaunchRocket?.('iss');
+                    }}
+                    className="h-10 px-2.5 rounded-xl font-bold text-[10px] border bg-sky-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
+                  >
+                    <Rocket className="w-3 h-3" />
+                    <span>{rocketLaunching ? 'IGNITING' : 'TO ISS'}</span>
+                  </button>
+                )}
+                {realm !== 'moon' && (
+                  <button
+                    type="button"
+                    disabled={rocketLaunching}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onLaunchRocket?.('moon');
+                    }}
+                    className="h-10 px-2.5 rounded-xl font-bold text-[10px] border bg-violet-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
+                  >
+                    <Rocket className="w-3 h-3" />
+                    <span>TO MOON</span>
+                  </button>
+                )}
+                {realm !== 'earth' && (
+                  <button
+                    type="button"
+                    disabled={rocketLaunching}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onLaunchRocket?.('earth');
+                    }}
+                    className="h-10 px-2.5 rounded-xl font-bold text-[10px] border bg-emerald-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
+                  >
+                    <Rocket className="w-3 h-3" />
+                    <span>EARTH</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Exit rocket"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onEnterExitVehicle();
+                  }}
+                  className="w-10 h-10 rounded-xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
+                >
+                  <DoorOpen className="w-4 h-4" />
+                </button>
+              </div>
+            ) : vehicleIsAircraft || vehicleIsSpacecraft && vehicleSpacecraftRole === 'ufo' ? (
               <>
                 <div className="flex items-center gap-1">
                   <button

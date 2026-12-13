@@ -17,6 +17,7 @@ export interface VehicleRig {
   targetMarker?: THREE.Group;
   lockMarker?: THREE.Group;
   propeller?: THREE.Group;
+  flameCone?: THREE.Mesh;
 }
 
 function createHeadlightBeamMesh(forwardZ: number, width: number, length: number): THREE.Mesh {
@@ -66,6 +67,7 @@ export interface CharacterRig {
   robeSkirtMesh: THREE.Mesh;
   headgearMeshes: Record<string, THREE.Object3D>;
   hairMesh: THREE.Mesh;
+  alienGroup?: THREE.Group;
   weaponGroup: THREE.Group;
   targetMarker?: THREE.Group;
   lockMarker?: THREE.Group;
@@ -84,6 +86,7 @@ export interface CharacterRig {
     hasBackpack: boolean;
     hasBeard: boolean;
     buildScale: number;
+    isAlien?: boolean;
   }) => void;
 }
 
@@ -180,6 +183,204 @@ export function createVehicleMesh(
 
   const halfL = spec.length * 0.5;
   const halfW = spec.width * 0.5;
+
+  if (spec.isSpacecraft) {
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: spec.bodyColor,
+      metalness: 0.45,
+      roughness: 0.24,
+      clearcoat: 0.9,
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.28 });
+    const goldFoilMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.92, roughness: 0.2 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78, metalness: 0.35 });
+    const wheels: THREE.Group[] = [];
+    const frontSteerPivots: THREE.Group[] = [];
+    const headlightMeshes: THREE.Mesh[] = [];
+    let flameCone: THREE.Mesh | undefined;
+    let propeller: THREE.Group | undefined;
+
+    if (spec.spacecraftRole === 'rocket') {
+      // Multi-stage Heavy Orbital Launch Rocket
+      const baseSkirt = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.85, 2.2, 16), darkMetalMat);
+      baseSkirt.position.y = 2.0;
+      const coreStage = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.44, 9.2, 16), paintMat);
+      coreStage.position.y = 7.7;
+      coreStage.castShadow = !isSoftwareGl;
+      const rollBand = new THREE.Mesh(new THREE.CylinderGeometry(1.41, 1.41, 0.95, 16), goldFoilMat);
+      rollBand.position.y = 9.5;
+      const interstage = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.38, 1.2, 16), darkMetalMat);
+      interstage.position.y = 12.9;
+      const capsule = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.32, 2.6, 16), paintMat);
+      capsule.position.y = 14.8;
+      const noseCone = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.3, 16), goldFoilMat);
+      noseCone.position.y = 17.25;
+      const escapeSpike = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.5, 8), darkMetalMat);
+      escapeSpike.position.y = 18.8;
+      chassisGroup.add(baseSkirt, coreStage, rollBand, interstage, capsule, noseCone, escapeSpike);
+
+      // 4 Stabilizer Fins + Booster Bells
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.8, 1.35), goldFoilMat);
+        fin.position.set(Math.sin(a) * 1.9, 2.3, Math.cos(a) * 1.9);
+        fin.rotation.y = a;
+        const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.1, 12, 1, true), darkMetalMat);
+        nozzle.position.set(Math.sin(a) * 0.72, 0.65, Math.cos(a) * 0.72);
+        chassisGroup.add(fin, nozzle);
+      }
+      // Center Engine Bell + Ignition Flame Cone
+      const centerBell = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.2, 14), darkMetalMat);
+      centerBell.position.y = 0.65;
+      chassisGroup.add(centerBell);
+
+      const flameGeo = new THREE.ConeGeometry(1.25, 6.5, 12);
+      flameGeo.rotateX(Math.PI);
+      flameCone = new THREE.Mesh(
+        flameGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfb923c,
+          transparent: true,
+          opacity: 0.92,
+        }),
+      );
+      flameCone.position.y = -3.0;
+      flameCone.visible = false;
+      chassisGroup.add(flameCone);
+
+      const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 8),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.5 }),
+      );
+      beacon.position.set(0, 14.8, 1.22);
+      chassisGroup.add(beacon);
+      headlightMeshes.push(beacon);
+    } else if (spec.spacecraftRole === 'ufo') {
+      // Xenon Alien Flying Saucer
+      const saucerDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.95, 0.68, 24), paintMat);
+      saucerDisc.position.y = 1.05;
+      const lowerHull = new THREE.Mesh(new THREE.ConeGeometry(2.85, 0.65, 24), darkMetalMat);
+      lowerHull.rotation.x = Math.PI;
+      lowerHull.position.y = 0.42;
+      const glowRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.9, 0.14, 10, 28),
+        new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 2.4 }),
+      );
+      glowRing.rotation.x = Math.PI / 2;
+      glowRing.position.y = 0.78;
+      const glassDome = new THREE.Mesh(
+        new THREE.SphereGeometry(1.38, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        new THREE.MeshPhysicalMaterial({
+          color: 0x67e8f9,
+          transparent: true,
+          opacity: 0.48,
+          clearcoat: 1.0,
+          depthWrite: false,
+        }),
+      );
+      glassDome.position.y = 1.34;
+      chassisGroup.add(saucerDisc, lowerHull, glowRing, glassDome);
+
+      propeller = new THREE.Group();
+      propeller.position.y = 0.4;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const orb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.18, 8, 8),
+          new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0xc084fc, emissiveIntensity: 2.4 }),
+        );
+        orb.position.set(Math.sin(a) * 2.15, 0.18, Math.cos(a) * 2.15);
+        propeller.add(orb);
+      }
+      chassisGroup.add(propeller);
+
+      const beamLamp = new THREE.Mesh(
+        new THREE.BoxGeometry(0.5, 0.18, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 2.8 }),
+      );
+      beamLamp.position.set(0, 1.0, 2.85);
+      chassisGroup.add(beamLamp);
+      headlightMeshes.push(beamLamp);
+    } else {
+      // 6-Wheeled NASA Gold-Foil Lunar Rover
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.36, 3.25), paintMat);
+      deck.position.y = 0.68;
+      const foilCore = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.42, 1.55), goldFoilMat);
+      foilCore.position.set(0, 1.02, -0.55);
+      const rollBar = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.06, 8, 14, Math.PI), darkMetalMat);
+      rollBar.position.set(0, 0.85, 0.35);
+      const dish = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.25, 14), paintMat);
+      dish.rotation.x = Math.PI * 0.72;
+      dish.position.set(0.45, 1.65, -0.95);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.95, 8), darkMetalMat);
+      mast.position.set(-0.42, 1.32, 0.95);
+      const camHead = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.24), paintMat);
+      camHead.position.set(-0.42, 1.82, 0.98);
+      chassisGroup.add(deck, foilCore, rollBar, dish, mast, camHead);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 12);
+      wheelGeo.rotateZ(Math.PI / 2);
+      for (const wz of [1.25, 0, -1.25]) {
+        for (const wx of [-1.02, 1.02]) {
+          const steerPivot = new THREE.Group();
+          steerPivot.position.set(wx, 0.36, wz);
+          const spin = new THREE.Group();
+          spin.add(
+            new THREE.Mesh(wheelGeo, tireMat),
+            new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.65), goldFoilMat),
+          );
+          steerPivot.add(spin);
+          root.add(steerPivot);
+          wheels.push(spin);
+          if (wz > 0.5) frontSteerPivots.push(steerPivot);
+        }
+      }
+      for (const hx of [-0.52, 0.52]) {
+        const hl = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.12, 0.12),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff7ed, emissiveIntensity: 2.5 }),
+        );
+        hl.position.set(hx, 0.78, 1.65);
+        chassisGroup.add(hl);
+        headlightMeshes.push(hl);
+      }
+    }
+
+    const driverHead = new THREE.Group();
+    const astronautSuit = new THREE.MeshStandardMaterial({ color: spec.spacecraftRole === 'ufo' ? 0x4ade80 : 0xf8fafc, roughness: 0.45 });
+    const dTorso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.24), astronautSuit);
+    const dHead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 10, 8),
+      new THREE.MeshStandardMaterial({ color: spec.spacecraftRole === 'ufo' ? 0x4ade80 : 0xf59e0b, metalness: 0.6, roughness: 0.2 }),
+    );
+    dHead.position.y = 0.32;
+    driverHead.add(dTorso, dHead);
+    driverHead.position.set(0, spec.spacecraftRole === 'rocket' ? 14.5 : spec.spacecraftRole === 'ufo' ? 1.48 : 0.95, 0.15);
+    chassisGroup.add(driverHead);
+    if (spec.spacecraftRole === 'rocket') driverHead.visible = false;
+
+    const taillightMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.5 });
+    root.add(createContactShadowDisc(shadowTex, spec.width * 0.55, spec.length * 0.55, 0.48));
+    const targetMarker = createTargetMarker(spec.height + 1.1);
+    root.add(targetMarker);
+    const lockMarker = createLockMarker(0.3, Math.max(spec.width, spec.length) * 0.48);
+    root.add(lockMarker);
+
+    return {
+      group: root,
+      wheels,
+      frontSteerPivots,
+      headlightMeshes,
+      taillightMat,
+      paintMat,
+      driverHead,
+      chassisGroup,
+      targetMarker,
+      lockMarker,
+      propeller,
+      flameCone,
+    };
+  }
 
   if (spec.isMotorcycle) {
     const wheelRadius = 0.33;
@@ -1232,6 +1433,25 @@ export function createCharacterMesh(
   shadesMesh.visible = hasSunglasses;
   headGroup.add(shadesMesh);
 
+  // Alien Antennae + Glossy Black Almond Eyes (shown cleanly for Lunar Aliens)
+  const alienGroup = new THREE.Group();
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x050810, roughness: 0.08, metalness: 0.85 });
+  const orbMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 2.2 });
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), eyeMat);
+    eye.scale.set(0.85, 1.35, 0.55);
+    eye.position.set(side * 0.065, 0.165, 0.118);
+    eye.rotation.z = side * -0.28;
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.2, 6), skinMat);
+    stalk.position.set(side * 0.07, 0.34, -0.01);
+    stalk.rotation.z = side * -0.25;
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), orbMat);
+    orb.position.set(side * 0.1, 0.44, -0.01);
+    alienGroup.add(eye, stalk, orb);
+  }
+  alienGroup.visible = false;
+  headGroup.add(alienGroup);
+
   // 3D Headgear Library (Cap, Headwrap, Beret, Kufi, Crown, Helmet, Hood)
   const capGroup = new THREE.Group();
   const capDome = new THREE.Mesh(
@@ -1443,15 +1663,17 @@ export function createCharacterMesh(
     skinMat.color.setHex(p.skinColor);
     hairMat.color.setHex(p.hairColor);
     headgearMat.color.setHex(p.headgearColor);
-    shadesMesh.visible = p.hasSunglasses && p.headgear !== 'helmet';
-    chainMesh.visible = p.hasChain;
+    const alien = Boolean(p.isAlien);
+    alienGroup.visible = alien;
+    shadesMesh.visible = !alien && p.hasSunglasses && p.headgear !== 'helmet';
+    chainMesh.visible = !alien && p.hasChain;
     backpackMesh.visible = p.hasBackpack;
-    beardMesh.visible = p.hasBeard && p.headgear !== 'helmet';
+    beardMesh.visible = !alien && p.hasBeard && p.headgear !== 'helmet';
     robeSkirtMesh.visible = p.outfitStyle === 'kente-robe' || p.outfitStyle === 'tunic';
     collarMesh.visible = p.outfitStyle === 'jacket' || p.outfitStyle === 'hoodie' || p.outfitStyle === 'racing-suit';
-    hairMesh.visible = p.headgear !== 'helmet' && p.headgear !== 'hood';
+    hairMesh.visible = !alien && p.headgear !== 'helmet' && p.headgear !== 'hood';
     Object.entries(headgearMeshes).forEach(([k, mesh]) => {
-      mesh.visible = k === p.headgear;
+      mesh.visible = !alien && k === p.headgear;
     });
     torso.scale.set(p.buildScale, 1, p.buildScale > 1 ? 1.04 : 0.96);
   };
@@ -1491,6 +1713,7 @@ export function createCharacterMesh(
     robeSkirtMesh,
     headgearMeshes,
     hairMesh,
+    alienGroup,
     weaponGroup,
     targetMarker,
     lockMarker,
@@ -2074,6 +2297,83 @@ export function createBuildingGroup(
     box.castShadow = !isSoftwareGl;
     box.receiveShadow = true;
     group.add(box);
+    return group;
+  }
+
+  if (b.style === 'launchpad') {
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.35 });
+    const gantryMat = new THREE.MeshStandardMaterial({ color: b.accentColor, metalness: 0.45, roughness: 0.38 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
+    const padDeck = new THREE.Mesh(new THREE.BoxGeometry(w, 1.4, d), steelMat);
+    padDeck.position.y = 0.7;
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(w * 0.28, b.height, d * 0.28), gantryMat);
+    tower.position.set(-w * 0.28, b.height * 0.5, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(w * 0.55, 1.1, 1.6), whiteMat);
+    arm.position.set(w * 0.05, b.height * 0.72, 0);
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.65, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.5 }),
+    );
+    beacon.position.set(-w * 0.28, b.height + 0.8, 0);
+    group.add(padDeck, tower, arm, beacon);
+    return group;
+  }
+
+  if (b.style === 'biodome') {
+    const radius = Math.min(w, d) * 0.48;
+    const baseRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius, radius * 1.04, 1.6, 20),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.55, roughness: 0.38 }),
+    );
+    baseRing.position.y = 0.8;
+    const floorPark = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.92, radius * 0.92, 0.4, 18),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 }),
+    );
+    floorPark.position.y = 1.6;
+    const innerPod = new THREE.Mesh(
+      new THREE.BoxGeometry(radius * 0.55, radius * 0.34, radius * 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: b.accentColor, emissiveIntensity: 0.25 }),
+    );
+    innerPod.position.y = 1.8 + radius * 0.17;
+    const domeGlass = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+        clearcoat: 0.9,
+      }),
+    );
+    domeGlass.position.y = 1.4;
+    const domeRib = new THREE.Mesh(
+      new THREE.TorusGeometry(radius, 0.25, 8, 24),
+      new THREE.MeshStandardMaterial({ color: b.accentColor, emissive: b.accentColor, emissiveIntensity: 0.9 }),
+    );
+    domeRib.rotation.x = Math.PI / 2;
+    domeRib.position.y = 1.6;
+    group.add(baseRing, floorPark, innerPod, domeGlass, domeRib);
+    return group;
+  }
+
+  if (b.style === 'alien-spire') {
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: b.color,
+      emissive: b.accentColor,
+      emissiveIntensity: 0.45,
+      metalness: 0.65,
+      roughness: 0.18,
+    });
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(Math.min(w, d) * 0.34, b.height, 6), crystalMat);
+    spire.position.y = b.height * 0.5;
+    const ring1 = new THREE.Mesh(
+      new THREE.TorusGeometry(Math.min(w, d) * 0.36, 0.32, 8, 18),
+      new THREE.MeshStandardMaterial({ color: b.accentColor, emissive: b.accentColor, emissiveIntensity: 1.8 }),
+    );
+    ring1.rotation.x = Math.PI / 2;
+    ring1.position.y = b.height * 0.55;
+    group.add(spire, ring1);
     return group;
   }
 
@@ -2693,3 +2993,146 @@ export function createWaypointBeacon(): THREE.Group {
   g.add(beam, ring);
   return g;
 }
+
+export interface IssStage {
+  group: THREE.Group;
+  earthSphere: THREE.Mesh;
+  solarWings: THREE.Group;
+}
+
+export function createIssStage(
+  textures: WorldTextureSet,
+  isSoftwareGl: boolean,
+): IssStage {
+  const group = new THREE.Group();
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    map: textures.issMetalMap,
+    metalness: 0.62,
+    roughness: 0.32,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.78,
+    roughness: 0.36,
+  });
+  const goldFoilMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    metalness: 0.9,
+    roughness: 0.2,
+  });
+  const solarMat = new THREE.MeshStandardMaterial({
+    map: textures.solarPanelMap,
+    roughness: 0.24,
+    metalness: 0.55,
+  });
+  const safetyGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 1.1,
+  });
+
+  // 1. Walkable Main Truss & Habitation Deck (-24..+24 X, -12..+12 Z)
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(48, 0.6, 24), hullMat);
+  deck.position.set(0, -0.3, 0);
+  deck.receiveShadow = true;
+  group.add(deck);
+
+  // Glowing perimeter safety rails + Cupola observation window facing Earth (-Z)
+  for (const rz of [-11.8, 11.8]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(47.6, 0.14, 0.18), safetyGlowMat);
+    rail.position.set(0, 1.05, rz);
+    group.add(rail);
+  }
+  for (const rx of [-23.8, 23.8]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 23.6), safetyGlowMat);
+    rail.position.set(rx, 1.05, 0);
+    group.add(rail);
+  }
+
+  // Central Telemetry Console & Columbus/Kibo Pressurized Lab Cylinders
+  const consoleBase = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.4, 2.4), darkMetalMat);
+  consoleBase.position.set(0, 0.7, -4.0);
+  const consoleScreen = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.7, 0.18), safetyGlowMat);
+  consoleScreen.position.set(0, 1.35, -2.75);
+  group.add(consoleBase, consoleScreen);
+
+  for (const [lx, col] of [[-15, 0xf59e0b], [15, 0x22c55e]] as Array<[number, number]>) {
+    const moduleTube = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 6.2, 16), hullMat);
+    moduleTube.rotation.z = Math.PI / 2;
+    moduleTube.position.set(lx, 1.85, -9.2);
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.15, 2.15, 0.55, 16),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 }),
+    );
+    band.rotation.z = Math.PI / 2;
+    band.position.set(lx, 1.85, -9.2);
+    group.add(moduleTube, band);
+  }
+
+  // Docked Orbital Return Pod at Airlock (Z = +9.5)
+  const dockCollar = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.0, 1.8, 16), darkMetalMat);
+  dockCollar.position.set(0, 0.9, 9.5);
+  const capsulePod = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.8, 14), hullMat);
+  capsulePod.rotation.x = Math.PI / 2;
+  capsulePod.position.set(0, 1.9, 13.5);
+  const heatShield = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 0.4, 14), goldFoilMat);
+  heatShield.rotation.x = Math.PI / 2;
+  heatShield.position.set(0, 1.9, 11.4);
+  group.add(dockCollar, capsulePod, heatShield);
+
+  // 2. Massive Golden Photovoltaic Solar Array Wings extending Port & Starboard
+  const solarWings = new THREE.Group();
+  const centralSpine = new THREE.Mesh(new THREE.BoxGeometry(108, 1.4, 1.6), darkMetalMat);
+  centralSpine.position.set(0, 3.8, 0);
+  solarWings.add(centralSpine);
+
+  for (const side of [-1, 1]) {
+    for (const offset of [31, 44]) {
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.14, 16.5), solarMat);
+      wingL.position.set(side * offset, 3.8, 9.8);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.14, 16.5), solarMat);
+      wingR.position.set(side * offset, 3.8, -9.8);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 36), goldFoilMat);
+      strut.position.set(side * offset, 3.8, 0);
+      solarWings.add(wingL, wingR, strut);
+    }
+  }
+  group.add(solarWings);
+
+  // 3. Enormous Sunlit 3D Planet Earth Suspended Beneath & Ahead of the ISS Cupola!
+  const earthSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(215, 48, 32),
+    new THREE.MeshStandardMaterial({
+      map: textures.earthGlobeMap,
+      roughness: 0.78,
+      metalness: 0.04,
+      emissive: 0x031838,
+      emissiveIntensity: 0.16,
+      fog: false,
+    }),
+  );
+  earthSphere.position.set(0, -172, -230);
+  const atmoHalo = new THREE.Mesh(
+    new THREE.RingGeometry(217, 232, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: isSoftwareGl ? 0.28 : 0.4,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  atmoHalo.position.copy(earthSphere.position);
+  atmoHalo.lookAt(0, 0, 0);
+  group.add(earthSphere, atmoHalo);
+
+  // Orbital Station Lighting
+  const issHemi = new THREE.HemisphereLight(0xf8fafc, 0x0f172a, 1.35);
+  group.add(issHemi);
+
+  return { group, earthSphere, solarWings };
+}
+

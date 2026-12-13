@@ -24,6 +24,11 @@ export interface WorldTextureSet {
   containerMap: THREE.CanvasTexture;
   pineBarkMap: THREE.CanvasTexture;
   kenteMap: THREE.CanvasTexture;
+  moonSurfaceMap: THREE.CanvasTexture;
+  moonBumpMap: THREE.CanvasTexture;
+  solarPanelMap: THREE.CanvasTexture;
+  earthGlobeMap: THREE.CanvasTexture;
+  issMetalMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -490,6 +495,115 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const kenteMap = configureTex(new THREE.CanvasTexture(ktC), true, maxAniso, 2, 2);
 
+  // 13. Lunar Regolith & Crater Surface + Bump
+  const [moonC, moonCtx] = makeCanvas(512, 512);
+  const [moonBC, moonBCtx] = makeCanvas(512, 512);
+  moonCtx.fillStyle = '#9ca3af';
+  moonCtx.fillRect(0, 0, 512, 512);
+  moonBCtx.fillStyle = '#808080';
+  moonBCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 65; i++) {
+    const cx = Math.random() * 512;
+    const cy = Math.random() * 512;
+    const rad = 8 + Math.random() * 34;
+    const g = moonCtx.createRadialGradient(cx, cy, rad * 0.15, cx, cy, rad);
+    g.addColorStop(0, 'rgba(62, 68, 78, 0.55)');
+    g.addColorStop(0.7, 'rgba(107, 114, 128, 0.35)');
+    g.addColorStop(0.88, 'rgba(209, 213, 219, 0.45)');
+    g.addColorStop(1, 'rgba(156, 163, 175, 0)');
+    moonCtx.fillStyle = g;
+    moonCtx.beginPath();
+    moonCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+    moonCtx.fill();
+
+    const bg = moonBCtx.createRadialGradient(cx, cy, 1, cx, cy, rad);
+    bg.addColorStop(0, '#383838');
+    bg.addColorStop(0.85, '#c8c8c8');
+    bg.addColorStop(1, '#808080');
+    moonBCtx.fillStyle = bg;
+    moonBCtx.beginPath();
+    moonBCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+    moonBCtx.fill();
+  }
+  for (let i = 0; i < 6000; i++) {
+    const v = 115 + Math.floor(Math.random() * 68);
+    moonCtx.fillStyle = `rgb(${v},${v},${v + 3})`;
+    moonCtx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  const moonSurfaceMap = configureTex(new THREE.CanvasTexture(moonC), true, maxAniso, 16, 16);
+  const moonBumpMap = configureTex(new THREE.CanvasTexture(moonBC), false, maxAniso, 16, 16);
+
+  // 14. ISS Golden / Photovoltaic Solar Array Texture
+  const [solC, solCtx] = makeCanvas(256, 256);
+  solCtx.fillStyle = '#0c2340';
+  solCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 16) {
+    for (let x = 0; x < 256; x += 32) {
+      solCtx.fillStyle = (x + y) % 48 === 0 ? '#163c6b' : '#112f56';
+      solCtx.fillRect(x + 2, y + 2, 28, 12);
+      solCtx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+      solCtx.fillRect(x + 15, y + 2, 1, 12);
+    }
+  }
+  solCtx.strokeStyle = '#d97706';
+  solCtx.lineWidth = 3;
+  solCtx.strokeRect(2, 2, 252, 252);
+  const solarPanelMap = configureTex(new THREE.CanvasTexture(solC), true, maxAniso, 4, 2);
+
+  // 15. Orbital Planet Earth Texture (Oceans, Continents, Swirling Clouds)
+  const [ethC, ethCtx] = makeCanvas(1024, 512);
+  const oceanGrad = ethCtx.createLinearGradient(0, 0, 0, 512);
+  oceanGrad.addColorStop(0, '#1e40af');
+  oceanGrad.addColorStop(0.5, '#0369a1');
+  oceanGrad.addColorStop(1, '#1e3a8a');
+  ethCtx.fillStyle = oceanGrad;
+  ethCtx.fillRect(0, 0, 1024, 512);
+  // Continents blobs (Africa, Americas, Eurasia, Australia)
+  const drawLand = (cx: number, cy: number, rx: number, ry: number, col: string) => {
+    ethCtx.fillStyle = col;
+    ethCtx.beginPath();
+    ethCtx.ellipse(cx, cy, rx, ry, 0.18, 0, Math.PI * 2);
+    ethCtx.fill();
+  };
+  drawLand(530, 270, 82, 115, '#15803d'); // Africa
+  drawLand(525, 195, 72, 42, '#ca8a04'); // Sahara
+  drawLand(520, 125, 95, 48, '#166534'); // Europe
+  drawLand(740, 160, 145, 78, '#166534'); // Asia
+  drawLand(840, 355, 58, 42, '#b45309'); // Australia
+  drawLand(250, 165, 95, 68, '#15803d'); // North America
+  drawLand(305, 325, 54, 90, '#166534'); // South America
+  // Polar ice caps
+  ethCtx.fillStyle = '#f8fafc';
+  ethCtx.fillRect(0, 0, 1024, 34);
+  ethCtx.fillRect(0, 476, 1024, 36);
+  // Swirling white cloud bands
+  for (let i = 0; i < 160; i++) {
+    const cx = Math.random() * 1024;
+    const cy = 35 + Math.random() * 440;
+    const rx = 20 + Math.random() * 68;
+    const ry = 5 + Math.random() * 14;
+    ethCtx.fillStyle = `rgba(255, 255, 255, ${(0.22 + Math.random() * 0.34).toFixed(2)})`;
+    ethCtx.beginPath();
+    ethCtx.ellipse(cx, cy, rx, ry, (Math.random() - 0.5) * 0.4, 0, Math.PI * 2);
+    ethCtx.fill();
+  }
+  const earthGlobeMap = configureTex(new THREE.CanvasTexture(ethC), true, maxAniso, 1, 1);
+
+  // 16. ISS / Spacecraft Titanium Hull Plating
+  const [issC, issCtx] = makeCanvas(256, 256);
+  issCtx.fillStyle = '#d1d5db';
+  issCtx.fillRect(0, 0, 256, 256);
+  issCtx.strokeStyle = '#64748b';
+  issCtx.lineWidth = 2;
+  for (let y = 0; y < 256; y += 64) {
+    for (let x = 0; x < 256; x += 64) {
+      issCtx.fillStyle = (x + y) % 128 === 0 ? '#e2e8f0' : '#cbd5e1';
+      issCtx.fillRect(x + 2, y + 2, 60, 60);
+      issCtx.strokeRect(x + 1, y + 1, 62, 62);
+    }
+  }
+  const issMetalMap = configureTex(new THREE.CanvasTexture(issC), true, maxAniso, 3, 3);
+
   return {
     asphaltMap,
     asphaltBump,
@@ -514,6 +628,11 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
     containerMap,
     pineBarkMap,
     kenteMap,
+    moonSurfaceMap,
+    moonBumpMap,
+    solarPanelMap,
+    earthGlobeMap,
+    issMetalMap,
     dispose: () => {
       asphaltMap.dispose();
       asphaltBump.dispose();
@@ -538,6 +657,11 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
       containerMap.dispose();
       pineBarkMap.dispose();
       kenteMap.dispose();
+      moonSurfaceMap.dispose();
+      moonBumpMap.dispose();
+      solarPanelMap.dispose();
+      earthGlobeMap.dispose();
+      issMetalMap.dispose();
     },
   };
 }

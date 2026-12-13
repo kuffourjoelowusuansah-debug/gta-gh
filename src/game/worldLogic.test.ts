@@ -6,14 +6,23 @@ import {
   computeJoystickVector,
   createInitialCollectibles,
   createInitialVehicles,
+  createIssBuildings,
+  createMoonBuildings,
+  createMoonProps,
+  createMoonVehicles,
   createWorldBuildings,
   createWorldProps,
   dampAngle,
+  getDistrictDetails,
   getDistrictName,
+  getRealmLocationDetails,
   GHANA_CITIES,
   groundHeightAt,
   isInVoltaWater,
   isOnRoad,
+  ISS_BOUNDS,
+  MOON_CITIES,
+  moonGroundHeightAt,
   resolveCircleRectCollisions,
   resolveCircleVsVehicleOBB,
   resolveVehicleOBBvsBuildings,
@@ -25,6 +34,7 @@ import {
   WEAPON_ORDER,
   WEAPON_SPECS,
   WORLD_BOUNDS,
+  WORLD_CITIES,
 } from './worldLogic';
 import {
   applyStoryChoiceOutcome,
@@ -367,5 +377,52 @@ test('open airports have unobstructed flat runways, jetliners, boats, and Volta 
   assert.ok(boat.speed > 5, 'Speedboat should accelerate cleanly on water');
   assert.equal(isInVoltaWater(boat.x, boat.z), true, 'Boat should remain inside navigable Volta water');
 });
+
+test('expanded Earth countries, spaceports, ISS deck, and Moon world with alien sector work properly', () => {
+  const countries = new Set(WORLD_CITIES.map((c) => c.country ?? 'Ghana'));
+  assert.ok(countries.size >= 20, `Expected at least 20 countries, found ${countries.size}`);
+  assert.ok(WORLD_CITIES.length >= 95, `Expected 95+ global cities, found ${WORLD_CITIES.length}`);
+
+  const nyc = WORLD_CITIES.find((c) => c.id === 'new-york');
+  const tokyo = WORLD_CITIES.find((c) => c.id === 'tokyo');
+  const lagos = WORLD_CITIES.find((c) => c.id === 'lagos');
+  assert.ok(nyc && tokyo && lagos);
+  assert.equal(getDistrictDetails(nyc!.x, nyc!.z).country, 'United States');
+  assert.equal(getDistrictDetails(tokyo!.x, tokyo!.z).country, 'Japan');
+  assert.equal(getDistrictDetails(lagos!.x, lagos!.z).country, 'Nigeria');
+
+  // Rockets spawned on Earth spaceports
+  const vehicles = createInitialVehicles();
+  const rockets = vehicles.filter((v) => v.spec.kind === 'rocket');
+  assert.ok(rockets.length >= 3, 'Expected rideable orbital rockets at Spaceports');
+
+  // ISS Station bounds & district reporting
+  const issBuildings = createIssBuildings();
+  assert.ok(issBuildings.length >= 3);
+  assert.ok(ISS_BOUNDS.maxX - ISS_BOUNDS.minX >= 40);
+  assert.equal(getRealmLocationDetails('iss', 0, 0).country, 'Low Earth Orbit');
+
+  // Moon World craters, bio-domes, alien spires, lunar rovers, UFOs & return rocket
+  assert.ok(MOON_CITIES.length >= 4);
+  assert.equal(moonGroundHeightAt(0, 0), 0.14, 'Moon Tranquility Base plaza should be flat');
+  const moonBuildings = createMoonBuildings();
+  const moonProps = createMoonProps();
+  const moonVehicles = createMoonVehicles();
+  assert.ok(moonBuildings.some((b) => b.style === 'biodome'), 'Moon should include pressurized bio-domes');
+  assert.ok(moonBuildings.some((b) => b.style === 'alien-spire'), 'Moon should include Xenon alien spires');
+  assert.ok(moonProps.some((p) => p.kind === 'crystal'), 'Moon should include alien crystals');
+  assert.ok(moonVehicles.some((v) => v.spec.kind === 'rover'), 'Moon should have drivable Lunar Rovers');
+  assert.ok(moonVehicles.some((v) => v.spec.kind === 'ufo'), 'Moon should have flyable Alien UFOs');
+  assert.ok(moonVehicles.some((v) => v.spec.kind === 'rocket'), 'Moon should have a Return Rocket');
+
+  // Drive a Lunar Rover smoothly on Moon craters using moonGroundHeightAt
+  const rover = { ...moonVehicles.find((v) => v.spec.kind === 'rover')! };
+  for (let i = 0; i < 40; i++) {
+    stepVehiclePhysics(rover, { throttle: 1, steer: 0.1, handbrake: false }, 1 / 60, moonBuildings, moonProps, undefined, moonGroundHeightAt);
+  }
+  assert.ok(rover.speed > 5, 'Lunar rover should accelerate smoothly across lunar regolith');
+  assert.equal(getRealmLocationDetails('moon', 480, -320).country, 'Alien Sector');
+});
+
 
 

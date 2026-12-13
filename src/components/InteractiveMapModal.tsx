@@ -1,21 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Anchor, Crosshair, MapPin, Minus, Navigation, Plane, Plus, Search, X } from 'lucide-react';
+import { Anchor, Crosshair, Globe, MapPin, Minus, Navigation, Orbit, Plane, Plus, Rocket, Search, X } from 'lucide-react';
 import openWorldLogo from '../assets/images/open_world_logo_1796998019595.jpg';
-import type { HudSnapshot } from '../game/types';
-import { GHANA_CITIES, ROAD_SEGMENTS, WORLD_BOUNDS } from '../game/worldLogic';
+import type { HudSnapshot, WorldRealm } from '../game/types';
+import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, ROAD_SEGMENTS, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
 
 interface InteractiveMapModalProps {
   hud: HudSnapshot;
   onClose: () => void;
   onFastTravel: (cityId: string) => void;
+  onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
   onSetWaypoint: (x: number, z: number) => void;
 }
 
-type MapFilterTab = 'all' | 'airports' | 'marinas' | 'cities' | 'shops';
+type MapFilterTab = 'all' | 'countries' | 'spaceports' | 'airports' | 'marinas' | 'shops';
 
 const MAP_WIDTH = 920;
 const MAP_HEIGHT = 520;
-const MIN_ZOOM = 0.038; // Fits full 13,000m x 13,000m open world cleanly
+const MIN_ZOOM_EARTH = 0.021; // Fits full 23,000m x 23,000m global Earth expanse cleanly
+const MIN_ZOOM_MOON = 0.16;   // Fits full 2,800m Moon colony expanse
 const MAX_ZOOM = 1.45;  // City block runway & pier zoom
 
 const AIRPORT_RUNWAYS = [
@@ -37,6 +39,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
   hud,
   onClose,
   onFastTravel,
+  onTravelSpace,
   onSetWaypoint,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -58,32 +61,45 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     moved: false,
   });
 
+  const [atlasRealm, setAtlasRealm] = useState<'earth' | 'moon'>(() =>
+    hud.realm === 'moon' ? 'moon' : 'earth',
+  );
+  const activeBounds = atlasRealm === 'moon' ? MOON_BOUNDS : WORLD_BOUNDS;
+  const activeMinZoom = atlasRealm === 'moon' ? MIN_ZOOM_MOON : MIN_ZOOM_EARTH;
+
   const [viewCenter, setViewCenter] = useState<{ x: number; z: number }>(() => ({
-    x: hud.minimap.playerX,
-    z: hud.minimap.playerZ,
+    x: hud.realm === 'iss' ? 0 : hud.minimap.playerX,
+    z: hud.realm === 'iss' ? 0 : hud.minimap.playerZ,
   }));
-  const [zoom, setZoom] = useState<number>(0.18);
+  const [zoom, setZoom] = useState<number>(() => (hud.realm === 'moon' ? 0.25 : 0.14));
   const [cityQuery, setCityQuery] = useState<string>('');
   const [filterTab, setFilterTab] = useState<MapFilterTab>('all');
   const [hoverWorld, setHoverWorld] = useState<{ x: number; z: number } | null>(null);
 
+  const cityCatalog = atlasRealm === 'moon' ? MOON_CITIES : WORLD_CITIES;
+
   const filteredCities = useMemo(() => {
     const q = cityQuery.trim().toLowerCase();
-    return GHANA_CITIES.filter((c) => {
-      if (filterTab === 'airports' && !c.id.includes('airport')) return false;
-      if (filterTab === 'marinas' && !HARBOR_CITY_IDS.has(c.id)) return false;
+    return cityCatalog.filter((c) => {
+      if (atlasRealm === 'earth') {
+        if (filterTab === 'airports' && !c.id.includes('airport')) return false;
+        if (filterTab === 'marinas' && !HARBOR_CITY_IDS.has(c.id)) return false;
+        if (filterTab === 'spaceports' && !c.isSpaceport) return false;
+        if (filterTab === 'countries' && (c.country ?? 'Ghana') === 'Ghana') return false;
+      }
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
+        (c.country ?? '').toLowerCase().includes(q) ||
         c.region.toLowerCase().includes(q) ||
         c.biome.toLowerCase().includes(q)
       );
     });
-  }, [cityQuery, filterTab]);
+  }, [cityCatalog, atlasRealm, cityQuery, filterTab]);
 
-  const clampView = (x: number, z: number) => ({
-    x: Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, x)),
-    z: Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, z)),
+  const clampView = (x: number, z: number, bounds = activeBounds) => ({
+    x: Math.max(bounds.minX, Math.min(bounds.maxX, x)),
+    z: Math.max(bounds.minZ, Math.min(bounds.maxZ, z)),
   });
 
   const focusLocation = (x: number, z: number, targetZoom: number) => {
@@ -105,65 +121,91 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     const toMapY = (wz: number) => halfY + (wz - viewCenter.z) * zoom;
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = '#07101c';
+    ctx.fillStyle = atlasRealm === 'moon' ? '#090b12' : '#07101c';
     ctx.fillRect(0, 0, width, height);
 
-    // 1. Biome / Topographic Landmass Fill
-    ctx.fillStyle = '#0a223a';
-    ctx.fillRect(
-      toMapX(WORLD_BOUNDS.minX),
-      toMapY(3800),
-      (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
-      (WORLD_BOUNDS.maxZ - 3800) * zoom,
-    );
+    if (atlasRealm === 'earth') {
+      // 1. Biome / Topographic Landmass Fill
+      ctx.fillStyle = '#0a223a';
+      ctx.fillRect(
+        toMapX(WORLD_BOUNDS.minX),
+        toMapY(3800),
+        (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
+        (WORLD_BOUNDS.maxZ - 3800) * zoom,
+      );
 
-    // Subtle Gulf of Guinea wave contours
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
-    ctx.lineWidth = 1;
-    for (let wz = 3950; wz <= 6300; wz += 450) {
-      const sy = toMapY(wz);
-      if (sy < -10 || sy > height + 10) continue;
-      ctx.beginPath();
-      ctx.moveTo(0, sy);
-      ctx.lineTo(width, sy);
-      ctx.stroke();
+      // Subtle Gulf of Guinea wave contours
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.lineWidth = 1;
+      for (let wz = 3950; wz <= 10800; wz += 650) {
+        const sy = toMapY(wz);
+        if (sy < -10 || sy > height + 10) continue;
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(width, sy);
+        ctx.stroke();
+      }
+
+      // Northern Savanna
+      ctx.fillStyle = '#53301c';
+      ctx.fillRect(
+        toMapX(WORLD_BOUNDS.minX),
+        toMapY(WORLD_BOUNDS.minZ),
+        (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
+        (-1800 - WORLD_BOUNDS.minZ) * zoom,
+      );
+
+      // Central Forest Belt
+      ctx.fillStyle = '#1b432a';
+      ctx.fillRect(
+        toMapX(WORLD_BOUNDS.minX),
+        toMapY(-1800),
+        (265 - WORLD_BOUNDS.minX) * zoom,
+        (3800 + 1800) * zoom,
+      );
+
+      // Eastern / Aburi Highlands
+      ctx.fillStyle = '#205032';
+      ctx.fillRect(
+        toMapX(265),
+        toMapY(-1800),
+        (WORLD_BOUNDS.maxX - 265) * zoom,
+        (3000 + 1800) * zoom,
+      );
+
+      // Southern Coastal Belt
+      ctx.fillStyle = '#213042';
+      ctx.fillRect(
+        toMapX(WORLD_BOUNDS.minX),
+        toMapY(1400),
+        (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
+        (3850 - 1400) * zoom,
+      );
+    } else {
+      // Lunar Regolith Plains & Major Craters
+      ctx.fillStyle = '#1c2130';
+      ctx.fillRect(
+        toMapX(MOON_BOUNDS.minX),
+        toMapY(MOON_BOUNDS.minZ),
+        (MOON_BOUNDS.maxX - MOON_BOUNDS.minX) * zoom,
+        (MOON_BOUNDS.maxZ - MOON_BOUNDS.minZ) * zoom,
+      );
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)';
+      ctx.lineWidth = 2;
+      for (const [cx, cz, cr] of [
+        [-220, -180, 90],
+        [240, 140, 110],
+        [-320, 260, 130],
+        [300, -260, 85],
+        [40, -340, 70],
+        [-520, -400, 140],
+        [520, 420, 130],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(toMapX(cx), toMapY(cz), cr * zoom, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
-
-    // Northern Savanna
-    ctx.fillStyle = '#53301c';
-    ctx.fillRect(
-      toMapX(WORLD_BOUNDS.minX),
-      toMapY(WORLD_BOUNDS.minZ),
-      (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
-      (-1800 - WORLD_BOUNDS.minZ) * zoom,
-    );
-
-    // Central Forest Belt
-    ctx.fillStyle = '#1b432a';
-    ctx.fillRect(
-      toMapX(WORLD_BOUNDS.minX),
-      toMapY(-1800),
-      (265 - WORLD_BOUNDS.minX) * zoom,
-      (3800 + 1800) * zoom,
-    );
-
-    // Eastern / Aburi Highlands
-    ctx.fillStyle = '#205032';
-    ctx.fillRect(
-      toMapX(265),
-      toMapY(-1800),
-      (WORLD_BOUNDS.maxX - 265) * zoom,
-      (3000 + 1800) * zoom,
-    );
-
-    // Southern Coastal Belt
-    ctx.fillStyle = '#213042';
-    ctx.fillRect(
-      toMapX(WORLD_BOUNDS.minX),
-      toMapY(1400),
-      (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
-      (3850 - 1400) * zoom,
-    );
 
     // 2. Tactical Sector Grid (GPS Coordinates A-F / 1-6)
     const gridStep = zoom > 0.35 ? 250 : zoom > 0.12 ? 500 : 1500;
@@ -187,49 +229,61 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     }
     ctx.stroke();
 
-    // 3. Winding Volta River (Full 13,000m Channel with Shore Highlight & Deep Channel)
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#155e75';
-    ctx.lineWidth = Math.max(4.5, 58 * zoom);
-    ctx.beginPath();
-    for (let wz = WORLD_BOUNDS.minZ; wz <= WORLD_BOUNDS.maxZ; wz += 140) {
-      const wx = 245 + Math.sin(wz * 0.008) * 32;
-      if (wz === WORLD_BOUNDS.minZ) ctx.moveTo(toMapX(wx), toMapY(wz));
-      else ctx.lineTo(toMapX(wx), toMapY(wz));
-    }
-    ctx.stroke();
+    // 3. Winding Volta River (Earth only)
+    if (atlasRealm === 'earth') {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#155e75';
+      ctx.lineWidth = Math.max(4.5, 58 * zoom);
+      ctx.beginPath();
+      for (let wz = -6500; wz <= 6500; wz += 140) {
+        const wx = 245 + Math.sin(wz * 0.008) * 32;
+        if (wz === -6500) ctx.moveTo(toMapX(wx), toMapY(wz));
+        else ctx.lineTo(toMapX(wx), toMapY(wz));
+      }
+      ctx.stroke();
 
-    ctx.strokeStyle = '#0891b2';
-    ctx.lineWidth = Math.max(2.2, 34 * zoom);
-    ctx.beginPath();
-    for (let wz = WORLD_BOUNDS.minZ; wz <= WORLD_BOUNDS.maxZ; wz += 140) {
-      const wx = 245 + Math.sin(wz * 0.008) * 32;
-      if (wz === WORLD_BOUNDS.minZ) ctx.moveTo(toMapX(wx), toMapY(wz));
-      else ctx.lineTo(toMapX(wx), toMapY(wz));
+      ctx.strokeStyle = '#0891b2';
+      ctx.lineWidth = Math.max(2.2, 34 * zoom);
+      ctx.beginPath();
+      for (let wz = -6500; wz <= 6500; wz += 140) {
+        const wx = 245 + Math.sin(wz * 0.008) * 32;
+        if (wz === -6500) ctx.moveTo(toMapX(wx), toMapY(wz));
+        else ctx.lineTo(toMapX(wx), toMapY(wz));
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
 
     // 4. City Territory Footprints
-    for (const city of GHANA_CITIES) {
+    for (const city of cityCatalog) {
       const cx = toMapX(city.x);
       const cy = toMapY(city.z);
       if (cx < -80 || cx > width + 80 || cy < -80 || cy > height + 80) continue;
-      ctx.fillStyle = city.id.includes('airport')
-        ? 'rgba(56, 189, 248, 0.14)'
-        : city.id === 'volta-marina'
-          ? 'rgba(34, 211, 238, 0.15)'
-          : 'rgba(255, 255, 255, 0.05)';
+      ctx.fillStyle = city.isSpaceport
+        ? 'rgba(192, 132, 252, 0.22)'
+        : city.id.includes('airport')
+          ? 'rgba(56, 189, 248, 0.14)'
+          : city.id === 'volta-marina'
+            ? 'rgba(34, 211, 238, 0.15)'
+            : 'rgba(255, 255, 255, 0.06)';
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(4, 150 * zoom), 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(5, 150 * zoom), 0, Math.PI * 2);
       ctx.fill();
     }
 
     // 5. Dual-Pass Highway & Street Network
+    const roadList = atlasRealm === 'moon' ? MOON_ROADS : ROAD_SEGMENTS;
     ctx.lineCap = 'round';
     for (const pass of ['casing', 'core'] as const) {
-      ctx.strokeStyle = pass === 'casing' ? '#334155' : '#94a3b8';
-      for (const r of ROAD_SEGMENTS) {
+      ctx.strokeStyle =
+        atlasRealm === 'moon'
+          ? pass === 'casing'
+            ? '#312e81'
+            : '#a5b4fc'
+          : pass === 'casing'
+            ? '#334155'
+            : '#94a3b8';
+      for (const r of roadList) {
         const x1 = toMapX(r.x1);
         const y1 = toMapY(r.z1);
         const x2 = toMapX(r.x2);
@@ -251,8 +305,8 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       }
     }
 
-    // 6. Airport Runways (Crushed-asphalt strip + threshold markings + plane emblem)
-    for (const ap of AIRPORT_RUNWAYS) {
+    // 6. Airport Runways (Earth only)
+    for (const ap of atlasRealm === 'earth' ? AIRPORT_RUNWAYS : []) {
       const rx = toMapX(ap.x);
       const rz = toMapY(ap.z);
       if (rx < -120 || rx > width + 120 || rz < -120 || rz > height + 120) continue;
@@ -303,8 +357,8 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.restore();
     }
 
-    // 7. Volta Marina & Harbor Dock Badges
-    for (const dock of MARINA_DOCKS) {
+    // 7. Volta Marina & Harbor Dock Badges (Earth only)
+    for (const dock of atlasRealm === 'earth' ? MARINA_DOCKS : []) {
       const dx = toMapX(dock.x);
       const dy = toMapY(dock.z);
       if (dx < -40 || dx > width + 40 || dy < -40 || dy > height + 40) continue;
@@ -349,8 +403,11 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.setLineDash([]);
     }
 
-    // 9. Enterable Buildings (Shops, Churches, Banks, Garages, Armories)
-    for (const e of hud.minimap.enterables) {
+    // 9. Enterable Buildings (Show when inspecting the active realm)
+    const showOverlayEntities =
+      (atlasRealm === 'earth' && hud.realm === 'earth') ||
+      (atlasRealm === 'moon' && hud.realm === 'moon');
+    for (const e of showOverlayEntities ? hud.minimap.enterables : []) {
       const ex = toMapX(e.x);
       const ey = toMapY(e.z);
       if (ex < -12 || ex > width + 12 || ey < -12 || ey > height + 12) continue;
@@ -377,7 +434,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
 
     // 10. Collectibles
     ctx.fillStyle = '#10b981';
-    for (const c of hud.minimap.collectibles) {
+    for (const c of showOverlayEntities ? hud.minimap.collectibles : []) {
       const cx = toMapX(c.x);
       const cy = toMapY(c.z);
       if (cx < -10 || cx > width + 10 || cy < -10 || cy > height + 10) continue;
@@ -386,8 +443,8 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.fill();
     }
 
-    // 11. Live Aircraft, Watercraft & Road Vehicles
-    for (const v of hud.minimap.vehicles) {
+    // 11. Live Aircraft, Spacecraft, Watercraft & Road Vehicles
+    for (const v of showOverlayEntities ? hud.minimap.vehicles : []) {
       if (v.destroyed) continue;
       const vx = toMapX(v.x);
       const vy = toMapY(v.z);
@@ -437,57 +494,70 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.stroke();
     }
 
-    // 13. City & Landmark Labels (with Airport/Marina highlights)
+    // 13. City & Landmark Labels (with Spaceport/Airport/Marina highlights)
     ctx.textAlign = 'center';
-    for (let i = 0; i < GHANA_CITIES.length; i++) {
-      const city = GHANA_CITIES[i];
+    for (let i = 0; i < cityCatalog.length; i++) {
+      const city = cityCatalog[i];
       const cx = toMapX(city.x);
       const cy = toMapY(city.z);
       if (cx < -60 || cx > width + 60 || cy < -60 || cy > height + 60) continue;
       const isAirport = city.id.includes('airport');
+      const isSpaceport = Boolean(city.isSpaceport);
       const isMarina = city.id === 'volta-marina';
-      const isCore = i < 9 || isAirport || isMarina;
+      const isIntl = atlasRealm === 'earth' && (city.country ?? 'Ghana') !== 'Ghana';
+      const isCore = atlasRealm === 'moon' || i < 9 || isAirport || isMarina || isSpaceport || isIntl;
 
       if (!isAirport && !isMarina) {
-        ctx.fillStyle = city.color;
+        ctx.fillStyle = isSpaceport ? '#c084fc' : city.color;
         ctx.beginPath();
-        ctx.arc(cx, cy, isCore ? 4.2 : 3.0, 0, Math.PI * 2);
+        ctx.arc(cx, cy, isSpaceport ? 5.2 : isCore ? 4.2 : 3.0, 0, Math.PI * 2);
         ctx.fill();
       }
 
       const showLabel =
+        atlasRealm === 'moon' ||
         i === 0 ||
         isAirport ||
+        isSpaceport ||
         isMarina ||
+        isIntl ||
         (isCore && zoom >= 0.14) ||
         (!isCore && zoom >= 0.065);
       if (showLabel) {
-        const text = city.name.toUpperCase();
-        const labelY = cy - (isAirport || isMarina ? 15 : 8);
+        const text = isIntl && city.country
+          ? `${city.name.toUpperCase()} (${city.country.toUpperCase()})`
+          : city.name.toUpperCase();
+        const labelY = cy - (isAirport || isMarina || isSpaceport ? 15 : 8);
         ctx.font = isCore
           ? 'bold 10.5px Plus Jakarta Sans, sans-serif'
           : '600 9.5px Plus Jakarta Sans, sans-serif';
-        if (isAirport || isMarina) {
+        if (isAirport || isMarina || isSpaceport) {
           const tw = ctx.measureText(text).width + 10;
-          ctx.fillStyle = 'rgba(7, 16, 28, 0.88)';
+          ctx.fillStyle = 'rgba(7, 16, 28, 0.9)';
           ctx.fillRect(cx - tw / 2, labelY - 10, tw, 13);
-          ctx.strokeStyle = isAirport ? 'rgba(56, 189, 248, 0.55)' : 'rgba(34, 211, 238, 0.55)';
+          ctx.strokeStyle = isSpaceport
+            ? 'rgba(192, 132, 252, 0.7)'
+            : isAirport
+              ? 'rgba(56, 189, 248, 0.55)'
+              : 'rgba(34, 211, 238, 0.55)';
           ctx.lineWidth = 1;
           ctx.strokeRect(cx - tw / 2, labelY - 10, tw, 13);
         }
-        ctx.fillStyle = isAirport
-          ? '#bae6fd'
-          : isMarina
-            ? '#a5f3fc'
-            : isCore
-              ? 'rgba(255, 255, 255, 0.96)'
-              : 'rgba(226, 232, 240, 0.85)';
+        ctx.fillStyle = isSpaceport
+          ? '#e9d5ff'
+          : isAirport
+            ? '#bae6fd'
+            : isMarina
+              ? '#a5f3fc'
+              : isCore
+                ? 'rgba(255, 255, 255, 0.96)'
+                : 'rgba(226, 232, 240, 0.85)';
         ctx.fillText(text, cx, labelY);
       }
     }
 
     // 14. Active GPS Waypoint
-    if (hud.minimap.waypoint) {
+    if (showOverlayEntities && hud.minimap.waypoint) {
       const wx = toMapX(hud.minimap.waypoint.x);
       const wy = toMapY(hud.minimap.waypoint.z);
       ctx.fillStyle = '#fde047';
@@ -504,22 +574,24 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     }
 
     // 15. Player Arrow Marker
-    ctx.save();
-    ctx.translate(toMapX(hud.minimap.playerX), toMapY(hud.minimap.playerZ));
-    const screenAngle = Math.atan2(Math.sin(hud.minimap.heading), Math.cos(hud.minimap.heading));
-    ctx.rotate(-screenAngle + Math.PI);
-    ctx.fillStyle = '#38bdf8';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(7, 9);
-    ctx.lineTo(0, 4);
-    ctx.lineTo(-7, 9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    if (showOverlayEntities) {
+      ctx.save();
+      ctx.translate(toMapX(hud.minimap.playerX), toMapY(hud.minimap.playerZ));
+      const screenAngle = Math.atan2(Math.sin(hud.minimap.heading), Math.cos(hud.minimap.heading));
+      ctx.rotate(-screenAngle + Math.PI);
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(7, 9);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-7, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 16. Tactile Compass Rose (top-left) & Scale Bar (top-left under compass)
     ctx.save();
@@ -558,15 +630,15 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.textAlign = 'left';
     ctx.fillText(scaleMeters >= 1000 ? `${scaleMeters / 1000} km` : `${scaleMeters} m`, 56, 31);
     ctx.restore();
-  }, [hud, viewCenter, zoom, filterTab]);
+  }, [hud, viewCenter, zoom, filterTab, atlasRealm, cityCatalog]);
 
   const canvasToWorld = (clientX: number, clientY: number, canvas: HTMLCanvasElement) => {
     const rect = canvas.getBoundingClientRect();
     const px = ((clientX - rect.left) / Math.max(1, rect.width)) * MAP_WIDTH;
     const py = ((clientY - rect.top) / Math.max(1, rect.height)) * MAP_HEIGHT;
     return {
-      x: Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, viewCenter.x + (px - MAP_WIDTH / 2) / zoom)),
-      z: Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, viewCenter.z + (py - MAP_HEIGHT / 2) / zoom)),
+      x: Math.max(activeBounds.minX, Math.min(activeBounds.maxX, viewCenter.x + (px - MAP_WIDTH / 2) / zoom)),
+      z: Math.max(activeBounds.minZ, Math.min(activeBounds.maxZ, viewCenter.z + (py - MAP_HEIGHT / 2) / zoom)),
     };
   };
 
@@ -625,7 +697,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    setZoom((z) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z * factor)));
+    setZoom((z) => Math.max(activeMinZoom, Math.min(MAX_ZOOM, z * factor)));
   };
 
   const hoverDistanceMeters = hoverWorld
@@ -649,10 +721,10 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
             />
             <div className="min-w-0">
               <h2 className="font-display text-2xl md:text-3xl tracking-wider text-white truncate">
-                OPEN WORLD · TACTICAL ATLAS
+                GALACTIC &amp; GLOBAL ATLAS
               </h2>
               <p className="text-xs text-stone-300 truncate">
-                <span className="text-amber-400 font-semibold">{hud.district}</span> · 3 Open Airports · Volta Marina · {GHANA_CITIES.length} Regions
+                <span className="text-amber-400 font-semibold">{hud.district} · {hud.country}</span> · {WORLD_CITIES.length} Earth Cities · ISS Orbit · {MOON_CITIES.length} Moon Colonies
               </p>
             </div>
           </div>
@@ -666,18 +738,98 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
           </button>
         </div>
 
+        {/* Direct Space & Planetary Transit Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-[#0d1018] border border-violet-400/30">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-violet-300 px-1.5 flex items-center gap-1">
+              <Rocket className="w-3.5 h-3.5" />
+              <span>Space Transit:</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onTravelSpace('iss')}
+              className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-400 hover:text-slate-950 border border-sky-400/45 text-sky-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <Orbit className="w-3.5 h-3.5" />
+              <span>ISS Space Station</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTravelSpace('moon', 'moon-tranquility')}
+              className="px-2.5 py-1 rounded bg-violet-500/20 hover:bg-violet-400 hover:text-slate-950 border border-violet-400/45 text-violet-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <Rocket className="w-3.5 h-3.5" />
+              <span>Moon Colony</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTravelSpace('moon', 'moon-xenon')}
+              className="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-400 hover:text-slate-950 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <span>Xenon Alien Citadel</span>
+            </button>
+            {hud.realm !== 'earth' && (
+              <button
+                type="button"
+                onClick={() => onTravelSpace('earth')}
+                className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>Return to Earth</span>
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setAtlasRealm('earth');
+                setFilterTab('all');
+                setViewCenter({ x: 0, z: 0 });
+                setZoom(0.032);
+              }}
+              className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer ${
+                atlasRealm === 'earth'
+                  ? 'bg-amber-400 border-amber-200 text-slate-950'
+                  : 'bg-[#181b24] border-white/15 text-stone-300'
+              }`}
+            >
+              Earth Map
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAtlasRealm('moon');
+                setFilterTab('all');
+                setViewCenter({ x: 0, z: 0 });
+                setZoom(0.24);
+              }}
+              className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer ${
+                atlasRealm === 'moon'
+                  ? 'bg-violet-400 border-violet-200 text-slate-950'
+                  : 'bg-[#181b24] border-white/15 text-stone-300'
+              }`}
+            >
+              Moon Map
+            </button>
+          </div>
+        </div>
+
         {/* Category Filter Tabs + Search */}
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Map categories">
               {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'airports', label: 'Airports' },
-                  { id: 'marinas', label: 'Marinas & Harbors' },
-                  { id: 'cities', label: 'Cities' },
-                  { id: 'shops', label: 'Shops & Services' },
-                ] as const
+                atlasRealm === 'earth'
+                  ? ([
+                      { id: 'all', label: 'All Earth' },
+                      { id: 'countries', label: 'World Countries' },
+                      { id: 'spaceports', label: 'Spaceports' },
+                      { id: 'airports', label: 'Airports' },
+                      { id: 'marinas', label: 'Marinas' },
+                      { id: 'shops', label: 'Shops' },
+                    ] as const)
+                  : ([{ id: 'all', label: 'All Moon Colonies' }] as const)
               ).map((tab) => {
                 const active = filterTab === tab.id;
                 return (
@@ -690,6 +842,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                       setFilterTab(tab.id);
                       if (tab.id === 'airports') focusLocation(480, -30, 0.34);
                       else if (tab.id === 'marinas') focusLocation(225, -30, 0.36);
+                      else if (tab.id === 'countries') focusLocation(0, 0, MIN_ZOOM_EARTH);
                     }}
                     className={`px-2.5 py-1 rounded-md text-xs font-bold border transition-colors whitespace-nowrap cursor-pointer ${
                       active
@@ -703,24 +856,34 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
               })}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => focusLocation(480, -30, 0.48)}
-                className="px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/45 text-sky-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Plane className="w-3 h-3" />
-                <span>Kotoka</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => focusLocation(225, -30, 0.48)}
-                className="px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Anchor className="w-3 h-3" />
-                <span>Marina</span>
-              </button>
-            </div>
+            {atlasRealm === 'earth' && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => focusLocation(560, -245, 0.45)}
+                  className="px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/30 border border-violet-400/45 text-violet-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Rocket className="w-3 h-3" />
+                  <span>Spaceport</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => focusLocation(480, -30, 0.48)}
+                  className="px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/45 text-sky-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plane className="w-3 h-3" />
+                  <span>Kotoka</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => focusLocation(225, -30, 0.48)}
+                  className="px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Anchor className="w-3 h-3" />
+                  <span>Marina</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -730,12 +893,16 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                 type="text"
                 value={cityQuery}
                 onChange={(e) => setCityQuery(e.target.value)}
-                placeholder={`Fast Travel — Search airports, Volta Marina, or all ${GHANA_CITIES.length} cities...`}
+                placeholder={
+                  atlasRealm === 'moon'
+                    ? 'Search Moon colonies, Bio-Domes & Xenon Alien Citadel...'
+                    : `Fast Travel — Search countries (USA, UK, Japan, Nigeria, France...), spaceports, or ${WORLD_CITIES.length} cities...`
+                }
                 className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0d0f15] border border-white/15 text-xs text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
               />
             </div>
             <span className="text-[11px] font-mono-tabular text-stone-400 shrink-0">
-              {filteredCities.length}/{GHANA_CITIES.length}
+              {filteredCities.length}/{cityCatalog.length}
             </span>
           </div>
 
@@ -745,23 +912,31 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
             </span>
             {filteredCities.map((city) => {
               const isAirport = city.id.includes('airport');
+              const isSpaceport = Boolean(city.isSpaceport);
               const isMarina = city.id === 'volta-marina';
+              const showCountry = atlasRealm === 'earth' && (city.country ?? 'Ghana') !== 'Ghana';
               return (
                 <button
                   key={city.id}
                   type="button"
                   onClick={() => onFastTravel(city.id)}
                   className={`px-2.5 py-1 rounded border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer flex items-center gap-1 ${
-                    isAirport
-                      ? 'bg-sky-500/15 hover:bg-sky-400 hover:text-slate-950 border-sky-400/45 text-sky-200'
-                      : isMarina
-                        ? 'bg-cyan-500/15 hover:bg-cyan-400 hover:text-slate-950 border-cyan-400/45 text-cyan-200'
-                        : 'bg-[#181b24] hover:bg-amber-400 hover:text-zinc-950 border-white/12 text-stone-100'
+                    isSpaceport
+                      ? 'bg-violet-500/20 hover:bg-violet-400 hover:text-slate-950 border-violet-400/55 text-violet-200'
+                      : isAirport
+                        ? 'bg-sky-500/15 hover:bg-sky-400 hover:text-slate-950 border-sky-400/45 text-sky-200'
+                        : isMarina
+                          ? 'bg-cyan-500/15 hover:bg-cyan-400 hover:text-slate-950 border-cyan-400/45 text-cyan-200'
+                          : 'bg-[#181b24] hover:bg-amber-400 hover:text-zinc-950 border-white/12 text-stone-100'
                   }`}
                 >
-                  {isAirport && <Plane className="w-3 h-3 shrink-0" />}
+                  {isSpaceport && <Rocket className="w-3 h-3 shrink-0" />}
+                  {!isSpaceport && isAirport && <Plane className="w-3 h-3 shrink-0" />}
                   {isMarina && <Anchor className="w-3 h-3 shrink-0" />}
-                  <span>{city.name}</span>
+                  <span>
+                    {city.name}
+                    {showCountry ? ` · ${city.country}` : ''}
+                  </span>
                 </button>
               );
             })}
@@ -769,7 +944,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         </div>
 
         {/* Movable Interactive Canvas */}
-        <div className="relative w-full aspect-[16/9] max-h-[440px] rounded-xl overflow-hidden border-2 border-amber-400/25 bg-[#0d0f15] shadow-inner flex items-center justify-center">
+        <div className="relative w-full aspect-[16/9] max-h-[420px] rounded-xl overflow-hidden border-2 border-amber-400/25 bg-[#0d0f15] shadow-inner flex items-center justify-center">
           <canvas
             ref={canvasRef}
             width={MAP_WIDTH}
@@ -808,7 +983,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
             <button
               type="button"
               aria-label="Zoom out map"
-              onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z / 1.45))}
+              onClick={() => setZoom((z) => Math.max(activeMinZoom, z / 1.45))}
               className="w-8 h-8 rounded-lg bg-[#101218]/92 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow"
             >
               <Minus className="w-4 h-4" />
@@ -825,8 +1000,8 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
             <button
               type="button"
               aria-label="Fit entire open world"
-              title={`View All ${GHANA_CITIES.length} Cities`}
-              onClick={() => focusLocation(0, -200, MIN_ZOOM)}
+              title="Fit Entire Map"
+              onClick={() => focusLocation(0, 0, activeMinZoom)}
               className="px-1.5 py-1 rounded-lg bg-[#101218]/92 hover:bg-amber-400 hover:text-zinc-950 border border-white/20 text-amber-300 text-[10px] font-bold cursor-pointer shadow"
             >
               ALL
@@ -835,20 +1010,18 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
 
           <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:right-auto px-2.5 py-1 rounded bg-[#101218]/92 border border-white/15 text-[10px] text-stone-200 flex flex-wrap items-center gap-2.5 pointer-events-none">
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> You</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-violet-400 inline-block" /> Spaceports</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-200 inline-block" /> Planes</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-cyan-300 inline-block" /> Boats</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Enemy</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-300 inline-block" /> GPS</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 bg-purple-500 inline-block" /> Church</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 bg-yellow-400 inline-block" /> Bank</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 bg-red-500 inline-block" /> Armory</span>
           </div>
         </div>
 
         <div className="flex items-center justify-between text-xs text-stone-300">
           <span className="flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-amber-400" />
-            <span>Drag to pan · Click to drop GPS pin · Click any city, airport, or marina chip to fast travel</span>
+            <span>Click any country, spaceport, airport, or Moon settlement to travel · Click Space Transit to launch</span>
           </span>
           <button
             type="button"

@@ -5,7 +5,7 @@ import cardCityHeist from '../assets/images/card_city_heist_1796998020445.jpg';
 import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.jpg';
 import { GHANA_CITIES } from '../game/worldLogic';
 
-export type LoaderBackdropKind = 'splash' | 'police' | 'city';
+export type LoaderBackdropKind = 'splash' | 'police' | 'city' | 'space';
 
 export interface GameLoaderProps {
   variant: 'boot' | 'transition';
@@ -16,17 +16,18 @@ export interface GameLoaderProps {
 }
 
 const STREET_DISPATCH_TIPS = [
-  'Tap any rival or passing car to lock on and track its armor bar cleanly.',
-  `Walk into Churches across all ${GHANA_CITIES.length} regions for free sanctuary healing & heat relief.`,
-  'Press [6] to toss C4 Demolition Bombs or fly Skyhawk planes at Kotoka Int. Airport.',
-  'Open the Interactive Map [M] to pan across 13km of coast, airports, marinas & highways.',
-  'Cracking city bank vaults triggers alarms — keep an escape car parked outside.',
+  'Board rockets at Black Star, Cape Canaveral, Paris, or Tokyo Spaceports to reach the ISS & Moon.',
+  `Explore over ${GHANA_CITIES.length} cities across 24+ countries on Earth, Orbital ISS & Lunar Colony.`,
+  'Meet Xenon Aliens on the Moon, drive Lunar Rovers, or pilot VTOL Alien Saucers across craters.',
+  'Open the Tactical Atlas [M] to pan across continents, drop GPS pins, or launch to space.',
+  'Press [6] to toss C4 Demolition Bombs or fly Skyhawk planes from major international runways.',
 ];
 
 const BACKDROP_MAP: Record<LoaderBackdropKind, string> = {
   splash: openWorldSplash,
   police: cardPolicePatrol,
   city: cardCityHeist,
+  space: openWorldSplash,
 };
 
 export const GameLoader: React.FC<GameLoaderProps> = ({
@@ -67,19 +68,21 @@ export const GameLoader: React.FC<GameLoaderProps> = ({
       aria-label={title}
       className="absolute inset-0 z-50 flex flex-col justify-between bg-[#090a0e] text-[#f5f2eb] pointer-events-auto overflow-hidden select-none"
     >
-      {/* Full-bleed Key Art Backdrop with Obsidian Gradient Scrim */}
+      {/* Full-bleed Key Art Backdrop with Obsidian/Cosmic Gradient Scrim */}
       <img
         src={bgSrc}
         alt=""
         aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-cover opacity-55"
+        className={`absolute inset-0 w-full h-full object-cover ${backdrop === 'space' ? 'opacity-25' : 'opacity-55'}`}
       />
       <div
         aria-hidden="true"
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(180deg, rgba(9,10,14,0.72) 0%, rgba(9,10,14,0.45) 42%, rgba(9,10,14,0.96) 100%)',
+            backdrop === 'space'
+              ? 'radial-gradient(circle at 50% 35%, rgba(30,64,175,0.38) 0%, rgba(5,7,14,0.96) 72%)'
+              : 'linear-gradient(180deg, rgba(9,10,14,0.72) 0%, rgba(9,10,14,0.45) 42%, rgba(9,10,14,0.96) 100%)',
         }}
       />
 
@@ -96,7 +99,7 @@ export const GameLoader: React.FC<GameLoaderProps> = ({
               OPEN WORLD
             </div>
             <div className="text-[10px] sm:text-xs font-semibold tracking-widest uppercase text-amber-400">
-              {GHANA_CITIES.length} Regions · 13km Seamless Map
+              {GHANA_CITIES.length}+ Regions · Earth, ISS &amp; Moon
             </div>
           </div>
         </div>

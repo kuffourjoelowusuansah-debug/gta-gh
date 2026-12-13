@@ -10,6 +10,7 @@ import type {
   VehicleState,
   WeaponId,
   WeaponSpec,
+  WorldRealm,
 } from './types';
 
 // Open World Coordinate System (meters) — 13,000m x 13,000m (100x+ expanded area)
@@ -19,21 +20,23 @@ import type {
 //   Core 6 Flagship Cities remain anchored at original coordinates for seamless campaign/test continuity.
 
 export const WORLD_BOUNDS = {
-  minX: -6500,
-  maxX: 6500,
-  minZ: -6500,
-  maxZ: 6500,
+  minX: -11500,
+  maxX: 11500,
+  minZ: -11500,
+  maxZ: 11500,
 };
 
 interface SatelliteCitySeed {
   id: string;
   name: string;
+  country?: string;
   region: string;
   biome: CityTeleportTarget['biome'];
   color: string;
   x: number;
   z: number;
   description: string;
+  isSpaceport?: boolean;
 }
 
 const SATELLITE_CITIES: SatelliteCitySeed[] = [
@@ -96,16 +99,68 @@ const SATELLITE_CITIES: SatelliteCitySeed[] = [
   { id: 'bawku', name: 'Bawku', region: 'Upper East · Frontier', biome: 'savanna', color: '#e11d48', x: 4500, z: -5600, description: 'Northeastern border trade town bustling with markets & patrols.' },
 ];
 
+// International Countries, Global Capitals & Orbital Spaceports (Outer Continental Ring ±7400..±10600)
+const INTERNATIONAL_CITIES: SatelliteCitySeed[] = [
+  // West, East, North & Southern Africa
+  { id: 'lagos', name: 'Lagos', country: 'Nigeria', region: 'Nigeria · Victoria Island', biome: 'coast', color: '#16a34a', x: 7400, z: 1200, description: 'Bustling Atlantic megacity of bridges, markets, banks & coastal nightlife.' },
+  { id: 'abuja', name: 'Abuja', country: 'Nigeria', region: 'Nigeria · Capital', biome: 'savanna', color: '#22c55e', x: 7400, z: -1200, description: 'Planned federal capital featuring Aso avenues, embassies & mosques.' },
+  { id: 'kano', name: 'Kano', country: 'Nigeria', region: 'Nigeria · North', biome: 'savanna', color: '#f59e0b', x: 7400, z: -3200, description: 'Ancient Sahel trade hub with clay walls, markets & mosques.' },
+  { id: 'abidjan', name: 'Abidjan', country: 'Ivory Coast', region: 'Côte d’Ivoire · Lagoon', biome: 'coast', color: '#f97316', x: -7400, z: 1200, description: 'Ebrié Lagoon Manhattan skyline, bustling boulevards & harbour cafes.' },
+  { id: 'dakar', name: 'Dakar', country: 'Senegal', region: 'Senegal · Capital', biome: 'coast', color: '#eab308', x: -9000, z: 1200, description: 'Atlantic cape capital famous for art plazas, markets & coastal cliffs.' },
+  { id: 'nairobi', name: 'Nairobi', country: 'Kenya', region: 'Kenya · Capital', biome: 'forest', color: '#ef4444', x: 9000, z: 1200, description: 'East African highland hub blending sunlit glass towers & acacia parks.' },
+  { id: 'mombasa', name: 'Mombasa', country: 'Kenya', region: 'Kenya · Coast', biome: 'coast', color: '#06b6d4', x: 9000, z: 3200, description: 'Swahili coastal port city of coral boulevards & spice markets.' },
+  { id: 'addis-ababa', name: 'Addis Ababa', country: 'Ethiopia', region: 'Ethiopia · Capital', biome: 'volta', color: '#84cc16', x: 9000, z: -1200, description: 'High-altitude African Union capital with bustling coffee avenues.' },
+  { id: 'cairo', name: 'Cairo', country: 'Egypt', region: 'Egypt · Nile Capital', biome: 'savanna', color: '#f59e0b', x: 7400, z: -5600, description: 'Nile metropolis of golden avenues, bazaars, mosques & ancient monuments.' },
+  { id: 'alexandria', name: 'Alexandria', country: 'Egypt', region: 'Egypt · Mediterranean', biome: 'coast', color: '#38bdf8', x: 7400, z: -7400, description: 'Historic Mediterranean harbour boulevard, libraries & lighthouses.' },
+  { id: 'casablanca', name: 'Casablanca', country: 'Morocco', region: 'Morocco · Atlantic', biome: 'coast', color: '#14b8a6', x: -7400, z: -5600, description: 'White-stucco oceanfront towers, grand mosque & bustling souks.' },
+  { id: 'johannesburg', name: 'Johannesburg', country: 'South Africa', region: 'South Africa · Gauteng', biome: 'forest', color: '#eab308', x: 7400, z: 7400, description: 'City of Gold financial skyscrapers, bustling markets & leafy avenues.' },
+  { id: 'cape-town', name: 'Cape Town', country: 'South Africa', region: 'South Africa · Western Cape', biome: 'coast', color: '#0ea5e9', x: 7400, z: 9000, description: 'Mountain-ringed harbour metropolis, colorful Bo-Kaap homes & piers.' },
+
+  // Europe
+  { id: 'london', name: 'London', country: 'United Kingdom', region: 'UK · Greater London', biome: 'coast', color: '#e11d48', x: -7400, z: 5600, description: 'Thames towers, double-decker transit, royal squares & West End.' },
+  { id: 'manchester', name: 'Manchester', country: 'United Kingdom', region: 'UK · North West', biome: 'forest', color: '#f43f5e', x: -9000, z: 5600, description: 'Red-brick industrial heritage canals, music plazas & arenas.' },
+  { id: 'paris', name: 'Paris', country: 'France', region: 'France · Île-de-France', biome: 'volta', color: '#3b82f6', x: -7400, z: 7400, description: 'City of Light boulevards, grand arches, cafes & European Spaceport.', isSpaceport: true },
+  { id: 'berlin', name: 'Berlin', country: 'Germany', region: 'Germany · Capital', biome: 'forest', color: '#facc15', x: -5600, z: 7400, description: 'Sprawling cultural boulevards, historic gates & riverside districts.' },
+  { id: 'munich', name: 'Munich', country: 'Germany', region: 'Germany · Bavaria', biome: 'volta', color: '#2563eb', x: -3400, z: 7400, description: 'Bavarian spires, clean alpine avenues & engineering hubs.' },
+  { id: 'madrid', name: 'Madrid', country: 'Spain', region: 'Spain · Capital', biome: 'savanna', color: '#f97316', x: -5600, z: 9000, description: 'Sun-drenched royal plazas, tapas restaurants & wide boulevards.' },
+  { id: 'barcelona', name: 'Barcelona', country: 'Spain', region: 'Spain · Catalonia', biome: 'coast', color: '#ef4444', x: -3400, z: 9000, description: 'Mediterranean beaches, art-deco spires & lively market ramblas.' },
+  { id: 'rome', name: 'Rome', country: 'Italy', region: 'Italy · Capital', biome: 'volta', color: '#22c55e', x: -1200, z: 7400, description: 'Eternal City piazzas, ancient stone arches, cathedrals & espresso bars.' },
+
+  // Americas
+  { id: 'new-york', name: 'New York City', country: 'United States', region: 'USA · Manhattan', biome: 'coast', color: '#38bdf8', x: -7400, z: -7400, description: 'Soaring Midtown skyscrapers, yellow cabs, neon avenues & central parks.' },
+  { id: 'los-angeles', name: 'Los Angeles', country: 'United States', region: 'USA · California', biome: 'coast', color: '#f59e0b', x: -9000, z: -7400, description: 'Palm-lined sunset boulevards, studios & coastal expressways.' },
+  { id: 'cape-canaveral', name: 'Cape Canaveral Spaceport', country: 'United States', region: 'USA · Space Coast', biome: 'coast', color: '#60a5fa', x: -9000, z: -9000, description: 'Orbital Launch Complex 39 with active rockets bound for ISS & the Moon!', isSpaceport: true },
+  { id: 'toronto', name: 'Toronto', country: 'Canada', region: 'Canada · Ontario', biome: 'forest', color: '#ef4444', x: -7400, z: -9000, description: 'Lakefront skyline towers, multicultural markets & waterfront parks.' },
+  { id: 'mexico-city', name: 'Mexico City', country: 'Mexico', region: 'Mexico · CDMX', biome: 'savanna', color: '#10b981', x: -10600, z: -5600, description: 'Grand highland plazas, colourful residential blocks & street markets.' },
+  { id: 'rio', name: 'Rio de Janeiro', country: 'Brazil', region: 'Brazil · Atlantic', biome: 'coast', color: '#22c55e', x: -9000, z: 3200, description: 'Lush mountain ridges meeting sunny beaches & samba avenues.' },
+  { id: 'sao-paulo', name: 'São Paulo', country: 'Brazil', region: 'Brazil · Metro', biome: 'forest', color: '#eab308', x: -10600, z: 3200, description: 'Vast South American skyscraper canyon & vibrant commerce plazas.' },
+
+  // Middle East, Asia & Oceania
+  { id: 'dubai', name: 'Dubai', country: 'UAE', region: 'UAE · Marina & Towers', biome: 'savanna', color: '#facc15', x: 9000, z: -5600, description: 'Futuristic desert supertowers, illuminated marinas & supercar highways.' },
+  { id: 'riyadh', name: 'Riyadh', country: 'Saudi Arabia', region: 'Saudi Arabia · Capital', biome: 'savanna', color: '#16a34a', x: 9000, z: -3200, description: 'Oasis desert spires, grand mosques & sunlit commercial boulevards.' },
+  { id: 'mumbai', name: 'Mumbai', country: 'India', region: 'India · Maharashtra', biome: 'coast', color: '#f97316', x: 5600, z: -7400, description: 'Energetic coastal financial towers, colourful bazaars & sea promenades.' },
+  { id: 'new-delhi', name: 'New Delhi', country: 'India', region: 'India · Capital', biome: 'savanna', color: '#fb923c', x: 3400, z: -7400, description: 'Monumental avenues, spice markets, temples & tree-lined residences.' },
+  { id: 'shanghai', name: 'Shanghai', country: 'China', region: 'China · Pudong', biome: 'coast', color: '#ef4444', x: 5600, z: -9000, description: 'Neon riverfront supertowers, elevated highways & tech plazas.' },
+  { id: 'beijing', name: 'Beijing', country: 'China', region: 'China · Capital', biome: 'volta', color: '#dc2626', x: 3400, z: -9000, description: 'Imperial courtyards, grand boulevards & northern metropolitan rings.' },
+  { id: 'seoul', name: 'Seoul', country: 'South Korea', region: 'South Korea · Capital', biome: 'volta', color: '#3b82f6', x: 7400, z: -9000, description: 'Mountain-framed neon avenues, street food stalls & tech skyscrapers.' },
+  { id: 'tokyo', name: 'Tokyo', country: 'Japan', region: 'Japan · Kanto', biome: 'coast', color: '#ec4899', x: 9000, z: -7400, description: 'Vibrant Shibuya crossings, skyscrapers & Tanegashima Space Launchpad!', isSpaceport: true },
+  { id: 'sydney', name: 'Sydney', country: 'Australia', region: 'Australia · New South Wales', biome: 'coast', color: '#06b6d4', x: 9000, z: 7400, description: 'Sun-drenched harbour arches, coastal beaches & lively city squares.' },
+  { id: 'melbourne', name: 'Melbourne', country: 'Australia', region: 'Australia · Victoria', biome: 'coast', color: '#8b5cf6', x: 9000, z: 9000, description: 'Cultural laneways, seaside cafes & modern waterfront towers.' },
+];
+
+export const ALL_SATELLITE_CITIES: SatelliteCitySeed[] = [...SATELLITE_CITIES, ...INTERNATIONAL_CITIES];
+
 export const WORLD_CITIES: CityTeleportTarget[] = [
-  { id: 'accra', name: 'Accra Central', region: 'Greater Accra · Capital', biome: 'coast', color: '#f59e0b', x: 8, z: 8, heading: -0.4, description: 'Osu Oxford St, Makola Market, Black Star Sq & residential suburbs' },
-  { id: 'kumasi', name: 'Kumasi', region: 'Ashanti · Capital', biome: 'forest', color: '#eab308', x: -320, z: 16, heading: 0, description: 'Adum, Kejetia Mega-Market, Manhyia & leafy suburbs' },
-  { id: 'tamale', name: 'Tamale', region: 'Northern · Capital', biome: 'savanna', color: '#f97316', x: 12, z: -428, heading: Math.PI, description: 'Northern Savanna Metropolis, Central Mosque & Jubilee Park' },
-  { id: 'takoradi', name: 'Takoradi', region: 'Western · Harbour', biome: 'coast', color: '#06b6d4', x: -332, z: 352, heading: Math.PI / 2, description: 'Western Rail, Market Circle, Harbour & oil depot avenues' },
-  { id: 'tema', name: 'Tema', region: 'Greater Accra · Port', biome: 'coast', color: '#3b82f6', x: 372, z: 292, heading: 0, description: 'Industrial & Container City along the Atlantic motorway' },
-  { id: 'aburi', name: 'Aburi Highlands', region: 'Eastern · Mountains', biome: 'volta', color: '#10b981', x: 372, z: -252, heading: 0, description: 'Akuapem Mountain Ridge, Botanical Gardens & Adomi Bridge' },
-  ...SATELLITE_CITIES.map((c) => ({
+  { id: 'accra', name: 'Accra Central', country: 'Ghana', region: 'Greater Accra · Capital', biome: 'coast', color: '#f59e0b', x: 8, z: 8, heading: -0.4, description: 'Osu Oxford St, Makola Market, Black Star Sq & residential suburbs' },
+  { id: 'kumasi', name: 'Kumasi', country: 'Ghana', region: 'Ashanti · Capital', biome: 'forest', color: '#eab308', x: -320, z: 16, heading: 0, description: 'Adum, Kejetia Mega-Market, Manhyia & leafy suburbs' },
+  { id: 'tamale', name: 'Tamale', country: 'Ghana', region: 'Northern · Capital', biome: 'savanna', color: '#f97316', x: 12, z: -428, heading: Math.PI, description: 'Northern Savanna Metropolis, Central Mosque & Jubilee Park' },
+  { id: 'takoradi', name: 'Takoradi', country: 'Ghana', region: 'Western · Harbour', biome: 'coast', color: '#06b6d4', x: -332, z: 352, heading: Math.PI / 2, description: 'Western Rail, Market Circle, Harbour & oil depot avenues' },
+  { id: 'tema', name: 'Tema', country: 'Ghana', region: 'Greater Accra · Port', biome: 'coast', color: '#3b82f6', x: 372, z: 292, heading: 0, description: 'Industrial & Container City along the Atlantic motorway' },
+  { id: 'aburi', name: 'Aburi Highlands', country: 'Ghana', region: 'Eastern · Mountains', biome: 'volta', color: '#10b981', x: 372, z: -252, heading: 0, description: 'Akuapem Mountain Ridge, Botanical Gardens & Adomi Bridge' },
+  ...ALL_SATELLITE_CITIES.map((c) => ({
     id: c.id,
     name: c.name,
+    country: c.country ?? 'Ghana',
     region: c.region,
     biome: c.biome,
     color: c.color,
@@ -113,10 +168,12 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
     z: c.z,
     heading: 0,
     description: c.description,
+    isSpaceport: c.isSpaceport,
   })),
   {
     id: 'manhyia',
     name: 'Manhyia',
+    country: 'Ghana',
     region: 'Ashanti · Royal Palace',
     biome: 'forest',
     color: '#f59e0b',
@@ -128,6 +185,7 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
   {
     id: 'kotoka-airport',
     name: 'Kotoka Int. Airport',
+    country: 'Ghana',
     region: 'Greater Accra · Aviation',
     biome: 'coast',
     color: '#38bdf8',
@@ -137,8 +195,22 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
     description: 'Open International Terminal 3, Wide Runway 03/21, Skyhawks & Skybus Jets',
   },
   {
+    id: 'kotoka-spaceport',
+    name: 'Black Star Spaceport',
+    country: 'Ghana',
+    region: 'Greater Accra · Orbital Launchpad',
+    biome: 'coast',
+    color: '#60a5fa',
+    x: 560,
+    z: -245,
+    heading: 0,
+    description: 'Board the Black Star Orbital Rocket here to launch to the ISS or the Moon!',
+    isSpaceport: true,
+  },
+  {
     id: 'kumasi-airport',
     name: 'Kumasi Airport',
+    country: 'Ghana',
     region: 'Ashanti · Aviation',
     biome: 'forest',
     color: '#38bdf8',
@@ -150,6 +222,7 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
   {
     id: 'tamale-airport',
     name: 'Tamale Int. Airport',
+    country: 'Ghana',
     region: 'Northern · Aviation',
     biome: 'savanna',
     color: '#38bdf8',
@@ -161,6 +234,7 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
   {
     id: 'volta-marina',
     name: 'Volta Boat Marina',
+    country: 'Ghana',
     region: 'Volta · Harbor & River',
     biome: 'volta',
     color: '#06b6d4',
@@ -434,6 +508,55 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
     mass: 195,
     isMotorcycle: true,
   },
+  rocket: {
+    kind: 'rocket',
+    name: 'Black Star Orbital Rocket',
+    bodyColor: 0xf8fafc,
+    accentColor: 0xf59e0b,
+    maxSpeed: 120,
+    accel: 45,
+    turnSpeed: 1.4,
+    grip: 8.0,
+    length: 4.8,
+    width: 4.8,
+    height: 18.5,
+    mass: 18000,
+    isSpacecraft: true,
+    spacecraftRole: 'rocket',
+  },
+  rover: {
+    kind: 'rover',
+    name: 'Artemis Lunar Rover',
+    bodyColor: 0xf8fafc,
+    accentColor: 0xf59e0b,
+    maxSpeed: 38,
+    accel: 24,
+    turnSpeed: 2.9,
+    grip: 6.4,
+    length: 3.9,
+    width: 2.25,
+    height: 1.75,
+    mass: 680,
+    isSpacecraft: true,
+    spacecraftRole: 'rover',
+  },
+  ufo: {
+    kind: 'ufo',
+    name: 'Xenon Alien Saucer',
+    bodyColor: 0x94a3b8,
+    accentColor: 0x22d3ee,
+    maxSpeed: 96,
+    accel: 68,
+    turnSpeed: 3.5,
+    grip: 10.5,
+    length: 6.2,
+    width: 6.2,
+    height: 2.1,
+    mass: 1400,
+    isAircraft: true,
+    isSpacecraft: true,
+    spacecraftRole: 'ufo',
+  },
 };
 
 export const ROAD_SEGMENTS: RoadSegment[] = [
@@ -512,13 +635,31 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
   { x1: 320, z1: -250, x2: 440, z2: -250, width: 13, lanes: 2, name: 'Aburi Botanical Ridge' },
   { x1: 320, z1: -390, x2: 500, z2: -390, width: 12, lanes: 2, name: 'Akuapem Crest Drive' },
 
-  // 7. Local Neighborhood Loops across all 50 Expanded Cities
-  ...SATELLITE_CITIES.flatMap((c) => [
+  // 7. Local Neighborhood Loops across all Ghana + International Cities
+  ...ALL_SATELLITE_CITIES.flatMap((c) => [
     { x1: c.x - 210, z1: c.z - 115, x2: c.x + 210, z2: c.z - 115, width: 12, lanes: 2, name: `${c.name} North Ave` },
     { x1: c.x - 210, z1: c.z + 115, x2: c.x + 210, z2: c.z + 115, width: 12, lanes: 2, name: `${c.name} South Ave` },
     { x1: c.x - 115, z1: c.z - 210, x2: c.x - 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} West St` },
     { x1: c.x + 115, z1: c.z - 210, x2: c.x + 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} East St` },
   ]),
+
+  // 8. Kotoka Spaceport Pad Road & International Continental Highways
+  { x1: 480, z1: -245, x2: 590, z2: -245, width: 24, lanes: 2, name: 'Black Star Spaceport Launch Apron' },
+  { x1: -10800, z1: -9000, x2: 10800, z2: -9000, width: 16, lanes: 2, name: 'Northern Hemisphere Express' },
+  { x1: -10800, z1: -7400, x2: 10800, z2: -7400, width: 16, lanes: 2, name: 'Trans-Atlantic & Asia Corridor' },
+  { x1: -10800, z1: -5600, x2: -5900, z2: -5600, width: 16, lanes: 2, name: 'Americas-West Corridor' },
+  { x1: 5900, z1: -5600, x2: 10800, z2: -5600, width: 16, lanes: 2, name: 'Sahara-Middle East Express' },
+  { x1: -10800, z1: 1200, x2: -5900, z2: 1200, width: 16, lanes: 2, name: 'West Africa Atlantic Hwy' },
+  { x1: 5900, z1: 1200, x2: 10800, z2: 1200, width: 16, lanes: 2, name: 'Pan-African East Highway' },
+  { x1: -10800, z1: 3200, x2: -5900, z2: 3200, width: 16, lanes: 2, name: 'South Atlantic Causeway' },
+  { x1: 5900, z1: 3200, x2: 10800, z2: 3200, width: 16, lanes: 2, name: 'Indian Ocean Express' },
+  { x1: -10800, z1: 5600, x2: -5900, z2: 5600, width: 16, lanes: 2, name: 'UK-Europe Southern Express' },
+  { x1: -10800, z1: 7400, x2: 10800, z2: 7400, width: 16, lanes: 2, name: 'Euro-Cape-Pacific Boulevard' },
+  { x1: -10800, z1: 9000, x2: 10800, z2: 9000, width: 16, lanes: 2, name: 'Southern Continental Highway' },
+  { x1: -9000, z1: -10800, x2: -9000, z2: 10800, width: 16, lanes: 2, name: 'Western Americas-Dakar Spine' },
+  { x1: -7400, z1: -10800, x2: -7400, z2: 10800, width: 16, lanes: 2, name: 'Atlantic London-Paris-NYC Hwy' },
+  { x1: 7400, z1: -10800, x2: 7400, z2: 10800, width: 16, lanes: 2, name: 'Cairo-Lagos-Joburg Spine' },
+  { x1: 9000, z1: -10800, x2: 9000, z2: 10800, width: 16, lanes: 2, name: 'Tokyo-Dubai-Sydney Spine' },
 ];
 
 export const STUNT_RAMPS: StuntRamp[] = [
@@ -1336,31 +1477,47 @@ export function createWorldBuildings(): BuildingCollider[] {
     [0xfef9c3, 0xa16207],
   ];
 
-  SATELLITE_CITIES.forEach((city, idx) => {
+  ALL_SATELLITE_CITIES.forEach((city, idx) => {
     const cx = city.x;
     const cz = city.z;
     const bY = baseTerrainHeightAt(cx, cz);
 
-    // 1. Iconic City Church (enterable sanctuary to heal/relax & calm heat)
-    addB({
-      id: `${city.id}-church`,
-      minX: cx + 22,
-      maxX: cx + 68,
-      minZ: cz - 78,
-      maxZ: cz - 32,
-      baseY: bY,
-      height: 17,
-      style: 'church',
-      color: 0xf8fafc,
-      accentColor: city.biome === 'savanna' ? 0xd97706 : city.biome === 'forest' ? 0x16a34a : 0x0ea5e9,
-      label: `${city.name} Grace Cathedral`,
-      enterable: true,
-      shopType: 'church',
-      doorX: cx + 16,
-      doorZ: cz - 55,
-    });
+    // 1. Iconic City Church / Mosque / Launchpad Tower
+    if (city.isSpaceport) {
+      addB({
+        id: `${city.id}-launchpad`,
+        minX: cx + 22,
+        maxX: cx + 52,
+        minZ: cz - 46,
+        maxZ: cz - 14,
+        baseY: bY,
+        height: 24,
+        style: 'launchpad',
+        color: 0xe2e8f0,
+        accentColor: 0xf59e0b,
+        label: `${city.name} Launch Complex`,
+      });
+    } else {
+      addB({
+        id: `${city.id}-church`,
+        minX: cx + 22,
+        maxX: cx + 68,
+        minZ: cz - 78,
+        maxZ: cz - 32,
+        baseY: bY,
+        height: 17,
+        style: 'church',
+        color: 0xf8fafc,
+        accentColor: city.biome === 'savanna' ? 0xd97706 : city.biome === 'forest' ? 0x16a34a : 0x0ea5e9,
+        label: `${city.name} Grace Cathedral`,
+        enterable: true,
+        shopType: 'church',
+        doorX: cx + 16,
+        doorZ: cz - 55,
+      });
+    }
 
-    // 2. Enterable Regional Restaurant / Chopbar OR Commercial Bank / Armory
+    // 2. Enterable Regional Restaurant OR Commercial Bank / Armory
     const useBank = idx % 3 === 1;
     const useArmory = idx % 4 === 2;
     addB({
@@ -1388,8 +1545,8 @@ export function createWorldBuildings(): BuildingCollider[] {
       minZ: cz - 82,
       maxZ: cz - 26,
       baseY: bY,
-      height: useBank ? 34 : 26,
-      style: useBank ? 'skyscraper' : city.biome === 'savanna' ? 'mosque' : 'artdeco',
+      height: useBank ? 36 : city.country && city.country !== 'Ghana' ? 32 : 26,
+      style: useBank || (city.country && city.country !== 'Ghana') ? 'skyscraper' : city.biome === 'savanna' ? 'mosque' : 'artdeco',
       color: useBank ? 0x3b4d63 : 0xfde68a,
       accentColor: useBank ? 0xf59e0b : 0xef4444,
       label: useBank ? `${city.name} Commercial Bank` : useArmory ? `${city.name} Tactical Post` : `${city.name} Civic Plaza`,
@@ -1407,11 +1564,11 @@ export function createWorldBuildings(): BuildingCollider[] {
       minZ: cz + 24,
       maxZ: cz + 78,
       baseY: bY,
-      height: idx % 2 === 0 ? 12 : 30,
-      style: idx % 2 === 0 ? 'market' : 'skyscraper',
-      color: idx % 2 === 0 ? 0xc2410c : 0x475569,
+      height: idx % 2 === 0 && !city.country ? 12 : 34,
+      style: idx % 2 === 0 && !city.country ? 'market' : 'skyscraper',
+      color: idx % 2 === 0 && !city.country ? 0xc2410c : 0x475569,
       accentColor: 0xfacc15,
-      label: `${city.name} Central Market`,
+      label: `${city.name} Central Plaza`,
     });
 
     // 4. Eight Residential Neighborhood Houses flanking the town loop roads (cx±115, cz±115)
@@ -1441,6 +1598,21 @@ export function createWorldBuildings(): BuildingCollider[] {
         label: hi === 7 && idx % 2 === 1 ? `${city.name} Chapel` : `${city.name} Residence`,
       });
     });
+  });
+
+  // Black Star Orbital Spaceport Gantry beside Kotoka Airport
+  addB({
+    id: 'kotoka-spaceport-gantry',
+    minX: 540,
+    maxX: 562,
+    minZ: -272,
+    maxZ: -248,
+    baseY: 0.14,
+    height: 26,
+    style: 'launchpad',
+    color: 0xe2e8f0,
+    accentColor: 0xf59e0b,
+    label: 'Black Star Spaceport Launchpad',
   });
 
   return buildings;
@@ -1545,8 +1717,8 @@ export function createWorldProps(): PropCollider[] {
     }
   }
 
-  // Props across all 50 Expanded Cities (biome trees, market stalls, MoMo kiosks)
-  for (const city of SATELLITE_CITIES) {
+  // Props across all Ghana + International Cities (biome trees, market stalls, kiosks)
+  for (const city of ALL_SATELLITE_CITIES) {
     const treeKind: PropCollider['kind'] =
       city.biome === 'savanna' ? 'baobab' : city.biome === 'volta' ? 'pine' : 'palm';
 
@@ -1673,6 +1845,21 @@ export function createInitialVehicles(): VehicleState[] {
     make('traf-tema-1', 'cruiser', 363.5, 220, 0, true, false, 13, true, 'civilian'),
     make('traf-tema-gps', 'interceptor', 120, 160, Math.PI / 2, true, false, 14, true, 'police'),
     make('traf-aburi-1', 'banshee', 356.5, -180, Math.PI, true, false, 15, true, 'civilian'),
+
+    // Rideable Orbital Launch Rockets at Ghana & International Spaceports
+    make('rocket-kotoka', 'rocket', 575, -245, 0),
+    make('rocket-usa', 'rocket', -8965, -8985, 0),
+    make('rocket-paris', 'rocket', -7365, 7415, 0),
+    make('rocket-tokyo', 'rocket', 9035, -7385, 0),
+
+    // Parked Showcase Vehicles & Aviation in Major International Hubs
+    make('nyc-taxi', 'taxi', -7406, -7390, 0),
+    make('nyc-cheetah', 'cheetah', -7392, -7410, Math.PI),
+    make('tokyo-superbike', 'superbike', 8992, -7392, 0),
+    make('london-banshee', 'banshee', -7392, 5608, 0),
+    make('lagos-trotro', 'trotro', 7406, 1208, 0),
+    make('dubai-cheetah', 'cheetah', 9006, -5590, 0),
+    make('nairobi-cruiser', 'cruiser', 9006, 1208, 0),
   ];
 }
 
@@ -1752,8 +1939,8 @@ export function baseTerrainHeightAt(x: number, z: number): number {
     }
 
     let inSatellitePlaza = false;
-    for (let i = 0; i < SATELLITE_CITIES.length; i++) {
-      const c = SATELLITE_CITIES[i];
+    for (let i = 0; i < ALL_SATELLITE_CITIES.length; i++) {
+      const c = ALL_SATELLITE_CITIES[i];
       if (Math.abs(x - c.x) <= 218 && Math.abs(z - c.z) <= 218) {
         inSatellitePlaza = true;
         break;
@@ -1869,9 +2056,64 @@ export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: 
   return { pitch, roll };
 }
 
-export function getDistrictName(x: number, z: number): string {
+export function getDistrictDetails(x: number, z: number): { district: string; country: string } {
   // Core 6 metropolitan areas (exact district precision)
+  if (x >= -620 && x <= 620 && z >= -720 && z <= 570) {
+    if (x >= 530 && x <= 610 && z >= -285 && z <= -205) return { district: 'Black Star Spaceport · Accra', country: 'Ghana' };
+    if (x >= 200 && x <= 285 && Math.abs(z - -30) < 18) return { district: 'Volta Boat Marina · Adomi', country: 'Ghana' };
+    if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return { district: 'Adomi Bridge · Volta', country: 'Ghana' };
+    if (
+      (x >= 445 && x <= 530 && z >= -295 && z <= 220) ||
+      (x >= 355 && x <= 445 && z >= -110 && z <= 140)
+    ) {
+      return { district: 'Kotoka Int. Airport · Accra', country: 'Ghana' };
+    }
+    if (x >= -605 && x <= -495 && z >= 65 && z <= 440) return { district: 'Kumasi Int. Airport', country: 'Ghana' };
+    if (x >= -305 && x <= -195 && z >= -710 && z <= -310) return { district: 'Tamale Int. Airport', country: 'Ghana' };
+    if (x >= 285 && z < 120) return { district: 'Aburi Highlands', country: 'Ghana' };
+    if (x >= 285 && z >= 120) return { district: 'Tema Industrial City', country: 'Ghana' };
+    if (z <= -240) {
+      if (z <= -430) return { district: 'Tamale Central', country: 'Ghana' };
+      return { district: 'Tamale Savanna', country: 'Ghana' };
+    }
+    if (x <= -210 && z >= 230) {
+      if (x <= -380) return { district: 'Takoradi Market Circle', country: 'Ghana' };
+      return { district: 'Takoradi Metro', country: 'Ghana' };
+    }
+    if (x <= -210) {
+      if (x <= -385 && Math.abs(z) < 95) return { district: 'Kejetia · Kumasi', country: 'Ghana' };
+      if (x <= -420 && z < -80) return { district: 'Manhyia · Kumasi', country: 'Ghana' };
+      return { district: 'Adum · Kumasi', country: 'Ghana' };
+    }
+    if (x >= 70 && Math.abs(z) < 60) return { district: 'Independence Sq · Accra', country: 'Ghana' };
+    if (x >= -110 && x <= -20 && z >= 45 && z <= 130) return { district: 'Makola Market · Accra', country: 'Ghana' };
+    if (x >= -115 && x <= 30) return { district: 'Osu Oxford St · Accra', country: 'Ghana' };
+    if (x >= -190 && x < -115) return { district: 'Circle Central · Accra', country: 'Ghana' };
+    return { district: 'Greater Accra Metro', country: 'Ghana' };
+  }
+
+  // Nearest of all Ghana + International cities
+  let nearest: CityTeleportTarget = WORLD_CITIES[0];
+  let bestDistSq = Infinity;
+  for (let i = 0; i < WORLD_CITIES.length; i++) {
+    const c = WORLD_CITIES[i];
+    const dSq = (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      nearest = c;
+    }
+  }
+  const country = nearest.country ?? 'Ghana';
+  if (bestDistSq <= 420 * 420) {
+    return { district: nearest.name, country };
+  }
+  return { district: `${nearest.name} Highway`, country };
+}
+
+export function getDistrictName(x: number, z: number): string {
+  // Keep exact historical return strings inside core Ghana
   if (x >= -620 && x <= 580 && z >= -720 && z <= 570) {
+    if (x >= 530 && x <= 610 && z >= -285 && z <= -205) return 'Black Star Spaceport · Accra';
     if (x >= 200 && x <= 285 && Math.abs(z - -30) < 18) return 'Volta Boat Marina · Adomi';
     if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return 'Adomi Bridge · Volta';
     if (
@@ -1904,21 +2146,7 @@ export function getDistrictName(x: number, z: number): string {
     return 'Greater Accra Metro';
   }
 
-  // Nearest of the 56 named cities across the 13km Open World
-  let nearest: CityTeleportTarget = WORLD_CITIES[0];
-  let bestDistSq = Infinity;
-  for (let i = 0; i < WORLD_CITIES.length; i++) {
-    const c = WORLD_CITIES[i];
-    const dSq = (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z);
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      nearest = c;
-    }
-  }
-  if (bestDistSq <= 420 * 420) {
-    return `${nearest.name} · ${nearest.region.split(' · ')[0]}`;
-  }
-  return `${nearest.name} Highway`;
+  return getDistrictDetails(x, z).district;
 }
 
 // Fast overflow-safe Spatial Hash Grid so collision queries stay O(1) across 700+ buildings and 800+ props
@@ -2485,6 +2713,7 @@ export function stepVehiclePhysics(
   buildings: BuildingCollider[],
   props: PropCollider[] = [],
   spatial?: SpatialIndex,
+  heightFn: (x: number, z: number) => number = groundHeightAt,
 ): { crashed: boolean; speedMph: number } {
   const { spec } = v;
   const clampedDt = Math.min(dt, 0.05);
@@ -2502,8 +2731,21 @@ export function stepVehiclePhysics(
   v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, 12 * clampedDt);
 
   const isWatercraft = Boolean(spec.isWatercraft);
-  const isAirborneAircraft = Boolean(spec.isAircraft && v.y > groundHeightAt(v.x, v.z) + 0.55);
-  const slope = isAirborneAircraft || isWatercraft ? { pitch: 0, roll: 0 } : terrainSlopeAt(v.x, v.z, v.heading);
+  const isAirborneAircraft = Boolean(spec.isAircraft && v.y > heightFn(v.x, v.z) + 0.55);
+  let slope = { pitch: 0, roll: 0 };
+  if (!isAirborneAircraft && !isWatercraft) {
+    const step = 1.4;
+    const sinH = Math.sin(v.heading);
+    const cosH = Math.cos(v.heading);
+    const hFwd = heightFn(v.x + sinH * step, v.z + cosH * step);
+    const hBack = heightFn(v.x - sinH * step, v.z - cosH * step);
+    const hRight = heightFn(v.x + cosH * step, v.z - sinH * step);
+    const hLeft = heightFn(v.x - cosH * step, v.z + sinH * step);
+    slope = {
+      pitch: Math.atan2(hBack - hFwd, step * 2),
+      roll: Math.atan2(hLeft - hRight, step * 2),
+    };
+  }
   const slopeAccel = isAirborneAircraft || isWatercraft ? 0 : -Math.sin(slope.pitch) * 9.5;
   if (isWatercraft) {
     const pitchTarget = -Math.max(-1, Math.min(1, v.speed / 28)) * 0.08;
@@ -2755,4 +2997,422 @@ export function computeStreetRouteWaypoints(
   waypoints.push({ x: targetX, z: targetZ });
   return waypoints;
 }
+
+// ============================================================================
+// ORBITAL ISS STATION & LUNAR MOON COLONY WORLD GENERATORS
+// ============================================================================
+
+export const ISS_BOUNDS = {
+  minX: -24,
+  maxX: 24,
+  minZ: -12,
+  maxZ: 12,
+};
+
+export function createIssBuildings(): BuildingCollider[] {
+  // Perimeter airlocks & structural console pillars keeping astronauts & players safely on deck
+  return [
+    { id: 'iss-core-console', minX: -2.2, maxX: 2.2, minZ: -5.5, maxZ: -2.6, height: 1.8, style: 'modern', color: 0xe2e8f0, accentColor: 0x38bdf8, label: 'ISS Telemetry Deck' },
+    { id: 'iss-hab-rack-w', minX: -18, maxX: -12, minZ: -11, maxZ: -7.5, height: 3.2, style: 'modern', color: 0xf8fafc, accentColor: 0xf59e0b, label: 'Columbus Science Lab' },
+    { id: 'iss-hab-rack-e', minX: 12, maxX: 18, minZ: -11, maxZ: -7.5, height: 3.2, style: 'modern', color: 0xf8fafc, accentColor: 0x22c55e, label: 'Kibo Experiment Module' },
+    { id: 'iss-dock-ring', minX: -3.2, maxX: 3.2, minZ: 7.5, maxZ: 11.4, height: 2.2, style: 'launchpad', color: 0xe2e8f0, accentColor: 0x38bdf8, label: 'Orbital Return Airlock' },
+  ];
+}
+
+export const MOON_BOUNDS = {
+  minX: -1400,
+  maxX: 1400,
+  minZ: -1400,
+  maxZ: 1400,
+};
+
+export const MOON_CITIES: CityTeleportTarget[] = [
+  {
+    id: 'moon-tranquility',
+    name: 'Tranquility Moon City',
+    country: 'Lunar Colony',
+    region: 'Mare Tranquillitatis · Capital',
+    biome: 'savanna',
+    color: '#38bdf8',
+    x: 0,
+    z: 0,
+    heading: 0,
+    description: 'Pressurized geodesic bio-domes, lunar cantina, rovers & friendly alien citizens.',
+  },
+  {
+    id: 'moon-artemis',
+    name: 'Artemis Bio-Dome',
+    country: 'Lunar Colony',
+    region: 'Crater Basin West',
+    biome: 'forest',
+    color: '#22c55e',
+    x: -480,
+    z: -320,
+    heading: 0,
+    description: 'Lush oxygen garden domes, science armory & pressurized lunar apartments.',
+  },
+  {
+    id: 'moon-xenon',
+    name: 'Xenon Alien Citadel',
+    country: 'Alien Sector',
+    region: 'Crystal Ridge East',
+    biome: 'coast',
+    color: '#a855f7',
+    x: 480,
+    z: -320,
+    heading: Math.PI,
+    description: 'Luminous alien crystal spires, hover-saucer landing pads & Xenon traders.',
+  },
+  {
+    id: 'moon-tycho-spaceport',
+    name: 'Tycho Lunar Spaceport',
+    country: 'Lunar Colony',
+    region: 'South Crater · Launchpad',
+    biome: 'savanna',
+    color: '#f59e0b',
+    x: 0,
+    z: 480,
+    heading: Math.PI,
+    description: 'Lunar Return Rocket Complex — board the rocket here to return to ISS or Earth!',
+    isSpaceport: true,
+  },
+];
+
+export const MOON_ROADS: RoadSegment[] = [
+  { x1: -720, z1: 0, x2: 720, z2: 0, width: 14, lanes: 2, name: 'Tranquility Lunar Causeway' },
+  { x1: 0, z1: -560, x2: 0, z2: 640, width: 14, lanes: 2, name: 'Apollo-Tycho Meridian Track' },
+  { x1: -480, z1: -440, x2: -480, z2: 120, width: 12, lanes: 2, name: 'Artemis Rover Loop West' },
+  { x1: 480, z1: -440, x2: 480, z2: 120, width: 12, lanes: 2, name: 'Xenon Crystal Boulevard' },
+  { x1: -580, z1: -320, x2: 580, z2: -320, width: 12, lanes: 2, name: 'Northern Crater Rimway' },
+  { x1: -140, z1: 480, x2: 140, z2: 480, width: 16, lanes: 2, name: 'Tycho Rocket Apron' },
+];
+
+export function moonGroundHeightAt(x: number, z: number): number {
+  // Keep colony plazas & tracks smooth for driving Rovers and walking
+  for (const c of MOON_CITIES) {
+    if (Math.abs(x - c.x) <= 135 && Math.abs(z - c.z) <= 135) return 0.14;
+  }
+  for (const r of MOON_ROADS) {
+    if (r.x1 === r.x2 && Math.abs(x - r.x1) <= r.width * 0.7 && z >= Math.min(r.z1, r.z2) && z <= Math.max(r.z1, r.z2)) {
+      return 0.14;
+    }
+    if (r.z1 === r.z2 && Math.abs(z - r.z1) <= r.width * 0.7 && x >= Math.min(r.x1, r.x2) && x <= Math.max(r.x1, r.x2)) {
+      return 0.14;
+    }
+  }
+  // Undulating lunar crater bowls & regolith ridges
+  let h = 0.25 + Math.sin(x * 0.014) * 1.4 + Math.cos(z * 0.016) * 1.4;
+  const craters: Array<[number, number, number, number]> = [
+    [-260, 220, 95, 5.5],
+    [290, 240, 110, 6.2],
+    [-250, -580, 130, 7.0],
+    [270, -590, 100, 5.8],
+    [-760, -80, 140, 7.5],
+    [760, 90, 125, 6.8],
+  ];
+  for (const [cx, cz, rad, depth] of craters) {
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < rad * 1.25) {
+      const t = d / rad;
+      if (t < 0.85) {
+        h -= depth * (1 - (t / 0.85) * (t / 0.85));
+      } else {
+        const rimT = 1 - Math.abs(t - 1.0) / 0.25;
+        h += Math.max(0, rimT) * (depth * 0.55);
+      }
+    }
+  }
+  return h;
+}
+
+export function createMoonBuildings(): BuildingCollider[] {
+  const b: BuildingCollider[] = [
+    // Tranquility Moon City (0, 0) — Mirrors Earth's shops + bio-domes!
+    {
+      id: 'moon-dome-central',
+      minX: -66,
+      maxX: -22,
+      minZ: -66,
+      maxZ: -22,
+      baseY: 0.14,
+      height: 19,
+      style: 'biodome',
+      color: 0xe2e8f0,
+      accentColor: 0x22c55e,
+      label: 'Tranquility Bio-Dome Garden',
+    },
+    {
+      id: 'moon-cantina',
+      minX: 22,
+      maxX: 62,
+      minZ: 22,
+      maxZ: 60,
+      baseY: 0.14,
+      height: 10,
+      style: 'diner',
+      color: 0xe2e8f0,
+      accentColor: 0x38bdf8,
+      label: 'Starlight Lunar Cantina',
+      enterable: true,
+      shopType: 'chopbar',
+      doorX: 16,
+      doorZ: 40,
+    },
+    {
+      id: 'moon-armory',
+      minX: -60,
+      maxX: -22,
+      minZ: 22,
+      maxZ: 60,
+      baseY: 0.14,
+      height: 14,
+      style: 'modern',
+      color: 0x334155,
+      accentColor: 0xa855f7,
+      label: 'Lunar Plasma & Gear Armory',
+      enterable: true,
+      shopType: 'armory',
+      doorX: -16,
+      doorZ: 40,
+    },
+    {
+      id: 'moon-bank',
+      minX: 22,
+      maxX: 64,
+      minZ: -66,
+      maxZ: -22,
+      baseY: 0.14,
+      height: 26,
+      style: 'skyscraper',
+      color: 0x475569,
+      accentColor: 0xfacc15,
+      label: 'Galactic Helium-3 Vault',
+      enterable: true,
+      shopType: 'bank',
+      doorX: 16,
+      doorZ: -42,
+    },
+    {
+      id: 'moon-safehouse',
+      minX: 22,
+      maxX: 62,
+      minZ: -120,
+      maxZ: -80,
+      baseY: 0.14,
+      height: 12,
+      style: 'villa',
+      color: 0xf1f5f9,
+      accentColor: 0x38bdf8,
+      label: 'Tranquility Commander Hab',
+      enterable: true,
+      shopType: 'safehouse',
+      doorX: 16,
+      doorZ: -100,
+    },
+
+    // Artemis Bio-Dome City (-480, -320)
+    {
+      id: 'artemis-dome-1',
+      minX: -545,
+      maxX: -495,
+      minZ: -385,
+      maxZ: -335,
+      baseY: 0.14,
+      height: 21,
+      style: 'biodome',
+      color: 0xe2e8f0,
+      accentColor: 0x10b981,
+      label: 'Artemis Oxygen Bio-Dome',
+    },
+    {
+      id: 'artemis-dome-2',
+      minX: -465,
+      maxX: -415,
+      minZ: -305,
+      maxZ: -255,
+      baseY: 0.14,
+      height: 18,
+      style: 'biodome',
+      color: 0xe2e8f0,
+      accentColor: 0x38bdf8,
+      label: 'Artemis Hydroponics Pod',
+    },
+    {
+      id: 'artemis-hab',
+      minX: -545,
+      maxX: -495,
+      minZ: -305,
+      maxZ: -260,
+      baseY: 0.14,
+      height: 10,
+      style: 'house',
+      color: 0xf8fafc,
+      accentColor: 0x22c55e,
+      label: 'Artemis Crew Quarters',
+    },
+
+    // Xenon Alien Metropolis (480, -320)
+    {
+      id: 'xenon-spire-main',
+      minX: 495,
+      maxX: 540,
+      minZ: -385,
+      maxZ: -340,
+      baseY: 0.14,
+      height: 36,
+      style: 'alien-spire',
+      color: 0x312e81,
+      accentColor: 0x22d3ee,
+      label: 'Xenon Grand Obelisk',
+    },
+    {
+      id: 'xenon-spire-2',
+      minX: 420,
+      maxX: 462,
+      minZ: -385,
+      maxZ: -345,
+      baseY: 0.14,
+      height: 28,
+      style: 'alien-spire',
+      color: 0x581c87,
+      accentColor: 0x34d399,
+      label: 'Alien Resonance Tower',
+    },
+    {
+      id: 'xenon-dome',
+      minX: 495,
+      maxX: 545,
+      minZ: -305,
+      maxZ: -255,
+      baseY: 0.14,
+      height: 19,
+      style: 'biodome',
+      color: 0x1e1b4b,
+      accentColor: 0xa855f7,
+      label: 'Xenon Bioluminescent Sanctuary',
+    },
+
+    // Tycho Lunar Spaceport (0, 480)
+    {
+      id: 'tycho-launchpad',
+      minX: -44,
+      maxX: -18,
+      minZ: 432,
+      maxZ: 462,
+      baseY: 0.14,
+      height: 26,
+      style: 'launchpad',
+      color: 0xe2e8f0,
+      accentColor: 0xf59e0b,
+      label: 'Tycho Lunar Return Launchpad',
+    },
+    {
+      id: 'tycho-control',
+      minX: 24,
+      maxX: 62,
+      minZ: 432,
+      maxZ: 470,
+      baseY: 0.14,
+      height: 16,
+      style: 'modern',
+      color: 0xf1f5f9,
+      accentColor: 0xf59e0b,
+      label: 'Tycho Spaceport Control',
+    },
+  ];
+  return b;
+}
+
+export function createMoonProps(): PropCollider[] {
+  const props: PropCollider[] = [];
+  let pid = 0;
+  // Alien crystals, crater boulders, and glowing lunar road beacons
+  for (let i = -360; i <= 360; i += 120) {
+    if (Math.abs(i) < 60) continue;
+    props.push({ id: `m-beacon-${pid++}`, x: 11, z: i, radius: 0.5, height: 5.5, kind: 'beacon', label: 'Lunar Beacon' });
+    props.push({ id: `m-beacon-${pid++}`, x: i, z: -11, radius: 0.5, height: 5.5, kind: 'beacon', label: 'Lunar Beacon' });
+  }
+  const crystalSpots: Array<[number, number]> = [
+    [455, -280], [505, -265], [465, -355], [535, -310],
+    [-440, -355], [-525, -270], [88, 22], [-88, -22],
+    [160, 140], [-180, 160], [220, -180], [-210, -210],
+  ];
+  for (const [cx, cz] of crystalSpots) {
+    props.push({ id: `m-crystal-${pid++}`, x: cx, z: cz, radius: 0.9, height: 4.5, kind: 'crystal', label: 'Xenon Energy Crystal' });
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const r = 190 + (i % 4) * 145;
+    const bx = Math.round(Math.cos(a) * r);
+    const bz = Math.round(Math.sin(a) * r);
+    if (Math.abs(bx) < 25 || Math.abs(bz) < 25) continue;
+    props.push({ id: `m-rock-${pid++}`, x: bx, z: bz, radius: 1.5, height: 3.0, kind: 'boulder' });
+  }
+  props.push({ id: 'm-stall-1', x: 14, z: 16, radius: 1.4, height: 2.8, kind: 'stall', label: 'Moon Trader Stall' });
+  props.push({ id: 'm-stall-2', x: 465, z: -305, radius: 1.4, height: 2.8, kind: 'stall', label: 'Xenon Alien Bazaar' });
+  return props;
+}
+
+export function createMoonVehicles(): VehicleState[] {
+  const makeMoon = (id: string, kind: VehicleKind, x: number, z: number, heading: number): VehicleState => ({
+    id,
+    spec: VEHICLE_SPECS[kind],
+    x,
+    y: moonGroundHeightAt(x, z),
+    z,
+    vy: 0,
+    heading,
+    speed: 0,
+    lateralVel: 0,
+    angularVel: 0,
+    steerAngle: 0,
+    wheelSpin: 0,
+    pitchAngle: 0,
+    rollAngle: 0,
+    drifting: false,
+    isPlayerDriven: false,
+    isNpcTraffic: false,
+    isPoliceChaser: false,
+    headlightsOn: true,
+    sirenPhase: 0,
+    health: 150,
+    destroyed: false,
+    respawnTimer: 0,
+    hasDriver: false,
+    driverEliminated: true,
+    driverHp: 100,
+    driverPersonality: 'civilian',
+  });
+
+  return [
+    makeMoon('moon-rover-1', 'rover', 9, 10, 0),
+    makeMoon('moon-rover-2', 'rover', -470, -310, Math.PI / 2),
+    makeMoon('moon-ufo-1', 'ufo', -14, -12, 0),
+    makeMoon('moon-ufo-2', 'ufo', 470, -305, -Math.PI / 2),
+    makeMoon('rocket-moon-return', 'rocket', -2, 446, 0),
+  ];
+}
+
+export function getRealmLocationDetails(realm: WorldRealm, x: number, z: number): { district: string; country: string } {
+  if (realm === 'iss') {
+    return { district: 'ISS Orbital Station · Cupola & Truss', country: 'Low Earth Orbit' };
+  }
+  if (realm === 'moon') {
+    let nearest = MOON_CITIES[0];
+    let bestSq = Infinity;
+    for (const c of MOON_CITIES) {
+      const dSq = (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z);
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        nearest = c;
+      }
+    }
+    return {
+      district: bestSq <= 240 * 240 ? nearest.name : `${nearest.name} Crater Plains`,
+      country: nearest.country ?? 'Moon Colony',
+    };
+  }
+  return getDistrictDetails(x, z);
+}
+
 

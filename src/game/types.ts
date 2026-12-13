@@ -10,6 +10,8 @@ export type GraphicsQuality = 'fast' | 'balanced' | 'high';
 
 export type TutorialModeId = 'patrol-combat' | 'driving-pursuit' | 'heist-dining';
 
+export type WorldRealm = 'earth' | 'iss' | 'moon';
+
 export type VehicleKind =
   | 'banshee'
   | 'cheetah'
@@ -23,7 +25,10 @@ export type VehicleKind =
   | 'airplane'
   | 'jetliner'
   | 'boat'
-  | 'ship';
+  | 'ship'
+  | 'rocket'
+  | 'rover'
+  | 'ufo';
 
 export interface TargetHudInfo {
   id?: string | number;
@@ -231,6 +236,8 @@ export interface VehicleSpec {
   isMotorcycle?: boolean;
   isAircraft?: boolean;
   isWatercraft?: boolean;
+  isSpacecraft?: boolean;
+  spacecraftRole?: 'rocket' | 'rover' | 'ufo';
 }
 
 export interface VehicleState {
@@ -269,6 +276,7 @@ export type ShopType = 'armory' | 'safehouse' | 'club' | 'bank' | 'chopbar' | 'g
 export interface CityTeleportTarget {
   id: string;
   name: string;
+  country?: string;
   region: string;
   biome: 'coast' | 'forest' | 'volta' | 'savanna';
   color: string;
@@ -276,6 +284,7 @@ export interface CityTeleportTarget {
   z: number;
   heading: number;
   description: string;
+  isSpaceport?: boolean;
 }
 
 export interface BuildingCollider {
@@ -303,7 +312,10 @@ export interface BuildingCollider {
     | 'modern'
     | 'monument'
     | 'industrial'
-    | 'church';
+    | 'church'
+    | 'launchpad'
+    | 'biodome'
+    | 'alien-spire';
   color: number;
   accentColor: number;
   label?: string;
@@ -319,7 +331,7 @@ export interface PropCollider {
   z: number;
   radius: number;
   height: number;
-  kind: 'palm' | 'pine' | 'baobab' | 'boulder' | 'pole' | 'stall' | 'kiosk';
+  kind: 'palm' | 'pine' | 'baobab' | 'boulder' | 'pole' | 'stall' | 'kiosk' | 'crystal' | 'beacon';
   label?: string;
 }
 
@@ -370,10 +382,12 @@ export interface ActiveInteriorState {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  realm: WorldRealm;
   mode: 'onfoot' | 'driving';
   characterId: CharacterId;
   characterName: string;
   district: string;
+  country: string;
   timeOfDay: TimeOfDay;
   timeString: string;
   weather: 'clear' | 'rain' | 'storm';
@@ -390,9 +404,12 @@ export interface HudSnapshot {
   vehicleIsPolice: boolean;
   vehicleIsAircraft: boolean;
   vehicleIsWatercraft: boolean;
+  vehicleIsSpacecraft: boolean;
+  vehicleSpacecraftRole: 'rocket' | 'rover' | 'ufo' | null;
   vehicleAltitudeMeters: number;
   vehicleAutoHold: boolean;
   vehicleLandingMode: boolean;
+  rocketLaunching: boolean;
   isSwimming: boolean;
   vehicleSirenOn: boolean;
   vehicleHeadlightsOn: boolean;
@@ -400,6 +417,9 @@ export interface HudSnapshot {
   nearbyVehicleName: string | null;
   nearbyVehicleIsAircraft?: boolean;
   nearbyVehicleIsWatercraft?: boolean;
+  nearbyVehicleIsSpacecraft?: boolean;
+  nearbyVehicleIsRocket?: boolean;
+  nearbySpaceDestPrompt?: boolean;
   nearbyVehicleNeedsKill: boolean;
   enterableBuildingName: string | null;
   nearbyTraderName: string | null;
@@ -452,6 +472,7 @@ export interface HudSnapshot {
       destroyed: boolean;
       isAircraft?: boolean;
       isWatercraft?: boolean;
+      isSpacecraft?: boolean;
     }>;
     collectibles: Array<{ x: number; z: number }>;
     enterables: Array<{ x: number; z: number; shopType: ShopType; label: string }>;
