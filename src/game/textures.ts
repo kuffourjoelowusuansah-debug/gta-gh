@@ -5,6 +5,11 @@ export interface WorldTextureSet {
   asphaltBump: THREE.CanvasTexture;
   sidewalkMap: THREE.CanvasTexture;
   sandMap: THREE.CanvasTexture;
+  terrainMap: THREE.CanvasTexture;
+  terrainBump: THREE.CanvasTexture;
+  waterNormalMap: THREE.CanvasTexture;
+  stuccoBump: THREE.CanvasTexture;
+  runwayMap: THREE.CanvasTexture;
   skyscraperMap: THREE.CanvasTexture;
   skyscraperEmissive: THREE.CanvasTexture;
   skyscraperBump: THREE.CanvasTexture;
@@ -94,6 +99,120 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
     bumpCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
   const asphaltBump = configureTex(new THREE.CanvasTexture(bumpC), false, maxAniso, 5, 28);
+
+  // 1b. Organic Earth / Grass / Pebble Terrain Map & Bump
+  const [terC, terCtx] = makeCanvas(512, 512);
+  const [terBC, terBCtx] = makeCanvas(512, 512);
+  terCtx.fillStyle = '#dad4c8';
+  terCtx.fillRect(0, 0, 512, 512);
+  terBCtx.fillStyle = '#808080';
+  terBCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 240; i++) {
+    const px = Math.random() * 512;
+    const py = Math.random() * 512;
+    const rad = 14 + Math.random() * 34;
+    const warm = i % 2 === 0;
+    const g = terCtx.createRadialGradient(px, py, 2, px, py, rad);
+    g.addColorStop(0, warm ? 'rgba(186, 174, 150, 0.22)' : 'rgba(148, 166, 134, 0.22)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    terCtx.fillStyle = g;
+    terCtx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+  }
+  for (let i = 0; i < 14000; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const v = 178 + Math.floor(Math.random() * 64);
+    terCtx.fillStyle = `rgba(${v},${v - 4},${v - 10},0.48)`;
+    terCtx.fillRect(x, y, 2.2, 2.2);
+    const bv = 95 + Math.floor(Math.random() * 82);
+    terBCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    terBCtx.fillRect(x, y, 2, 2);
+  }
+  const terrainMap = configureTex(new THREE.CanvasTexture(terC), true, maxAniso, 48, 48);
+  const terrainBump = configureTex(new THREE.CanvasTexture(terBC), false, maxAniso, 48, 48);
+
+  // 1c. Seamless Periodic Tangent-Space Water Normal Map
+  const wnSize = 256;
+  const [wnC, wnCtx] = makeCanvas(wnSize, wnSize);
+  const wnImg = wnCtx.createImageData(wnSize, wnSize);
+  const wnData = wnImg.data;
+  const twoPi = Math.PI * 2;
+  for (let y = 0; y < wnSize; y++) {
+    const v = y / wnSize;
+    for (let x = 0; x < wnSize; x++) {
+      const u = x / wnSize;
+      // Periodic multi-wave height gradient (dx, dy)
+      const dx =
+        0.26 * Math.cos(twoPi * (u * 3 + v * 2)) +
+        0.18 * Math.cos(twoPi * (u * 5 - v * 4) + 1.1) +
+        0.14 * Math.sin(twoPi * (u * 9 + v * 6) + 0.7);
+      const dy =
+        0.26 * Math.cos(twoPi * (u * 2 - v * 3) + 0.4) +
+        0.18 * Math.sin(twoPi * (u * 4 + v * 5) + 2.2) +
+        0.14 * Math.cos(twoPi * (u * 7 - v * 8) + 1.6);
+      const nx = -dx;
+      const ny = -dy;
+      const nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      const idx = (y * wnSize + x) * 4;
+      wnData[idx] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+      wnData[idx + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+      wnData[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      wnData[idx + 3] = 255;
+    }
+  }
+  wnCtx.putImageData(wnImg, 0, 0);
+  const waterNormalMap = configureTex(new THREE.CanvasTexture(wnC), false, maxAniso, 10, 320);
+
+  // 1d. Fine Masonry / Stucco Bump Map
+  const [stC, stCtx] = makeCanvas(256, 256);
+  stCtx.fillStyle = '#808080';
+  stCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    stCtx.fillStyle = 'rgba(40,40,40,0.32)';
+    stCtx.fillRect(0, y, 256, 2);
+  }
+  for (let i = 0; i < 6500; i++) {
+    const v = 96 + Math.floor(Math.random() * 68);
+    stCtx.fillStyle = `rgb(${v},${v},${v})`;
+    stCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  const stuccoBump = configureTex(new THREE.CanvasTexture(stC), false, maxAniso, 3, 2);
+
+  // 1e. Airport Runway Tarmac with Threshold Piano Keys, Tire Skid Marks & Centerline
+  const [rwC, rwCtx] = makeCanvas(512, 512);
+  rwCtx.fillStyle = '#252a34';
+  rwCtx.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512; y += 32) {
+    rwCtx.fillStyle = 'rgba(15, 18, 26, 0.28)';
+    rwCtx.fillRect(0, y, 512, 1.5);
+  }
+  for (let i = 0; i < 9000; i++) {
+    const v = 30 + Math.floor(Math.random() * 26);
+    rwCtx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+    rwCtx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  // Rubber touchdown streaks near centerlanes
+  for (let s = 0; s < 16; s++) {
+    rwCtx.fillStyle = 'rgba(10, 12, 16, 0.35)';
+    const sx = 175 + Math.random() * 162;
+    rwCtx.fillRect(sx, Math.random() * 512, 6, 48 + Math.random() * 60);
+  }
+  // Solid outer white runway boundary lines
+  rwCtx.fillStyle = '#f8fafc';
+  rwCtx.fillRect(22, 0, 10, 512);
+  rwCtx.fillRect(480, 0, 10, 512);
+  // Crisp dashed white runway centerline
+  for (let y = 18; y < 512; y += 78) {
+    rwCtx.fillRect(249, y, 14, 46);
+  }
+  // Touchdown zone aiming bars
+  for (const bx of [136, 356]) {
+    rwCtx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+    rwCtx.fillRect(bx, 56, 20, 120);
+    rwCtx.fillRect(bx, 336, 20, 120);
+  }
+  const runwayMap = configureTex(new THREE.CanvasTexture(rwC), true, maxAniso, 1, 1);
 
   // 2. Limestone Sidewalk
   const [swC, swCtx] = makeCanvas(256, 256);
@@ -376,6 +495,11 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
     asphaltBump,
     sidewalkMap,
     sandMap,
+    terrainMap,
+    terrainBump,
+    waterNormalMap,
+    stuccoBump,
+    runwayMap,
     skyscraperMap,
     skyscraperEmissive,
     skyscraperBump,
@@ -395,6 +519,11 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
       asphaltBump.dispose();
       sidewalkMap.dispose();
       sandMap.dispose();
+      terrainMap.dispose();
+      terrainBump.dispose();
+      waterNormalMap.dispose();
+      stuccoBump.dispose();
+      runwayMap.dispose();
       skyscraperMap.dispose();
       skyscraperEmissive.dispose();
       skyscraperBump.dispose();

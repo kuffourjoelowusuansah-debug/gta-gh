@@ -7,6 +7,7 @@ export interface VehicleRig {
   wheels: THREE.Group[];
   frontSteerPivots: THREE.Group[];
   headlightMeshes: THREE.Mesh[];
+  headlightBeam?: THREE.Mesh;
   taillightMat: THREE.MeshStandardMaterial;
   paintMat: THREE.MeshPhysicalMaterial;
   sirenRed?: THREE.Mesh;
@@ -16,6 +17,25 @@ export interface VehicleRig {
   targetMarker?: THREE.Group;
   lockMarker?: THREE.Group;
   propeller?: THREE.Group;
+}
+
+function createHeadlightBeamMesh(forwardZ: number, width: number, length: number): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(width, length);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.16,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -7,
+    polygonOffsetUnits: -7,
+  });
+  const beam = new THREE.Mesh(geo, mat);
+  beam.position.set(0, 0.13, forwardZ + length * 0.5);
+  beam.visible = false;
+  return beam;
 }
 
 export interface CharacterRig {
@@ -286,6 +306,8 @@ export function createVehicleMesh(
     wheels.push(rearWheelSpin);
 
     root.add(createContactShadowDisc(shadowTex, 0.44, halfL * 0.88, 0.54));
+    const headlightBeam = createHeadlightBeamMesh(halfL * 0.85, 1.9, 6.2);
+    root.add(headlightBeam);
 
     const targetMarker = createTargetMarker(2.2);
     root.add(targetMarker);
@@ -297,6 +319,7 @@ export function createVehicleMesh(
       wheels,
       frontSteerPivots,
       headlightMeshes,
+      headlightBeam,
       taillightMat,
       paintMat,
       driverHead,
@@ -995,6 +1018,16 @@ export function createVehicleMesh(
   tailBar.position.set(0, trunkY - 0.13, -halfL - 0.01);
   chassisGroup.add(tailBar);
 
+  // Side wing mirrors & chrome dual exhaust pipes
+  for (const side of [-1, 1]) {
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.12), darkTrimMat);
+    mirror.position.set(side * (halfW + 0.06), hoodY + 0.12, halfL * 0.18);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.24, 8), chromeMat);
+    pipe.rotation.x = Math.PI / 2;
+    pipe.position.set(side * (halfW * 0.55), groundClearance + 0.06, -halfL - 0.05);
+    chassisGroup.add(mirror, pipe);
+  }
+
   let sirenRed: THREE.Mesh | undefined;
   let sirenBlue: THREE.Mesh | undefined;
   if (spec.isPolice) {
@@ -1053,6 +1086,8 @@ export function createVehicleMesh(
   }
 
   root.add(createContactShadowDisc(shadowTex, spec.width * 0.68, spec.length * 0.58, 0.58));
+  const headlightBeam = createHeadlightBeamMesh(halfL + 0.05, spec.width * 1.95, 8.6);
+  root.add(headlightBeam);
 
   const targetMarker = createTargetMarker(spec.height + 0.95);
   root.add(targetMarker);
@@ -1064,6 +1099,7 @@ export function createVehicleMesh(
     wheels,
     frontSteerPivots,
     headlightMeshes,
+    headlightBeam,
     taillightMat,
     paintMat,
     sirenRed,
@@ -1501,54 +1537,79 @@ export function createBuildingGroup(
   };
 
   if (b.style === 'house') {
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
-    const wallMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.62 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, bumpMap: textures.stuccoBump, bumpScale: 0.06, roughness: 0.88 });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: b.color,
+      bumpMap: textures.stuccoBump,
+      bumpScale: 0.045,
+      roughness: 0.68,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
     const roofMat = new THREE.MeshStandardMaterial({
       color: b.accentColor,
       map: textures.terracottaMap,
-      roughness: 0.68,
+      roughness: 0.66,
     });
     const winMat = new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.52,
-      roughness: 0.25,
+      emissiveIntensity: 0.48,
+      roughness: 0.2,
+      metalness: 0.15,
     });
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.38 });
 
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.7, d * 0.96), stoneMat);
-    plinth.position.y = 0.35;
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.75, d * 0.96), stoneMat);
+    plinth.position.y = 0.375;
     const wallH = Math.max(3.6, b.height * 0.64);
     const body = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, wallH, d * 0.88), wallMat);
-    body.position.y = 0.7 + wallH * 0.5;
+    body.position.y = 0.75 + wallH * 0.5;
     body.castShadow = !isSoftwareGl;
     body.receiveShadow = true;
 
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.7, Math.max(2.6, b.height * 0.44), 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 0.7 + wallH + Math.max(1.3, b.height * 0.22);
+    const eaveTrim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.93, 0.24, d * 0.93), trimMat);
+    eaveTrim.position.y = 0.75 + wallH;
 
-    const winBand = new THREE.Mesh(new THREE.BoxGeometry(w * 0.895, 1.35, d * 0.6), winMat);
-    winBand.position.y = 0.7 + wallH * 0.56;
-    const door = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, 2.35, d * 0.895), woodMat);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, Math.max(2.6, b.height * 0.44), 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 0.82 + wallH + Math.max(1.3, b.height * 0.22);
+
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 1.56, d * 0.64), trimMat);
+    winFrame.position.y = 0.75 + wallH * 0.56;
+    const winBand = new THREE.Mesh(new THREE.BoxGeometry(w * 0.91, 1.3, d * 0.58), winMat);
+    winBand.position.y = 0.75 + wallH * 0.56;
+
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.2, 2.55, d * 0.905), trimMat);
+    doorFrame.position.set(0, 1.95, 0);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, 2.35, d * 0.915), woodMat);
     door.position.set(0, 1.85, 0);
 
     const veranda = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, 0.22, d * 0.98), roofMat);
-    veranda.position.y = 3.2;
+    veranda.position.y = 3.25;
 
-    group.add(plinth, body, roof, winBand, door, veranda);
+    // Rooftop poly water tank (signature West African residential detail)
+    const waterTank = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.58, 1.05, 10), tankMat);
+    waterTank.position.set(w * 0.26, 0.75 + wallH + 0.55, -d * 0.24);
+
+    group.add(plinth, body, eaveTrim, roof, winFrame, winBand, doorFrame, door, veranda, waterTank);
     addDoorMarker();
     return group;
   }
 
   if (b.style === 'church') {
-    const creamMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.55 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
+    const creamMat = new THREE.MeshStandardMaterial({
+      color: b.color,
+      bumpMap: textures.stuccoBump,
+      bumpScale: 0.05,
+      roughness: 0.58,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.52 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: b.accentColor,
       emissive: b.accentColor,
-      emissiveIntensity: 0.88,
-      roughness: 0.2,
+      emissiveIntensity: 0.85,
+      roughness: 0.18,
     });
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
@@ -1557,7 +1618,7 @@ export function createBuildingGroup(
       metalness: 0.85,
       roughness: 0.2,
     });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, bumpMap: textures.stuccoBump, bumpScale: 0.06, roughness: 0.82 });
 
     const steps = new THREE.Mesh(new THREE.BoxGeometry(w * 0.98, 0.8, d * 0.98), stoneMat);
     steps.position.y = 0.4;
@@ -1567,19 +1628,25 @@ export function createBuildingGroup(
     nave.castShadow = !isSoftwareGl;
     nave.receiveShadow = true;
 
-    const naveRoof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.62, 3.8, 4), roofMat);
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.35, d * 0.86), stoneMat);
+    cornice.position.y = 0.8 + naveH;
+
+    const naveRoof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.64, 3.8, 4), roofMat);
     naveRoof.rotation.y = Math.PI / 4;
     naveRoof.position.y = 0.8 + naveH + 1.9;
 
-    const stainedGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.835, naveH * 0.48, d * 0.56), glassMat);
+    const stainedGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.838, naveH * 0.48, d * 0.56), glassMat);
     stainedGlass.position.y = 0.8 + naveH * 0.55;
 
-    // Tall Bell Steeple & Spire with 3D Cross
+    // Tall Bell Steeple & Spire with Louvered Belfry + 3D Cross
     const towerW = Math.min(w, d) * 0.34;
     const towerH = Math.max(10.5, b.height * 0.88);
     const tower = new THREE.Mesh(new THREE.BoxGeometry(towerW, towerH, towerW), creamMat);
     tower.position.set(0, towerH * 0.5, 0);
     tower.castShadow = !isSoftwareGl;
+
+    const belfryRing = new THREE.Mesh(new THREE.BoxGeometry(towerW * 1.12, 1.1, towerW * 1.12), stoneMat);
+    belfryRing.position.set(0, towerH - 1.1, 0);
 
     const spire = new THREE.Mesh(new THREE.ConeGeometry(towerW * 0.72, 4.8, 4), roofMat);
     spire.rotation.y = Math.PI / 4;
@@ -1590,14 +1657,224 @@ export function createBuildingGroup(
     const crossBar = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.3, 0.3), goldMat);
     crossBar.position.set(0, towerH + 6.65, 0);
 
-    group.add(steps, nave, naveRoof, stainedGlass, tower, spire, crossVert, crossBar);
+    group.add(steps, nave, cornice, naveRoof, stainedGlass, tower, belfryRing, spire, crossVert, crossBar);
+    addDoorMarker();
+    return group;
+  }
+
+  if (b.style === 'modern') {
+    // International & Regional Airport Passenger Terminal (e.g. Kotoka Terminal 3)
+    const concourseMat = new THREE.MeshStandardMaterial({
+      color: b.color,
+      roughness: 0.38,
+      metalness: 0.42,
+    });
+    const wingRoofMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.58,
+      roughness: 0.24,
+      clearcoat: 0.6,
+    });
+    const curtainGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbae6fd,
+      map: textures.skyscraperMap,
+      emissive: 0xfef3c7,
+      emissiveMap: textures.skyscraperEmissive,
+      emissiveIntensity: 0.55,
+      metalness: 0.35,
+      roughness: 0.14,
+      clearcoat: 0.9,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: b.accentColor,
+      emissive: b.accentColor,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.32 });
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 2.4, 0.9, d + 2.4), steelMat);
+    plinth.position.y = 0.45;
+    plinth.receiveShadow = true;
+
+    const mainH = Math.max(9.5, b.height * 0.74);
+    const hallCore = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, mainH, d * 0.82), concourseMat);
+    hallCore.position.y = 0.9 + mainH * 0.5;
+    hallCore.castShadow = !isSoftwareGl;
+    hallCore.receiveShadow = true;
+
+    const glassCurtain = new THREE.Mesh(new THREE.BoxGeometry(w * 0.95, mainH * 0.76, d * 0.85), curtainGlassMat);
+    glassCurtain.position.y = 0.9 + mainH * 0.46;
+
+    // Iconic Sweeping Wing Roof Canopy & Accent Fascia
+    const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(w + 5.0, 1.15, d + 6.5), wingRoofMat);
+    roofDeck.position.y = 0.9 + mainH + 0.55;
+    roofDeck.castShadow = !isSoftwareGl;
+    const roofAccent = new THREE.Mesh(new THREE.BoxGeometry(w + 5.15, 0.34, d + 6.65), accentMat);
+    roofAccent.position.y = 0.9 + mainH + 0.15;
+
+    // Departure/Arrival Colonnade Pillars
+    const colCount = Math.max(3, Math.floor(d / 14));
+    for (let i = 0; i < colCount; i++) {
+      const czOff = -d * 0.38 + (i / Math.max(1, colCount - 1)) * (d * 0.76);
+      for (const sx of [-w * 0.5 - 1.3, w * 0.5 + 1.3]) {
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, mainH + 0.6, 8), wingRoofMat);
+        pillar.position.set(sx, 0.9 + (mainH + 0.6) * 0.5, czOff);
+        group.add(pillar);
+      }
+    }
+
+    // Two Elevated Boarding Jetbridges extending toward the Runway Apron side (+X)
+    for (const jz of [-d * 0.24, d * 0.24]) {
+      const jetway = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2.2, 2.4), wingRoofMat);
+      jetway.position.set(w * 0.5 + 4.1, 4.4, jz);
+      const jetDock = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 2.8), steelMat);
+      jetDock.position.set(w * 0.5 + 8.6, 4.3, jz);
+      const support = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 4.2, 8), steelMat);
+      support.position.set(w * 0.5 + 6.5, 2.1, jz);
+      group.add(jetway, jetDock, support);
+    }
+
+    group.add(plinth, hallCore, glassCurtain, roofDeck, roofAccent);
+    addDoorMarker();
+    return group;
+  }
+
+  if (b.style === 'monument') {
+    // Air Traffic Control Tower & Aviation Radar Spire
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: b.color,
+      bumpMap: textures.stuccoBump,
+      bumpScale: 0.04,
+      roughness: 0.62,
+    });
+    const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.68, roughness: 0.32 });
+    const cabGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.38,
+      metalness: 0.22,
+      roughness: 0.08,
+      clearcoat: 1.0,
+    });
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 2.8,
+    });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38 });
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 3.2, d * 0.94), darkSteelMat);
+    base.position.y = 1.6;
+    const shaftH = Math.max(18, b.height - 6.5);
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(w, d) * 0.24, Math.min(w, d) * 0.34, shaftH, 8),
+      concreteMat,
+    );
+    shaft.position.y = 3.2 + shaftH * 0.5;
+    shaft.castShadow = !isSoftwareGl;
+
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(w, d) * 0.48, Math.min(w, d) * 0.26, 2.4, 10),
+      darkSteelMat,
+    );
+    collar.position.y = 3.2 + shaftH + 1.0;
+
+    // Angled 360° Air Traffic Control Cab
+    const cab = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(w, d) * 0.58, Math.min(w, d) * 0.44, 3.2, 10),
+      cabGlassMat,
+    );
+    cab.position.y = 3.2 + shaftH + 3.6;
+
+    const cabRoof = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(w, d) * 0.62, Math.min(w, d) * 0.6, 0.7, 10),
+      whiteMat,
+    );
+    cabRoof.position.y = 3.2 + shaftH + 5.4;
+
+    const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 4.2, 8), darkSteelMat);
+    radarMast.position.y = 3.2 + shaftH + 7.6;
+    const radarDish = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.95, 0.45), whiteMat);
+    radarDish.position.y = 3.2 + shaftH + 9.4;
+
+    for (const bx of [-Math.min(w, d) * 0.5, Math.min(w, d) * 0.5]) {
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), beaconMat);
+      beacon.position.set(bx, 3.2 + shaftH + 5.9, 0);
+      group.add(beacon);
+    }
+
+    group.add(base, shaft, collar, cab, cabRoof, radarMast, radarDish);
+    addDoorMarker();
+    return group;
+  }
+
+  if (b.style === 'industrial') {
+    // Barrel-Vaulted Aviation Maintenance Hangar
+    const claddingMat = new THREE.MeshStandardMaterial({
+      color: b.color,
+      map: textures.containerMap,
+      roughness: 0.48,
+      metalness: 0.46,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: b.accentColor,
+      roughness: 0.42,
+      metalness: 0.55,
+    });
+    const bayMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+    const floodMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xfde68a,
+      emissiveIntensity: 2.1,
+    });
+
+    const wallH = Math.max(6.4, b.height * 0.62);
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, d), claddingMat);
+    hall.position.y = wallH * 0.5;
+    hall.castShadow = !isSoftwareGl;
+    hall.receiveShadow = true;
+
+    // Arched metal hangar roof along X or Z depending on longest side
+    const archGeo = new THREE.CylinderGeometry(
+      Math.min(w, d) * 0.5,
+      Math.min(w, d) * 0.5,
+      Math.max(w, d) + 0.6,
+      14,
+      1,
+      false,
+      0,
+      Math.PI,
+    );
+    if (w >= d) {
+      archGeo.rotateZ(Math.PI / 2);
+      archGeo.rotateX(-Math.PI / 2);
+    } else {
+      archGeo.rotateX(Math.PI / 2);
+      archGeo.rotateZ(Math.PI / 2);
+    }
+    const archRoof = new THREE.Mesh(archGeo, roofMat);
+    archRoof.position.y = wallH;
+    archRoof.scale.set(1, 0.55, 1);
+
+    const bayDoor = new THREE.Mesh(new THREE.BoxGeometry(w + 0.28, wallH * 0.78, d * 0.72), bayMat);
+    bayDoor.position.y = wallH * 0.39;
+    const bayLightBar = new THREE.Mesh(new THREE.BoxGeometry(w + 0.36, 0.32, d * 0.74), floodMat);
+    bayLightBar.position.y = wallH * 0.82;
+
+    group.add(hall, archRoof, bayDoor, bayLightBar);
     addDoorMarker();
     return group;
   }
 
   if (b.style === 'arch') {
     // Black Star Independence Arch Monument (Accra)
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      bumpMap: textures.stuccoBump,
+      bumpScale: 0.04,
+      roughness: 0.48,
+    });
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       emissive: 0xd97706,
@@ -1623,7 +1900,7 @@ export function createBuildingGroup(
 
   if (b.style === 'mosque') {
     // Tamale Central Mosque & Minarets
-    const creamMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.6 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: b.color, bumpMap: textures.stuccoBump, bumpScale: 0.045, roughness: 0.6 });
     const greenMat = new THREE.MeshStandardMaterial({ color: b.accentColor, roughness: 0.42 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.75, roughness: 0.25 });
 
@@ -1651,7 +1928,7 @@ export function createBuildingGroup(
   }
 
   if (b.style === 'market') {
-    const wallMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.7 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: b.color, bumpMap: textures.stuccoBump, bumpScale: 0.05, roughness: 0.7 });
     const kenteMat = new THREE.MeshStandardMaterial({ map: textures.kenteMap, roughness: 0.65 });
     const roofMat = new THREE.MeshStandardMaterial({ color: b.accentColor, roughness: 0.5 });
 
@@ -1669,7 +1946,7 @@ export function createBuildingGroup(
   }
 
   if (b.style === 'palace') {
-    const creamMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.55 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: b.color, bumpMap: textures.stuccoBump, bumpScale: 0.045, roughness: 0.55 });
     const kenteMat = new THREE.MeshStandardMaterial({ map: textures.kenteMap, roughness: 0.55 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.72, roughness: 0.24 });
 
@@ -1709,7 +1986,7 @@ export function createBuildingGroup(
 
   if (b.style === 'lodge') {
     const timberMat = new THREE.MeshStandardMaterial({ map: textures.woodDeckMap, color: 0xc29b6f, roughness: 0.8 });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, bumpMap: textures.stuccoBump, bumpScale: 0.06, roughness: 0.9 });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
     const winMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.75 });
     const foundation = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 2.2, d + 0.8), stoneMat);
@@ -1728,7 +2005,7 @@ export function createBuildingGroup(
   }
 
   if (b.style === 'diner') {
-    const stuccoMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.55 });
+    const stuccoMat = new THREE.MeshStandardMaterial({ color: b.color, bumpMap: textures.stuccoBump, bumpScale: 0.045, roughness: 0.55 });
     const trimMat = new THREE.MeshStandardMaterial({
       color: b.accentColor,
       emissive: b.accentColor,
@@ -1829,17 +2106,24 @@ export function createBuildingGroup(
   }
 
   if (b.style === 'villa') {
-    const stuccoMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.56 });
+    const stuccoMat = new THREE.MeshStandardMaterial({ color: b.color, bumpMap: textures.stuccoBump, bumpScale: 0.045, roughness: 0.56 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const winMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.42, roughness: 0.2 });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: textures.terracottaMap, roughness: 0.68 });
     const mainWing = new THREE.Mesh(new THREE.BoxGeometry(w, b.height * 0.75, d * 0.8), stuccoMat);
     mainWing.position.y = b.height * 0.375;
     mainWing.castShadow = !isSoftwareGl;
+    mainWing.receiveShadow = true;
+    const lowerWin = new THREE.Mesh(new THREE.BoxGeometry(w * 1.01, 1.5, d * 0.48), winMat);
+    lowerWin.position.y = b.height * 0.38;
     const upperWing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, b.height * 0.45, d * 0.58), stuccoMat);
     upperWing.position.y = b.height * 0.88;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.52, 3.6, 4), roofMat);
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.26, d * 0.62), trimMat);
+    cornice.position.y = b.height * 1.1;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.54, 3.6, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
     roof.position.y = b.height + 2.2;
-    group.add(mainWing, upperWing, roof);
+    group.add(mainWing, lowerWin, upperWing, cornice, roof);
     addDoorMarker();
     return group;
   }

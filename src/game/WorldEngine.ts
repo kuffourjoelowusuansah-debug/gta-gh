@@ -217,18 +217,18 @@ const TIME_PRESETS: Record<
     nightLights: false,
   },
   noon: {
-    elevation: 58,
+    elevation: 54,
     azimuth: 145,
-    turbidity: 2.6,
-    rayleigh: 1.0,
+    turbidity: 2.2,
+    rayleigh: 1.55,
     sunColor: 0xfff8e7,
-    sunIntensity: 2.65,
-    hemiSky: 0xbae6fd,
+    sunIntensity: 2.55,
+    hemiSky: 0x93c5fd,
     hemiGround: 0x9c8266,
-    hemiIntensity: 1.25,
-    fogColor: 0xcbeafe,
-    fogDensity: 0.0009,
-    exposure: 1.04,
+    hemiIntensity: 1.2,
+    fogColor: 0xbfe0fa,
+    fogDensity: 0.00085,
+    exposure: 1.0,
     nightLights: false,
   },
   dawn: {
@@ -344,7 +344,16 @@ export class GhanaWorldEngine {
   private gameTimeSeconds: number = 28800; // 08:00 AM
   private weather: 'clear' | 'rain' | 'storm' = 'clear';
   private weatherTimer: number = 180;
-  private rainPoints: THREE.Points | null = null;
+  private rainLines: THREE.LineSegments | null = null;
+  private cloudInst: THREE.InstancedMesh | null = null;
+  private cloudData: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; speed: number }> = [];
+  private terrainMat!: THREE.MeshStandardMaterial;
+  private riverMat!: THREE.MeshPhysicalMaterial;
+  private roadMatEW!: THREE.MeshStandardMaterial;
+  private roadMatNS!: THREE.MeshStandardMaterial;
+  private runwayMat!: THREE.MeshStandardMaterial;
+  private wetRoadFactor = 0;
+  private playerBraking = false;
   private lightningTimer: number = 0;
   private cameraMode: CameraMode = 'chase-far';
   private characterId: CharacterId = 'kwame';
@@ -711,8 +720,11 @@ export class GhanaWorldEngine {
     const baseGroundGeo = new THREE.PlaneGeometry(14000, 14000, 1, 1);
     baseGroundGeo.rotateX(-Math.PI / 2);
     const baseGroundMat = new THREE.MeshStandardMaterial({
-      color: 0x6b705c,
-      roughness: 0.94,
+      color: 0x737b63,
+      map: this.textures.terrainMap,
+      bumpMap: this.textures.terrainBump,
+      bumpScale: 0.14,
+      roughness: 0.92,
       metalness: 0.0,
     });
     const baseGroundMesh = new THREE.Mesh(baseGroundGeo, baseGroundMat);
@@ -722,35 +734,48 @@ export class GhanaWorldEngine {
 
     const terrainGeo = new THREE.PlaneGeometry(1200, 1200, 112, 112);
     terrainGeo.rotateX(-Math.PI / 2);
-    const terrainMat = new THREE.MeshStandardMaterial({
+    this.terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: this.textures.sidewalkMap,
-      roughness: 0.9,
+      map: this.textures.terrainMap,
+      bumpMap: this.textures.terrainBump,
+      bumpScale: 0.14,
+      roughness: 0.88,
       metalness: 0.02,
     });
-    this.localTerrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    this.localTerrainMesh = new THREE.Mesh(terrainGeo, this.terrainMat);
     this.localTerrainMesh.receiveShadow = true;
     this.worldGroup.add(this.localTerrainMesh);
     this.rebuildLocalTerrain(0, 0);
 
+    // Wind-slanted volumetric rain streaks (LineSegments)
     const rainGeo = new THREE.BufferGeometry();
-    const rainCount = 1000;
-    const rainPositions = new Float32Array(rainCount * 3);
-    for (let i = 0; i < rainCount * 3; i += 3) {
-      rainPositions[i] = (Math.random() - 0.5) * 100;
-      rainPositions[i + 1] = Math.random() * 35;
-      rainPositions[i + 2] = (Math.random() - 0.5) * 100;
+    const rainCount = 1100;
+    const rainPositions = new Float32Array(rainCount * 6);
+    for (let i = 0; i < rainCount; i++) {
+      const rx = (Math.random() - 0.5) * 105;
+      const ry = Math.random() * 38;
+      const rz = (Math.random() - 0.5) * 105;
+      const base = i * 6;
+      rainPositions[base] = rx;
+      rainPositions[base + 1] = ry;
+      rainPositions[base + 2] = rz;
+      rainPositions[base + 3] = rx - 0.22;
+      rainPositions[base + 4] = ry + 1.55;
+      rainPositions[base + 5] = rz - 0.12;
     }
     rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-    const rainMat = new THREE.PointsMaterial({
-      color: 0x93c5fd,
-      size: 0.32,
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xdbeafe,
       transparent: true,
       opacity: 0,
+      depthWrite: false,
     });
-    this.rainPoints = new THREE.Points(rainGeo, rainMat);
-    this.rainPoints.frustumCulled = false;
-    this.worldGroup.add(this.rainPoints);
+    this.rainLines = new THREE.LineSegments(rainGeo, rainMat);
+    this.rainLines.frustumCulled = false;
+    this.worldGroup.add(this.rainLines);
+
+    // Drifting multi-layer 3D sky clouds
+    this.buildSkyClouds();
 
     // 2. Extended Winding Volta River Water Surface (X ~ 245, Z: -6700..+6700)
     const riverGeo = new THREE.PlaneGeometry(88, 13400, 8, 180);
@@ -762,56 +787,88 @@ export class GhanaWorldEngine {
       rPos.setX(i, rPos.getX(i) + centerShift);
     }
     riverGeo.computeVertexNormals();
-    const riverMat = new THREE.MeshStandardMaterial({
+    this.riverMat = new THREE.MeshPhysicalMaterial({
       color: 0x0284c7,
-      emissive: 0x075985,
-      emissiveIntensity: 0.42,
-      roughness: 0.34,
-      metalness: 0.08,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.34,
+      roughness: 0.1,
+      metalness: 0.14,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 0.85,
+      normalMap: this.textures.waterNormalMap,
+      normalScale: new THREE.Vector2(1.05, 1.05),
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
     });
-    riverMat.onBeforeCompile = (shader) => {
+    this.riverMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.riverShaderUniforms.uTime;
       shader.vertexShader =
         `uniform float uTime;\n` +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-           float wave = sin(position.z * 0.14 + uTime * 1.8) * 0.1 + cos(position.x * 0.22 + uTime * 1.3) * 0.08;
+           float wave = sin(position.z * 0.14 + uTime * 1.8) * 0.11 + cos(position.x * 0.22 + uTime * 1.3) * 0.08;
            transformed.y += wave;`,
         );
     };
-    const riverMesh = new THREE.Mesh(riverGeo, riverMat);
+    const riverMesh = new THREE.Mesh(riverGeo, this.riverMat);
     riverMesh.position.set(245, -0.38, 0);
     this.worldGroup.add(riverMesh);
 
-    // 3. Terrain-Conforming Multi-City Asphalt Road Network (Layered E/W vs N/S to prevent intersection Z-fighting)
-    const roadMatEW = new THREE.MeshStandardMaterial({
+    // 3. Terrain-Conforming Multi-City Asphalt Road Network + Airport Runways & Aprons
+    this.roadMatEW = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: this.textures.asphaltMap,
       bumpMap: this.textures.asphaltBump,
       bumpScale: 0.04,
       roughness: 0.78,
+      metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const roadMatNS = new THREE.MeshStandardMaterial({
+    this.roadMatNS = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: this.textures.asphaltMap,
       bumpMap: this.textures.asphaltBump,
       bumpScale: 0.04,
       roughness: 0.78,
+      metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
     });
+    this.runwayMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures.runwayMap,
+      bumpMap: this.textures.asphaltBump,
+      bumpScale: 0.045,
+      roughness: 0.72,
+      metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    const apronMat = new THREE.MeshStandardMaterial({
+      color: 0x333b48,
+      bumpMap: this.textures.asphaltBump,
+      bumpScale: 0.045,
+      roughness: 0.78,
+      metalness: 0.05,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
+    const runwayEdgeLights: Array<[number, number, boolean]> = [];
 
     for (const seg of ROAD_SEGMENTS) {
       const dx = seg.x2 - seg.x1;
       const dz = seg.z2 - seg.z1;
       const isNorthSouth = Math.abs(dx) < Math.abs(dz);
+      const isRunway = seg.name.includes('Runway');
+      const isApron = seg.name.includes('Apron') || seg.name.includes('Taxiway');
       const len = Math.hypot(dx, dz);
       const lenSegs = len > 450 ? Math.min(220, Math.ceil(len / 54)) : Math.max(4, Math.ceil(len / 8));
       const geo = new THREE.PlaneGeometry(seg.width, len, 2, lenSegs);
@@ -822,7 +879,7 @@ export class GhanaWorldEngine {
       const yaw = Math.atan2(dx, dz);
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
-      const yLift = isNorthSouth ? 0.092 : 0.06;
+      const yLift = isRunway ? 0.1 : isNorthSouth ? 0.092 : 0.06;
 
       const segPos = geo.attributes.position;
       const segUv = geo.attributes.uv;
@@ -833,14 +890,74 @@ export class GhanaWorldEngine {
         const wz = cz - lx * sinY + lz * cosY;
         const gh = groundHeightAt(wx, wz);
         segPos.setXYZ(i, wx, gh + yLift, wz);
-        segUv.setY(i, (segUv.getY(i) * len) / 28);
+        if (isRunway) {
+          segUv.setY(i, segUv.getY(i) * 4);
+        } else {
+          segUv.setY(i, (segUv.getY(i) * len) / 28);
+        }
       }
       geo.computeVertexNormals();
 
-      const mesh = new THREE.Mesh(geo, isNorthSouth ? roadMatNS : roadMatEW);
-      mesh.renderOrder = isNorthSouth ? 2 : 1;
+      const mat = isRunway ? this.runwayMat : isApron ? apronMat : isNorthSouth ? this.roadMatNS : this.roadMatEW;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = isRunway ? 3 : isNorthSouth ? 2 : 1;
       mesh.receiveShadow = true;
       this.worldGroup.add(mesh);
+
+      if (isRunway) {
+        const halfW = seg.width * 0.5 + 0.6;
+        const steps = Math.max(6, Math.floor(len / 34));
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const bx = seg.x1 + dx * t;
+          const bz = seg.z1 + dz * t;
+          const isThreshold = s === 0 || s === steps;
+          runwayEdgeLights.push(
+            [bx - cosY * halfW, bz + sinY * halfW, isThreshold],
+            [bx + cosY * halfW, bz - sinY * halfW, isThreshold],
+          );
+        }
+      }
+    }
+
+    if (runwayEdgeLights.length > 0) {
+      const rwLightGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.36, 6);
+      rwLightGeo.translate(0, 0.18, 0);
+      const rwWhiteMat = new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfef08a,
+        emissiveIntensity: 2.2,
+      });
+      const rwGreenMat = new THREE.MeshStandardMaterial({
+        color: 0x4ade80,
+        emissive: 0x22c55e,
+        emissiveIntensity: 2.4,
+      });
+      const whiteLights = runwayEdgeLights.filter((l) => !l[2]);
+      const threshLights = runwayEdgeLights.filter((l) => l[2]);
+      const dummy = new THREE.Object3D();
+      if (whiteLights.length > 0) {
+        const instW = new THREE.InstancedMesh(rwLightGeo, rwWhiteMat, whiteLights.length);
+        whiteLights.forEach(([lx, lz], i) => {
+          dummy.position.set(lx, groundHeightAt(lx, lz) + 0.08, lz);
+          dummy.updateMatrix();
+          instW.setMatrixAt(i, dummy.matrix);
+        });
+        instW.instanceMatrix.needsUpdate = true;
+        instW.computeBoundingSphere();
+        this.worldGroup.add(instW);
+      }
+      if (threshLights.length > 0) {
+        const instG = new THREE.InstancedMesh(rwLightGeo, rwGreenMat, threshLights.length);
+        threshLights.forEach(([lx, lz], i) => {
+          dummy.position.set(lx, groundHeightAt(lx, lz) + 0.08, lz);
+          dummy.updateMatrix();
+          instG.setMatrixAt(i, dummy.matrix);
+        });
+        instG.instanceMatrix.needsUpdate = true;
+        instG.computeBoundingSphere();
+        this.worldGroup.add(instG);
+      }
     }
 
     // 4. Iconic White Steel Adomi Arch Bridge (Z = -80) & Lower Volta Bridges
@@ -1103,7 +1220,11 @@ export class GhanaWorldEngine {
 
   private buildVoltaMarinaPier() {
     const pierGroup = new THREE.Group();
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78 });
+    const deckMat = new THREE.MeshStandardMaterial({
+      color: 0xc49562,
+      map: this.textures.woodDeckMap,
+      roughness: 0.78,
+    });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
     const lampMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
@@ -1114,11 +1235,20 @@ export class GhanaWorldEngine {
     // Main timber pier deck extending from shore X=200 out into Volta River X=226 at Z=-30
     const deck = new THREE.Mesh(new THREE.BoxGeometry(26, 0.36, 7.6), deckMat);
     deck.position.set(213, 0.26, -30);
+    deck.receiveShadow = true;
     pierGroup.add(deck);
+
+    // Timber curb rails along main pier edges
+    for (const edgeZ of [-33.65, -26.35]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(24, 0.24, 0.24), postMat);
+      curb.position.set(212, 0.52, edgeZ);
+      pierGroup.add(curb);
+    }
 
     // Side T-jetty at X=224 spanning Z=-42..-18 for mooring speedboats & ferry
     const jetty = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.34, 26), deckMat);
     jetty.position.set(224, 0.26, -30);
+    jetty.receiveShadow = true;
     pierGroup.add(jetty);
 
     // Pilings & lantern posts
@@ -1146,13 +1276,61 @@ export class GhanaWorldEngine {
     this.worldGroup.add(pierGroup);
   }
 
+  private buildSkyClouds() {
+    const puffA = new THREE.IcosahedronGeometry(14, 1);
+    puffA.scale(1.8, 0.52, 1.3);
+    const puffB = new THREE.IcosahedronGeometry(10.5, 1);
+    puffB.scale(1.4, 0.48, 1.1);
+    puffB.translate(14, -1.5, 4);
+    const puffC = new THREE.IcosahedronGeometry(11.5, 1);
+    puffC.scale(1.5, 0.5, 1.15);
+    puffC.translate(-13, -1.8, -3);
+    const cloudGeo = mergeGeometries([puffA, puffB, puffC])!;
+    puffA.dispose();
+    puffB.dispose();
+    puffC.dispose();
+
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.96,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+    });
+
+    const cloudCount = 86;
+    this.cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
+    this.cloudInst.frustumCulled = false;
+    this.cloudData = [];
+    for (let i = 0; i < cloudCount; i++) {
+      this.cloudData.push({
+        x: (Math.random() - 0.5) * 1800,
+        y: 118 + Math.random() * 82,
+        z: (Math.random() - 0.5) * 1800,
+        sx: 1.05 + Math.random() * 1.45,
+        sy: 0.72 + Math.random() * 0.52,
+        sz: 1.0 + Math.random() * 1.3,
+        speed: 1.8 + Math.random() * 2.6,
+      });
+    }
+    this.worldGroup.add(this.cloudInst);
+  }
+
   private buildPalmTrees() {
     const palms = this.props.filter((p) => p.kind === 'palm');
     if (palms.length === 0) return;
 
     const count = palms.length;
-    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 6.8, 7);
+    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.34, 6.8, 8, 5);
     trunkGeo.translate(0, 3.4, 0);
+    const tPos = trunkGeo.attributes.position;
+    for (let i = 0; i < tPos.count; i++) {
+      const ty = tPos.getY(i);
+      const t = ty / 6.8;
+      tPos.setZ(i, tPos.getZ(i) + t * t * 0.65);
+    }
+    trunkGeo.computeVertexNormals();
     const trunkMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: this.textures.palmBarkMap,
@@ -1185,26 +1363,45 @@ export class GhanaWorldEngine {
     const frondMat = new THREE.MeshStandardMaterial({ color: 0x228b4a, roughness: 0.65 });
     const frondInst = new THREE.InstancedMesh(frondGeo, frondMat, count * 2);
 
+    // Coconut clusters beneath palm crown
+    const nutA = new THREE.SphereGeometry(0.18, 6, 5);
+    nutA.translate(0.18, -0.25, 0.12);
+    const nutB = new THREE.SphereGeometry(0.17, 6, 5);
+    nutB.translate(-0.18, -0.28, 0.1);
+    const nutC = new THREE.SphereGeometry(0.17, 6, 5);
+    nutC.translate(0.02, -0.26, -0.18);
+    const nutGeo = mergeGeometries([nutA, nutB, nutC])!;
+    nutA.dispose();
+    nutB.dispose();
+    nutC.dispose();
+    const nutMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
+    const nutInst = new THREE.InstancedMesh(nutGeo, nutMat, count);
+
     const dummy = new THREE.Object3D();
     const tint = new THREE.Color();
 
     palms.forEach((p, i) => {
       const sc = 0.88 + ((i * 37) % 100) * 0.0028;
       const baseY = groundHeightAt(p.x, p.z);
+      const yaw = (i * 1.1) % (Math.PI * 2);
+      const crownX = p.x + Math.sin(yaw) * 0.65 * sc;
+      const crownZ = p.z + Math.cos(yaw) * 0.65 * sc;
+
       dummy.position.set(p.x, baseY, p.z);
-      dummy.rotation.set(0.05 * Math.sin(i), (i * 1.1) % (Math.PI * 2), 0.05 * Math.cos(i));
+      dummy.rotation.set(0.05 * Math.sin(i), yaw, 0.05 * Math.cos(i));
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
       trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(p.x, baseY + 6.7 * sc, p.z);
+      dummy.position.set(crownX, baseY + 6.7 * sc, crownZ);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
       frondInst.setMatrixAt(i * 2, dummy.matrix);
+      nutInst.setMatrixAt(i, dummy.matrix);
       tint.setHSL(0.36 + (i % 5) * 0.012, 0.58, 0.34 + (i % 3) * 0.04);
       frondInst.setColorAt(i * 2, tint);
 
-      dummy.position.set(p.x, baseY + 6.9 * sc, p.z);
+      dummy.position.set(crownX, baseY + 6.9 * sc, crownZ);
       dummy.rotation.y += 0.45;
       dummy.scale.set(sc * 0.72, sc * 0.9, sc * 0.72);
       dummy.updateMatrix();
@@ -1214,10 +1411,12 @@ export class GhanaWorldEngine {
 
     trunkInst.instanceMatrix.needsUpdate = true;
     frondInst.instanceMatrix.needsUpdate = true;
+    nutInst.instanceMatrix.needsUpdate = true;
     if (frondInst.instanceColor) frondInst.instanceColor.needsUpdate = true;
     trunkInst.computeBoundingSphere();
     frondInst.computeBoundingSphere();
-    this.worldGroup.add(trunkInst, frondInst);
+    nutInst.computeBoundingSphere();
+    this.worldGroup.add(trunkInst, frondInst, nutInst);
   }
 
   private buildPineTrees() {
@@ -4001,6 +4200,8 @@ export class GhanaWorldEngine {
       const handbrake =
         !activeDriven.spec.isAircraft &&
         (this.keysHeld.has('Space') || this.touchInput.handbrake || gpIntent.handbrake);
+      this.playerBraking =
+        handbrake || (throttle < -0.05 && activeDriven.speed > 1.2) || (throttle < -0.1 && Math.abs(activeDriven.speed) <= 1.2);
 
       const res = stepVehiclePhysics(
         activeDriven,
@@ -4095,6 +4296,30 @@ export class GhanaWorldEngine {
           activeDriven.y = nextY;
           const targetPitch = nextY <= minFlightY + 0.2 ? 0 : THREE.MathUtils.clamp(-climbRate * 0.015, -0.32, 0.26);
           activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, targetPitch, 6, dt);
+          // Realistic aircraft turn banking when airborne
+          const targetBank =
+            nextY > minFlightY + 0.9 ? -steer * Math.min(1, Math.abs(activeDriven.speed) / 34) * 0.44 : 0;
+          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, targetBank, 5.5, dt);
+          if (Math.abs(activeDriven.speed) > 28 && nextY > minFlightY + 4 && Math.random() < 0.55) {
+            const halfW = activeDriven.spec.width * 0.42;
+            const perpX = Math.cos(activeDriven.heading);
+            const perpZ = -Math.sin(activeDriven.heading);
+            const aftX = activeDriven.x - Math.sin(activeDriven.heading) * 3.8;
+            const aftZ = activeDriven.z - Math.cos(activeDriven.heading) * 3.8;
+            for (const side of [-1, 1]) {
+              this.spawnParticle(
+                aftX + perpX * halfW * side,
+                activeDriven.y + 1.45,
+                aftZ + perpZ * halfW * side,
+                (Math.random() - 0.5) * 0.6,
+                0.2,
+                (Math.random() - 0.5) * 0.6,
+                0xf8fafc,
+                0.35,
+                0.7,
+              );
+            }
+          }
           if (nextY > minFlightY + 0.5) {
             this.player.airtime += dt;
           } else {
@@ -4102,12 +4327,17 @@ export class GhanaWorldEngine {
           }
         } else {
           activeDriven.y = minFlightY;
+          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 8, dt);
           this.player.airtime = 0;
         }
         this.wasInWater = isInVoltaWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.4;
       } else if (activeDriven.spec.isWatercraft) {
         const waveY = -0.36 + Math.sin(this.elapsedSec * 3.4 + activeDriven.z * 0.08) * 0.06;
         activeDriven.y = THREE.MathUtils.damp(activeDriven.y, waveY, 8, dt);
+        const bowLift = -THREE.MathUtils.clamp(activeDriven.speed / 30, -0.04, 0.12);
+        activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, bowLift, 6, dt);
+        const waveRoll = -steer * Math.min(1, Math.abs(activeDriven.speed) / 22) * 0.16 + Math.sin(this.elapsedSec * 2.4) * 0.03;
+        activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, waveRoll, 6, dt);
         this.player.airtime = 0;
         this.wasInWater = true;
         if (Math.abs(activeDriven.speed) > 2.4 && Math.random() < 0.85) {
@@ -4217,6 +4447,7 @@ export class GhanaWorldEngine {
 
       this.checkAutoResprayGarages(activeDriven);
     } else {
+      this.playerBraking = false;
       // On-Foot Movement (Works both Outdoors AND Inside 3D Building Interiors!)
       if (this.player.dodgeTimer > 0) {
         this.player.dodgeTimer -= dt;
@@ -5642,7 +5873,10 @@ export class GhanaWorldEngine {
       rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -Math.PI * 0.42 - kick * 0.6, 18, dt);
       rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.55, 18, dt);
     } else {
-      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, 0, 12, dt);
+      const torsoTwist = moving ? -stride * (sprinting ? 0.14 : 0.08) : 0;
+      const hipTwist = moving ? stride * 0.06 : 0;
+      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, torsoTwist, 12, dt);
+      rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, hipTwist, 12, dt);
       rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -stride * 0.72, 14, dt);
       rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, stride * 0.72, 14, dt);
       const armBend = sprinting ? -1.15 : -0.28;
@@ -5785,6 +6019,10 @@ export class GhanaWorldEngine {
 
   private updateSceneVisuals(dt: number) {
     this.riverShaderUniforms.uTime.value = this.elapsedSec;
+    if (this.textures?.waterNormalMap) {
+      this.textures.waterNormalMap.offset.x = (this.textures.waterNormalMap.offset.x + dt * 0.015) % 1;
+      this.textures.waterNormalMap.offset.y = (this.textures.waterNormalMap.offset.y - dt * 0.048) % 1;
+    }
     if (this.sky) {
       this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
     }
@@ -5814,19 +6052,87 @@ export class GhanaWorldEngine {
       else this.weather = 'storm';
     }
 
-    if (this.rainPoints) {
-      this.rainPoints.position.set(this.camera.position.x, 0, this.camera.position.z);
-      const mat = this.rainPoints.material as THREE.PointsMaterial;
-      const targetOpacity = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.75 : 0.95;
-      mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 3, dt);
+    // Smooth wet pavement specular glossiness when raining or storming
+    const targetWet = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.72 : 1.0;
+    this.wetRoadFactor = THREE.MathUtils.damp(this.wetRoadFactor, targetWet, 0.85, dt);
+    if (this.roadMatEW && this.roadMatNS && this.runwayMat) {
+      const roadRough = THREE.MathUtils.lerp(0.78, 0.16, this.wetRoadFactor);
+      const roadMetal = THREE.MathUtils.lerp(0.04, 0.24, this.wetRoadFactor);
+      this.roadMatEW.roughness = roadRough;
+      this.roadMatNS.roughness = roadRough;
+      this.roadMatEW.metalness = roadMetal;
+      this.roadMatNS.metalness = roadMetal;
+      this.runwayMat.roughness = THREE.MathUtils.lerp(0.72, 0.18, this.wetRoadFactor);
+      this.runwayMat.metalness = roadMetal;
+    }
 
-      const posAttr = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const arr = posAttr.array as Float32Array;
-      for (let i = 1; i < arr.length; i += 3) {
-        arr[i] -= dt * 38;
-        if (arr[i] < 0) arr[i] = 35 + Math.random() * 10;
+    if (this.cloudInst && this.cloudData.length > 0) {
+      const cloudMat = this.cloudInst.material as THREE.MeshStandardMaterial;
+      const targetCloudHex =
+        this.weather === 'storm'
+          ? 0x475569
+          : this.weather === 'rain'
+            ? 0x94a3b8
+            : this.timeOfDay === 'golden'
+              ? 0xfed7aa
+              : this.timeOfDay === 'dawn'
+                ? 0xfbcfe8
+                : this.timeOfDay === 'night'
+                  ? 0x1e293b
+                  : 0xf8fafc;
+      cloudMat.color.lerp(new THREE.Color(targetCloudHex), Math.min(1, dt * 1.5));
+      cloudMat.opacity = this.weather === 'clear' ? 0.74 : 0.9;
+
+      const camX = this.camera.position.x;
+      const camZ = this.camera.position.z;
+      for (let i = 0; i < this.cloudData.length; i++) {
+        const c = this.cloudData[i];
+        c.x += c.speed * dt;
+        // Wrap cloud layer smoothly around camera horizon
+        if (c.x - camX > 900) c.x -= 1800;
+        if (c.x - camX < -900) c.x += 1800;
+        if (c.z - camZ > 900) c.z -= 1800;
+        if (c.z - camZ < -900) c.z += 1800;
+        _scale.set(c.sx, c.sy, c.sz);
+        _quat.identity();
+        _v3A.set(c.x, c.y, c.z);
+        _mat4.compose(_v3A, _quat, _scale);
+        this.cloudInst.setMatrixAt(i, _mat4);
       }
-      posAttr.needsUpdate = true;
+      this.cloudInst.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.rainLines) {
+      this.rainLines.position.set(this.camera.position.x, 0, this.camera.position.z);
+      const mat = this.rainLines.material as THREE.LineBasicMaterial;
+      const targetOpacity = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.56 : 0.78;
+      mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 3, dt);
+      this.rainLines.visible = mat.opacity > 0.01;
+
+      if (this.rainLines.visible) {
+        const posAttr = this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const arr = posAttr.array as Float32Array;
+        const fall = dt * 42;
+        const windX = dt * 6;
+        for (let i = 0; i < arr.length; i += 6) {
+          arr[i] -= windX;
+          arr[i + 1] -= fall;
+          arr[i + 3] -= windX;
+          arr[i + 4] -= fall;
+          if (arr[i + 1] < 0) {
+            const rx = (Math.random() - 0.5) * 105;
+            const ry = 35 + Math.random() * 10;
+            const rz = (Math.random() - 0.5) * 105;
+            arr[i] = rx;
+            arr[i + 1] = ry;
+            arr[i + 2] = rz;
+            arr[i + 3] = rx - 0.22;
+            arr[i + 4] = ry + 1.55;
+            arr[i + 5] = rz - 0.12;
+          }
+        }
+        posAttr.needsUpdate = true;
+      }
     }
 
     if (this.weather === 'storm') {
@@ -6002,7 +6308,8 @@ export class GhanaWorldEngine {
           }
         }
 
-        const bodyRoll = -v.steerAngle * Math.min(1, Math.abs(v.speed) / 22) * 0.11;
+        const bodyRoll =
+          v.spec.isAircraft || v.spec.isWatercraft ? 0 : -v.steerAngle * Math.min(1, Math.abs(v.speed) / 22) * 0.11;
         rig.chassisGroup.rotation.z = THREE.MathUtils.damp(
           rig.chassisGroup.rotation.z,
           bodyRoll + v.rollAngle,
@@ -6035,6 +6342,13 @@ export class GhanaWorldEngine {
         for (const hm of rig.headlightMeshes) {
           (hm.material as THREE.MeshStandardMaterial).emissiveIntensity = v.headlightsOn && !v.destroyed ? 2.6 : 0.25;
         }
+        if (rig.headlightBeam) {
+          rig.headlightBeam.visible =
+            Boolean(v.headlightsOn && !v.destroyed) &&
+            (this.timeOfDay === 'night' || this.timeOfDay === 'dawn' || this.weather !== 'clear' || v.isPlayerDriven);
+        }
+        rig.taillightMat.emissiveIntensity =
+          v.destroyed ? 0.1 : v.isPlayerDriven && this.playerBraking ? 4.2 : v.headlightsOn ? 1.85 : 0.7;
       }
     }
 
