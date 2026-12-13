@@ -20,7 +20,10 @@ export type VehicleKind =
   | 'trotro'
   | 'okada'
   | 'superbike'
-  | 'airplane';
+  | 'airplane'
+  | 'jetliner'
+  | 'boat'
+  | 'ship';
 
 export interface TargetHudInfo {
   id?: string | number;
@@ -227,6 +230,7 @@ export interface VehicleSpec {
   isPolice?: boolean;
   isMotorcycle?: boolean;
   isAircraft?: boolean;
+  isWatercraft?: boolean;
 }
 
 export interface VehicleState {
@@ -385,11 +389,17 @@ export interface HudSnapshot {
   vehicleHealth: number;
   vehicleIsPolice: boolean;
   vehicleIsAircraft: boolean;
+  vehicleIsWatercraft: boolean;
   vehicleAltitudeMeters: number;
+  vehicleAutoHold: boolean;
+  vehicleLandingMode: boolean;
+  isSwimming: boolean;
   vehicleSirenOn: boolean;
   vehicleHeadlightsOn: boolean;
   vehicleDrifting: boolean;
   nearbyVehicleName: string | null;
+  nearbyVehicleIsAircraft?: boolean;
+  nearbyVehicleIsWatercraft?: boolean;
   nearbyVehicleNeedsKill: boolean;
   enterableBuildingName: string | null;
   nearbyTraderName: string | null;
@@ -434,7 +444,15 @@ export interface HudSnapshot {
     playerX: number;
     playerZ: number;
     heading: number;
-    vehicles: Array<{ x: number; z: number; isPolice: boolean; isDriven: boolean; destroyed: boolean }>;
+    vehicles: Array<{
+      x: number;
+      z: number;
+      isPolice: boolean;
+      isDriven: boolean;
+      destroyed: boolean;
+      isAircraft?: boolean;
+      isWatercraft?: boolean;
+    }>;
     collectibles: Array<{ x: number; z: number }>;
     enterables: Array<{ x: number; z: number; shopType: ShopType; label: string }>;
     enemies: Array<{ x: number; z: number; isBoss?: boolean; isVehicle?: boolean; alive: boolean }>;

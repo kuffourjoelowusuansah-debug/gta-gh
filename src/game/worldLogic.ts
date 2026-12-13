@@ -132,9 +132,42 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
     biome: 'coast',
     color: '#38bdf8',
     x: 480,
-    z: -40,
+    z: -35,
     heading: 0,
-    description: 'Kotoka International Terminal 3, Runway 03/21, Control Tower & Skyhawk Hangars',
+    description: 'Open International Terminal 3, Wide Runway 03/21, Skyhawks & Skybus Jets',
+  },
+  {
+    id: 'kumasi-airport',
+    name: 'Kumasi Airport',
+    region: 'Ashanti · Aviation',
+    biome: 'forest',
+    color: '#38bdf8',
+    x: -560,
+    z: 140,
+    heading: 0,
+    description: 'Ashanti Regional Terminal, Open Runway & Skyhawk Fleet',
+  },
+  {
+    id: 'tamale-airport',
+    name: 'Tamale Int. Airport',
+    region: 'Northern · Aviation',
+    biome: 'savanna',
+    color: '#38bdf8',
+    x: -260,
+    z: -560,
+    heading: 0,
+    description: 'Northern International Runway, Open Apron & Jetliners',
+  },
+  {
+    id: 'volta-marina',
+    name: 'Volta Boat Marina',
+    region: 'Volta · Harbor & River',
+    biome: 'volta',
+    color: '#06b6d4',
+    x: 220,
+    z: -30,
+    heading: Math.PI / 2,
+    description: 'Volta River Pier, Docked Speedboats, Black Star Ferries & Open Water Swimming',
   },
 ];
 
@@ -274,8 +307,8 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
     name: 'Kotoka Skyhawk Propeller',
     bodyColor: 0xf8fafc,
     accentColor: 0x0284c7,
-    maxSpeed: 82,
-    accel: 34,
+    maxSpeed: 84,
+    accel: 64,
     turnSpeed: 3.2,
     grip: 9.4,
     length: 7.5,
@@ -283,6 +316,51 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
     height: 2.6,
     mass: 1950,
     isAircraft: true,
+  },
+  jetliner: {
+    kind: 'jetliner',
+    name: 'Black Star Skybus Jet',
+    bodyColor: 0xf8fafc,
+    accentColor: 0xdc2626,
+    maxSpeed: 98,
+    accel: 62,
+    turnSpeed: 2.65,
+    grip: 9.0,
+    length: 11.4,
+    width: 12.2,
+    height: 3.4,
+    mass: 4800,
+    isAircraft: true,
+  },
+  boat: {
+    kind: 'boat',
+    name: 'Volta Speedboat',
+    bodyColor: 0xf8fafc,
+    accentColor: 0x0284c7,
+    maxSpeed: 42,
+    accel: 24,
+    turnSpeed: 2.8,
+    grip: 6.8,
+    length: 5.4,
+    width: 2.2,
+    height: 1.4,
+    mass: 1150,
+    isWatercraft: true,
+  },
+  ship: {
+    kind: 'ship',
+    name: 'Black Star Ferry Ship',
+    bodyColor: 0xb91c1c,
+    accentColor: 0xf8fafc,
+    maxSpeed: 28,
+    accel: 14,
+    turnSpeed: 1.7,
+    grip: 5.2,
+    length: 10.6,
+    width: 3.6,
+    height: 3.4,
+    mass: 6200,
+    isWatercraft: true,
   },
   sedan: {
     kind: 'sedan',
@@ -369,15 +447,18 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
 
   // 2. East-West Trans-Ghana Highways
   { x1: -5900, z1: 0, x2: 160, z2: 0, width: 15, lanes: 2, name: 'Accra-Kumasi-Bono Highway' },
-  { x1: -160, z1: -80, x2: 520, z2: -80, width: 14, lanes: 2, name: 'Adomi-Aburi Highway' },
+  { x1: -160, z1: -80, x2: 424, z2: -80, width: 14, lanes: 2, name: 'Adomi-Aburi-Airport Terminal Rd' },
   { x1: -160, z1: 80, x2: 160, z2: 80, width: 13, lanes: 2, name: 'Makola Market Boulevard' },
-  { x1: -160, z1: 160, x2: 520, z2: 160, width: 15, lanes: 2, name: 'Accra-Tema Motorway' },
+  { x1: -160, z1: 160, x2: 430, z2: 160, width: 15, lanes: 2, name: 'Accra-Tema Motorway' },
 
-  // Airport Runways & Tarmac Strips
-  { x1: 480, z1: -280, x2: 480, z2: 280, width: 36, lanes: 2, name: 'Kotoka Int. Runway 03/21' },
-  { x1: 420, z1: -40, x2: 480, z2: -40, width: 22, lanes: 2, name: 'Kotoka Apron Taxiway' },
-  { x1: -560, z1: 80, x2: -560, z2: 420, width: 32, lanes: 2, name: 'Kumasi Airport Runway' },
-  { x1: 160, z1: -680, x2: 160, z2: -340, width: 32, lanes: 2, name: 'Tamale Int. Runway' },
+  // Airport Runways, Open Aprons & Marina Piers
+  { x1: 480, z1: -290, x2: 480, z2: 200, width: 44, lanes: 2, name: 'Kotoka Int. Runway 03/21' },
+  { x1: 428, z1: -40, x2: 480, z2: -40, width: 32, lanes: 2, name: 'Kotoka Open Apron Taxiway' },
+  { x1: 446, z1: -95, x2: 446, z2: 115, width: 26, lanes: 2, name: 'Kotoka Terminal Gate Apron' },
+  { x1: -560, z1: 80, x2: -560, z2: 430, width: 38, lanes: 2, name: 'Kumasi Airport Runway' },
+  { x1: -560, z1: 120, x2: -520, z2: 120, width: 24, lanes: 2, name: 'Kumasi Airport Apron' },
+  { x1: -260, z1: -700, x2: -260, z2: -320, width: 38, lanes: 2, name: 'Tamale Int. Runway' },
+  { x1: -260, z1: -560, x2: -215, z2: -560, width: 24, lanes: 2, name: 'Tamale Airport Apron' },
 
   // Regional E-W Trunk Corridors linking all 56 cities
   { x1: -5900, z1: -5600, x2: 5900, z2: -5600, width: 16, lanes: 2, name: 'Upper Frontier Trans-Highway' },
@@ -426,9 +507,9 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
 
   // 6. Aburi Highlands & Tema Industrial City
   { x1: 360, z1: -480, x2: 360, z2: 520, width: 15, lanes: 2, name: 'Eastern Volta-Tema Express' },
-  { x1: 480, z1: -320, x2: 480, z2: 520, width: 14, lanes: 2, name: 'Tema Container Parkway' },
+  { x1: 480, z1: 212, x2: 480, z2: 520, width: 14, lanes: 2, name: 'Tema Container Parkway' },
   { x1: 320, z1: 290, x2: 520, z2: 290, width: 14, lanes: 2, name: 'Tema Refinery Avenue' },
-  { x1: 320, z1: -250, x2: 510, z2: -250, width: 13, lanes: 2, name: 'Aburi Botanical Ridge' },
+  { x1: 320, z1: -250, x2: 440, z2: -250, width: 13, lanes: 2, name: 'Aburi Botanical Ridge' },
   { x1: 320, z1: -390, x2: 500, z2: -390, width: 12, lanes: 2, name: 'Akuapem Crest Drive' },
 
   // 7. Local Neighborhood Loops across all 50 Expanded Cities
@@ -640,14 +721,14 @@ export function createWorldBuildings(): BuildingCollider[] {
     });
   }
 
-  // --- KOTOKA INTERNATIONAL AIRPORT COMPLEX ---
+  // --- KOTOKA, KUMASI & TAMALE OPEN INTERNATIONAL AIRPORT COMPLEXES ---
   addB({
     id: 'kotoka-terminal-3',
-    minX: 370,
-    maxX: 435,
-    minZ: -90,
-    maxZ: 10,
-    height: 24,
+    minX: 372,
+    maxX: 422,
+    minZ: -95,
+    maxZ: 15,
+    height: 18,
     style: 'modern',
     color: 0x38bdf8,
     accentColor: 0x0284c7,
@@ -656,11 +737,11 @@ export function createWorldBuildings(): BuildingCollider[] {
   });
   addB({
     id: 'kotoka-control-tower',
-    minX: 415,
-    maxX: 432,
-    minZ: 25,
-    maxZ: 42,
-    height: 48,
+    minX: 392,
+    maxX: 408,
+    minZ: 28,
+    maxZ: 44,
+    height: 36,
     style: 'monument',
     color: 0xf8fafc,
     accentColor: 0xef4444,
@@ -670,10 +751,10 @@ export function createWorldBuildings(): BuildingCollider[] {
   addB({
     id: 'kotoka-hangar-1',
     minX: 360,
-    maxX: 410,
-    minZ: 60,
-    maxZ: 110,
-    height: 16,
+    maxX: 405,
+    minZ: 68,
+    maxZ: 118,
+    height: 14,
     style: 'industrial',
     color: 0x64748b,
     accentColor: 0xf59e0b,
@@ -681,16 +762,30 @@ export function createWorldBuildings(): BuildingCollider[] {
     enterable: false,
   });
   addB({
-    id: 'kotoka-hangar-2',
-    minX: 360,
-    maxX: 410,
-    minZ: 130,
-    maxZ: 180,
-    height: 16,
-    style: 'industrial',
-    color: 0x64748b,
-    accentColor: 0x0284c7,
-    label: 'Ghana Cargo Aviation Hangar B',
+    id: 'kumasi-terminal',
+    minX: -522,
+    maxX: -492,
+    minZ: 90,
+    maxZ: 150,
+    height: 14,
+    style: 'modern',
+    color: 0x38bdf8,
+    accentColor: 0xf59e0b,
+    label: 'Kumasi Airport Terminal',
+    enterable: false,
+  });
+  addB({
+    id: 'tamale-terminal',
+    minX: -222,
+    maxX: -194,
+    minZ: -595,
+    maxZ: -530,
+    baseY: 0.14,
+    height: 14,
+    style: 'modern',
+    color: 0xf8fafc,
+    accentColor: 0x059669,
+    label: 'Tamale Int. Airport Terminal',
     enterable: false,
   });
 
@@ -1073,10 +1168,10 @@ export function createWorldBuildings(): BuildingCollider[] {
       dx: 348,
       dz: 215,
     },
-    { id: 'tema-c1', x1: 498, x2: 536, z1: 190, z2: 220, h: 6.5, style: 'container', col: 0xea580c, acc: 0xffffff },
-    { id: 'tema-c2', x1: 498, x2: 536, z1: 230, z2: 260, h: 9.5, style: 'container', col: 0x0284c7, acc: 0xffffff },
-    { id: 'tema-c3', x1: 498, x2: 536, z1: 320, z2: 350, h: 6.5, style: 'container', col: 0x16a34a, acc: 0xffffff },
-    { id: 'tema-c4', x1: 498, x2: 536, z1: 365, z2: 395, h: 9.5, style: 'container', col: 0xb91c1c, acc: 0xffffff },
+    { id: 'tema-c1', x1: 522, x2: 560, z1: 250, z2: 280, h: 6.5, style: 'container', col: 0xea580c, acc: 0xffffff },
+    { id: 'tema-c2', x1: 522, x2: 560, z1: 290, z2: 320, h: 9.5, style: 'container', col: 0x0284c7, acc: 0xffffff },
+    { id: 'tema-c3', x1: 522, x2: 560, z1: 335, z2: 365, h: 6.5, style: 'container', col: 0x16a34a, acc: 0xffffff },
+    { id: 'tema-c4', x1: 522, x2: 560, z1: 375, z2: 405, h: 9.5, style: 'container', col: 0xb91c1c, acc: 0xffffff },
   ];
   for (const s of temaBlocks) {
     addB({
@@ -1132,7 +1227,7 @@ export function createWorldBuildings(): BuildingCollider[] {
     },
     { id: 'aburi-lodge-1', x1: 392, x2: 438, z1: -206, z2: -158, h: 11, style: 'lodge', col: 0xd6b588, acc: 0xf59e0b },
     { id: 'aburi-lodge-2', x1: 310, x2: 344, z1: -346, z2: -298, h: 11, style: 'lodge', col: 0xd6b588, acc: 0x10b981 },
-    { id: 'aburi-ridge-rock', x1: 506, x2: 544, z1: -340, z2: -290, h: 22, style: 'mesa', col: 0x7c2d12, acc: 0xb45309 },
+    { id: 'aburi-ridge-rock', x1: 538, x2: 576, z1: -340, z2: -290, h: 20, style: 'mesa', col: 0x7c2d12, acc: 0xb45309 },
   ];
   for (const s of aburiBlocks) {
     addB({
@@ -1356,6 +1451,11 @@ export function createWorldProps(): PropCollider[] {
   let pid = 0;
 
   const isClearOfRoads = (x: number, z: number) => {
+    // Keep all 3 airport runways & open aprons completely free of trees/poles
+    if (x >= 425 && x <= 535 && z >= -340 && z <= 240) return false;
+    if (x >= -605 && x <= -515 && z >= 60 && z <= 450) return false;
+    if (x >= -305 && x <= -215 && z >= -720 && z <= -300) return false;
+
     for (const r of ROAD_SEGMENTS) {
       const margin = r.width * 0.5 + 3.2;
       if (r.x1 === r.x2) {
@@ -1489,7 +1589,7 @@ export function createInitialVehicles(): VehicleState[] {
     id,
     spec: VEHICLE_SPECS[kind],
     x,
-    y: groundHeightAt(x, z),
+    y: VEHICLE_SPECS[kind].isWatercraft ? -0.36 : groundHeightAt(x, z),
     z,
     vy: 0,
     heading,
@@ -1531,11 +1631,28 @@ export function createInitialVehicles(): VehicleState[] {
     make('tema-trotro-parked', 'trotro', 366, 286, 0),
     make('aburi-cheetah', 'cheetah', 366, -246, 0),
 
-    // Kotoka International Airport & Regional Airport Skyhawk Airplanes
-    make('kotoka-plane-runway', 'airplane', 480, -180, 0),
-    make('kotoka-plane-apron', 'airplane', 440, -40, Math.PI / 2),
-    make('kumasi-plane-runway', 'airplane', -560, 180, 0),
-    make('tamale-plane-runway', 'airplane', 160, -560, 0),
+    // Kotoka International Airport & Regional Airport Fleets (Parked + Live Scheduled Departures/Arrivals)
+    make('kotoka-plane-runway', 'airplane', 480, -28, 0),
+    make('kotoka-jet-gate1', 'jetliner', 448, -68, Math.PI / 2),
+    make('kotoka-plane-apron', 'airplane', 448, 12, Math.PI / 2),
+    make('kotoka-plane-hangar', 'airplane', 432, 78, Math.PI / 2),
+    make('kotoka-ai-flight-1', 'jetliner', 480, -180, 0, true, false, 0, true, 'civilian'),
+    make('kotoka-ai-flight-2', 'airplane', 480, 120, Math.PI, true, false, 1, true, 'civilian'),
+    make('kumasi-plane-runway', 'airplane', -560, 145, 0),
+    make('kumasi-jet-gate', 'jetliner', -538, 118, -Math.PI / 2),
+    make('kumasi-ai-flight', 'airplane', -560, 260, Math.PI, true, false, 2, true, 'civilian'),
+    make('tamale-plane-runway', 'airplane', -260, -545, 0),
+    make('tamale-jet-gate', 'jetliner', -236, -572, -Math.PI / 2),
+
+    // Volta Boat Marina & River Watercraft (Speedboats & Black Star Ferry Ships)
+    make('volta-boat-marina-1', 'boat', 228.5, -27.5, 0),
+    make('volta-boat-marina-2', 'boat', 229.5, -36, Math.PI),
+    make('volta-ship-marina-1', 'ship', 240, -48, 0),
+    make('volta-boat-south-1', 'boat', 246, 105, Math.PI),
+    make('volta-ship-cruise-1', 'ship', 245, 40, 0, true, false, 0, true, 'civilian'),
+    make('volta-boat-cruise-2', 'boat', 242, -160, Math.PI, true, false, 1, true, 'civilian'),
+    make('volta-ship-north', 'ship', 245, -1040, 0),
+    make('volta-boat-south-lake', 'boat', 245, 960, Math.PI),
 
     // Live Moving Ghanaian Traffic (Taxis, Trotros, Sedans, SUVs, Okadas, Sports, GPS Police)
     make('traf-accra-taxi-1', 'taxi', 3.5, -90, 0, true, false, 0, true, 'civilian'),
@@ -1583,12 +1700,22 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 const TRUNK_X_CORRIDORS = [-5600, -4500, -3400, -2300, -1200, 0, 1200, 2300, 3400, 4500, 5600];
 const TRUNK_Z_CORRIDORS = [-5600, -4400, -3200, -2000, -1000, 0, 1000, 2000, 3200, 4400];
 
-// Smooth landscape elevation across Savanna, Urban Plains, Volta River, and Aburi Highlands
+// Smooth landscape elevation across Savanna, Urban Plains, Volta River, Airports & Aburi Highlands
 export function baseTerrainHeightAt(x: number, z: number): number {
+  // Keep Kotoka, Kumasi, and Tamale International Airport runways & aprons completely level!
+  if (
+    (x >= 452 && x <= 515 && z >= -305 && z <= 215) ||
+    (x >= 420 && x <= 465 && z >= -120 && z <= 135)
+  ) {
+    return 0.14;
+  }
+  if (x >= -605 && x <= -490 && z >= 65 && z <= 445) return 0.14;
+  if (x >= -305 && x <= -190 && z >= -715 && z <= -305) return 0.14;
+
   let h = 0.14;
 
-  // Aburi Highlands & Akuapem Ridge (East of Volta: X >= 285, Z <= 80)
-  const eastFactor = smoothstep(285, 355, x) * smoothstep(90, -10, z);
+  // Aburi Highlands & Akuapem Ridge (North of Kotoka: X in 285..530, Z <= -120)
+  const eastFactor = smoothstep(285, 355, x) * smoothstep(-100, -185, z);
   if (eastFactor > 0 && x < 720 && z > -650) {
     const ridgeWave =
       4.2 +
@@ -1659,9 +1786,10 @@ export function isVoltaBridgeDeck(x: number, z: number): boolean {
 }
 
 export function isInVoltaWater(x: number, z: number): boolean {
-  // Winding Volta River channel around X=245 +/- 26
+  // Winding Volta River channel around X=245 +/- 28 (keep pier clear)
+  if (x <= 224 && Math.abs(z - -30) <= 5.5) return false;
   const riverCenterX = 245 + Math.sin(z * 0.012) * 16;
-  return Math.abs(x - riverCenterX) < 24 && !isVoltaBridgeDeck(x, z);
+  return Math.abs(x - riverCenterX) < 28 && !isVoltaBridgeDeck(x, z);
 }
 
 export function groundHeightAt(x: number, z: number): number {
@@ -1678,6 +1806,14 @@ export function groundHeightAt(x: number, z: number): number {
       const t = (localZ + ramp.length * 0.5) / ramp.length;
       return Math.max(base, base + t * ramp.height);
     }
+  }
+
+  // 1b. Volta Boat Marina Timber Pier & T-Jetty Deck
+  if (
+    (x >= 200 && x <= 226 && Math.abs(z - -30) <= 3.9) ||
+    (x >= 221.8 && x <= 226.2 && z >= -43 && z <= -17)
+  ) {
+    return 0.44;
   }
 
   // 2. Adomi Arch Bridge (Z = -80), Lower Volta Bridges & Regional Crossings
@@ -1735,8 +1871,17 @@ export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: 
 
 export function getDistrictName(x: number, z: number): string {
   // Core 6 metropolitan areas (exact district precision)
-  if (x >= -590 && x <= 580 && z >= -590 && z <= 570) {
+  if (x >= -620 && x <= 580 && z >= -720 && z <= 570) {
+    if (x >= 200 && x <= 285 && Math.abs(z - -30) < 18) return 'Volta Boat Marina · Adomi';
     if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return 'Adomi Bridge · Volta';
+    if (
+      (x >= 445 && x <= 530 && z >= -295 && z <= 220) ||
+      (x >= 355 && x <= 445 && z >= -110 && z <= 140)
+    ) {
+      return 'Kotoka Int. Airport · Accra';
+    }
+    if (x >= -605 && x <= -495 && z >= 65 && z <= 440) return 'Kumasi Int. Airport';
+    if (x >= -305 && x <= -195 && z >= -710 && z <= -310) return 'Tamale Int. Airport';
     if (x >= 285 && z < 120) return 'Aburi Highlands';
     if (x >= 285 && z >= 120) return 'Tema Industrial City';
     if (z <= -240) {
@@ -1995,6 +2140,7 @@ export function resolveVehicleOBBvsBuildings(
   buildings: BuildingCollider[],
   props: PropCollider[] = [],
   spatial?: SpatialIndex,
+  altitude = 0,
 ): { x: number; z: number; hit: boolean; normalX: number; normalZ: number } {
   let outX = x;
   let outZ = z;
@@ -2011,6 +2157,8 @@ export function resolveVehicleOBBvsBuildings(
   const broadRad = Math.hypot(halfW, halfL);
 
   const checkBuilding = (b: BuildingCollider) => {
+    const topY = (b.baseY ?? 0) + b.height;
+    if (altitude >= topY + 0.5) return;
     const bCx = (b.minX + b.maxX) * 0.5;
     const bCz = (b.minZ + b.maxZ) * 0.5;
     const bHalfW = (b.maxX - b.minX) * 0.5;
@@ -2120,7 +2268,7 @@ export function resolveVehicleOBBvsBuildings(
             checkBuilding(b);
           }
         }
-        const cellP = index.propCells.get(k);
+        const cellP = altitude > 2.2 ? undefined : index.propCells.get(k);
         if (cellP) {
           for (let i = 0; i < cellP.length; i++) checkProp(cellP[i]);
         }
@@ -2128,7 +2276,9 @@ export function resolveVehicleOBBvsBuildings(
     }
   } else {
     for (const b of buildings) checkBuilding(b);
-    for (const p of props) checkProp(p);
+    if (altitude <= 2.2) {
+      for (const p of props) checkProp(p);
+    }
   }
 
   const pad = Math.min(halfW, halfL);
@@ -2351,39 +2501,56 @@ export function stepVehiclePhysics(
   const targetSteer = input.steer * 0.54 * steerSensitivity;
   v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, 12 * clampedDt);
 
-  const slope = terrainSlopeAt(v.x, v.z, v.heading);
-  const slopeAccel = -Math.sin(slope.pitch) * 9.5;
-  v.pitchAngle += (slope.pitch - v.pitchAngle) * Math.min(1, 10 * clampedDt);
-  v.rollAngle += (slope.roll - v.rollAngle) * Math.min(1, 10 * clampedDt);
+  const isWatercraft = Boolean(spec.isWatercraft);
+  const isAirborneAircraft = Boolean(spec.isAircraft && v.y > groundHeightAt(v.x, v.z) + 0.55);
+  const slope = isAirborneAircraft || isWatercraft ? { pitch: 0, roll: 0 } : terrainSlopeAt(v.x, v.z, v.heading);
+  const slopeAccel = isAirborneAircraft || isWatercraft ? 0 : -Math.sin(slope.pitch) * 9.5;
+  if (isWatercraft) {
+    const pitchTarget = -Math.max(-1, Math.min(1, v.speed / 28)) * 0.08;
+    const bankTarget = -input.steer * Math.min(1, Math.abs(v.speed) / 18) * 0.16;
+    v.pitchAngle += (pitchTarget - v.pitchAngle) * Math.min(1, 5.5 * clampedDt);
+    v.rollAngle += (bankTarget - v.rollAngle) * Math.min(1, 5.5 * clampedDt);
+  } else if (!isAirborneAircraft) {
+    v.pitchAngle += (slope.pitch - v.pitchAngle) * Math.min(1, 10 * clampedDt);
+    v.rollAngle += (slope.roll - v.rollAngle) * Math.min(1, 10 * clampedDt);
+  } else {
+    const bankTarget = -input.steer * Math.min(1, Math.abs(v.speed) / 28) * 0.44;
+    v.rollAngle += (bankTarget - v.rollAngle) * Math.min(1, 5.5 * clampedDt);
+  }
 
-  if (input.handbrake) {
+  if (input.handbrake && !spec.isAircraft) {
     v.speed *= Math.max(0, 1 - 3.4 * clampedDt);
   } else if (input.throttle > 0) {
     v.speed += (spec.accel * input.throttle + slopeAccel) * clampedDt;
   } else if (input.throttle < 0) {
     if (v.speed > 1.5) {
-      v.speed -= spec.accel * 2.1 * clampedDt;
-    } else {
+      v.speed -= spec.accel * (isAirborneAircraft ? 1.15 : 2.1) * clampedDt;
+    } else if (!isAirborneAircraft) {
       v.speed += (spec.accel * 0.58 * input.throttle + slopeAccel) * clampedDt;
     }
   } else {
     v.speed += slopeAccel * 0.6 * clampedDt;
-    v.speed *= Math.max(0, 1 - 1.15 * clampedDt);
+    v.speed *= Math.max(0, 1 - (isAirborneAircraft ? 0.22 : isWatercraft ? 0.65 : 1.15) * clampedDt);
   }
 
-  v.speed = Math.max(-spec.maxSpeed * 0.35, Math.min(spec.maxSpeed, v.speed));
+  v.speed = Math.max(isAirborneAircraft ? 12 : -spec.maxSpeed * 0.35, Math.min(spec.maxSpeed, v.speed));
 
   const moveFactor = Math.min(1, Math.abs(v.speed) / 3.2);
   const dirSign = v.speed >= -0.1 ? 1 : -1;
-  const yawRate = input.steer * spec.turnSpeed * moveFactor * dirSign * (input.handbrake ? 1.38 : 1.0);
+  const yawRate = input.steer * spec.turnSpeed * moveFactor * dirSign * (input.handbrake && !isAirborneAircraft ? 1.38 : 1.0);
   v.heading += (yawRate + v.angularVel) * clampedDt;
   v.angularVel *= Math.max(0, 1 - 5.5 * clampedDt);
 
-  const targetLateral = input.handbrake
-    ? -input.steer * Math.abs(v.speed) * 0.34
-    : -input.steer * Math.abs(v.speed) * 0.085;
+  const targetLateral =
+    isAirborneAircraft
+      ? -input.steer * Math.abs(v.speed) * 0.06
+      : isWatercraft
+        ? -input.steer * Math.abs(v.speed) * 0.16
+        : input.handbrake
+          ? -input.steer * Math.abs(v.speed) * 0.34
+          : -input.steer * Math.abs(v.speed) * 0.085;
   v.lateralVel += (targetLateral - v.lateralVel) * Math.min(1, spec.grip * clampedDt);
-  v.drifting = (input.handbrake && Math.abs(v.speed) > 9) || Math.abs(v.lateralVel) > 4.0;
+  v.drifting = !isAirborneAircraft && !isWatercraft && ((input.handbrake && Math.abs(v.speed) > 9) || Math.abs(v.lateralVel) > 4.0);
 
   const sinH = Math.sin(v.heading);
   const cosH = Math.cos(v.heading);
@@ -2392,8 +2559,18 @@ export function stepVehiclePhysics(
 
   const vx = sinH * v.speed + rightX * v.lateralVel;
   const vz = cosH * v.speed + rightZ * v.lateralVel;
-  const nextX = v.x + vx * clampedDt;
+  let nextX = v.x + vx * clampedDt;
   const nextZ = v.z + vz * clampedDt;
+
+  // Keep watercraft smoothly inside the Volta River water channel instead of beaching onto highways
+  if (isWatercraft) {
+    const riverCenterX = 245 + Math.sin(nextZ * 0.012) * 16;
+    const maxOffset = Math.max(8, 27 - spec.width * 0.5);
+    if (Math.abs(nextX - riverCenterX) > maxOffset) {
+      nextX = riverCenterX + Math.sign(nextX - riverCenterX) * maxOffset;
+      v.speed *= 0.92;
+    }
+  }
 
   const col = resolveVehicleOBBvsBuildings(
     nextX,
@@ -2404,6 +2581,7 @@ export function stepVehiclePhysics(
     buildings,
     props,
     spatial,
+    v.y,
   );
 
   let crashed = false;
@@ -2423,8 +2601,9 @@ export function stepVehiclePhysics(
       v.lateralVel = newVx * rightX + newVz * rightZ;
 
       if (impactMag > 8) {
-        crashed = true;
-        v.health = Math.max(0, v.health - Math.round((impactMag - 6) * 1.4));
+        crashed = !isAirborneAircraft;
+        const dmgScale = isAirborneAircraft ? 0.12 : 1.4;
+        v.health = Math.max(0, v.health - Math.round((impactMag - 6) * dmgScale));
       }
     }
   }

@@ -33,12 +33,18 @@ const INITIAL_HUD: HudSnapshot = {
   vehicleHealth: 100,
   vehicleIsPolice: false,
   vehicleIsAircraft: false,
+  vehicleIsWatercraft: false,
   vehicleAltitudeMeters: 0,
+  vehicleAutoHold: true,
+  vehicleLandingMode: false,
+  isSwimming: false,
   vehicleSirenOn: false,
   vehicleHeadlightsOn: false,
   vehicleDrifting: false,
   nearbyVehicleName: null,
   nearbyVehicleNeedsKill: false,
+  nearbyVehicleIsAircraft: false,
+  nearbyVehicleIsWatercraft: false,
   enterableBuildingName: null,
   nearbyTraderName: null,
   interior: null,
@@ -419,6 +425,8 @@ export default function App() {
           onToggleMute={() => engineRef.current?.toggleMute()}
           onToggleSiren={() => engineRef.current?.toggleVehicleSiren()}
           onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
+          onToggleAutoHold={() => engineRef.current?.toggleFlightAutoHold()}
+          onTriggerLanding={() => engineRef.current?.triggerAircraftLanding()}
           onHorn={() => engineRef.current?.triggerHorn()}
           onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
           onUnlockTarget={() => engineRef.current?.unlockTarget()}
@@ -465,14 +473,21 @@ export default function App() {
       {phase === 'playing' && showTouchControls && (
         <TouchControls
           mode={hud.mode}
+          isSwimming={hud.isSwimming}
           nearbyVehicleName={hud.nearbyVehicleName}
           nearbyVehicleNeedsKill={hud.nearbyVehicleNeedsKill}
+          nearbyVehicleIsAircraft={hud.nearbyVehicleIsAircraft}
+          nearbyVehicleIsWatercraft={hud.nearbyVehicleIsWatercraft}
           canInteract={canInteractTouch}
           interactLabel={interactTouchLabel}
           weaponId={hud.weaponId}
           weaponName={hud.weaponName}
           ammo={hud.ammo}
           vehicleIsPolice={hud.vehicleIsPolice}
+          vehicleIsAircraft={hud.vehicleIsAircraft}
+          vehicleIsWatercraft={hud.vehicleIsWatercraft}
+          vehicleAutoHold={hud.vehicleAutoHold}
+          vehicleLandingMode={hud.vehicleLandingMode}
           vehicleSirenOn={hud.vehicleSirenOn}
           vehicleHeadlightsOn={hud.vehicleHeadlightsOn}
           onMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
@@ -484,6 +499,8 @@ export default function App() {
           onHorn={() => engineRef.current?.triggerHorn()}
           onToggleSiren={() => engineRef.current?.toggleVehicleSiren()}
           onToggleHeadlights={() => engineRef.current?.toggleVehicleHeadlights()}
+          onToggleAutoHold={() => engineRef.current?.toggleFlightAutoHold()}
+          onTriggerLanding={() => engineRef.current?.triggerAircraftLanding()}
         />
       )}
 
@@ -497,7 +514,7 @@ export default function App() {
           }
           subtitle={
             bootLoading
-              ? 'Streaming 57 Cities, Traffic Networks, Churches & Tactical Patrols'
+              ? `Streaming ${GHANA_CITIES.length} Regions, Airports, Marinas & Peaceful Streets`
               : transitionLoader?.subtitle ?? ''
           }
           backdrop={bootLoading ? 'splash' : transitionLoader?.backdrop ?? 'splash'}

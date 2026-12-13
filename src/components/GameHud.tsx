@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  Anchor,
   Camera,
   Compass,
   Crosshair,
@@ -10,15 +11,16 @@ import {
   Lightbulb,
   Navigation,
   Pause,
+  Plane,
   Play,
   Radio,
   RotateCcw,
   Shield,
   Siren,
   SkipForward,
-  Sun,
   Volume2,
   VolumeX,
+  Waves,
   Zap,
 } from 'lucide-react';
 import type { HudSnapshot, TimeOfDay, WeaponId } from '../game/types';
@@ -46,6 +48,8 @@ interface GameHudProps {
   onToggleMute: () => void;
   onToggleSiren: () => void;
   onToggleHeadlights: () => void;
+  onToggleAutoHold: () => void;
+  onTriggerLanding: () => void;
   onHorn: () => void;
   onEnterExitVehicle: () => void;
   onUnlockTarget: () => void;
@@ -207,8 +211,27 @@ const MinimapRadar: React.FC<{ minimap: HudSnapshot['minimap']; compact?: boolea
       const vx = toMapX(v.x);
       const vy = toMapY(v.z);
       if (Math.abs(vx) <= half && Math.abs(vy) <= half) {
-        ctx.fillStyle = v.isPolice ? '#38bdf8' : '#e2e8f0';
-        ctx.fillRect(vx - 1.5, vy - 1.5, 3, 3);
+        if (v.isAircraft) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(vx, vy - 3);
+          ctx.lineTo(vx + 3, vy + 2.5);
+          ctx.lineTo(vx - 3, vy + 2.5);
+          ctx.closePath();
+          ctx.fill();
+        } else if (v.isWatercraft) {
+          ctx.fillStyle = '#22d3ee';
+          ctx.beginPath();
+          ctx.moveTo(vx, vy - 2.6);
+          ctx.lineTo(vx + 2.6, vy);
+          ctx.lineTo(vx, vy + 2.6);
+          ctx.lineTo(vx - 2.6, vy);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = v.isPolice ? '#38bdf8' : '#e2e8f0';
+          ctx.fillRect(vx - 1.5, vy - 1.5, 3, 3);
+        }
       }
     }
 
@@ -287,6 +310,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onToggleSiren,
   onToggleHeadlights,
+  onToggleAutoHold,
+  onTriggerLanding,
   onHorn,
   onEnterExitVehicle,
   onUnlockTarget,
@@ -651,6 +676,15 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
         </div>
+        {hud.isSwimming && hud.phase === 'playing' && (
+          <div
+            data-testid="swimming-badge"
+            className="px-2.5 py-1 rounded-lg bg-[#0d1e2b]/92 border border-cyan-400/55 text-cyan-200 text-[10px] font-bold tracking-wider uppercase flex items-center gap-1.5 shadow-md"
+          >
+            <Waves className="w-3.5 h-3.5 text-cyan-300" />
+            <span>Swimming · Volta River</span>
+          </div>
+        )}
       </div>
 
       {/* Target Lock / Enemy Life Bar Card — Peripheral Top-Right Column (Never blocks center view!) */}
@@ -704,10 +738,10 @@ export const GameHud: React.FC<GameHudProps> = ({
       {hud.stuntBanner && (
         <div
           data-testid="combat-alert-banner"
-          className={`absolute px-2.5 py-1 rounded-lg bg-[#101218]/94 border border-amber-400/65 text-amber-300 font-display text-sm sm:text-lg md:text-xl tracking-wider shadow-lg whitespace-nowrap truncate ${
+          className={`absolute px-2.5 py-1 rounded-lg bg-[#101218]/94 border border-amber-400/65 text-amber-300 font-display text-sm sm:text-base md:text-lg tracking-wider shadow-lg whitespace-nowrap truncate ${
             showTouchControls
-              ? 'bottom-[136px] left-2 max-w-[235px] landscape:bottom-[120px] landscape:left-2 landscape:max-w-[235px]'
-              : 'top-[84px] left-6 max-w-sm'
+              ? 'top-[208px] left-1/2 -translate-x-1/2 max-w-[90vw] landscape:top-[76px] landscape:max-w-[56vw]'
+              : 'top-[84px] left-6 max-w-[min(680px,calc(100vw-3rem))]'
           }`}
         >
           {hud.stuntBanner}
@@ -928,8 +962,27 @@ export const GameHud: React.FC<GameHudProps> = ({
               style={{ width: `${hud.vehicleHealth}%` }}
             />
           </div>
-          {hud.vehicleDrifting && (
-            <span className="text-[9px] font-bold text-amber-300 uppercase">DRIFT</span>
+          {hud.vehicleIsAircraft ? (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-mono-tabular font-bold text-sky-300">
+                ALT {hud.vehicleAltitudeMeters}m
+              </span>
+              {hud.vehicleLandingMode ? (
+                <span className="px-1 py-0.5 rounded bg-emerald-400/20 border border-emerald-400/50 text-[9px] font-bold text-emerald-300 uppercase">
+                  LAND
+                </span>
+              ) : hud.vehicleAutoHold ? (
+                <span className="px-1 py-0.5 rounded bg-sky-400/20 border border-sky-400/50 text-[9px] font-bold text-sky-200 uppercase">
+                  HOLD
+                </span>
+              ) : null}
+            </div>
+          ) : hud.vehicleIsWatercraft ? (
+            <span className="text-[9px] font-bold text-cyan-300 uppercase">BOAT</span>
+          ) : (
+            hud.vehicleDrifting && (
+              <span className="text-[9px] font-bold text-amber-300 uppercase">DRIFT</span>
+            )
           )}
         </div>
       )}
@@ -956,10 +1009,28 @@ export const GameHud: React.FC<GameHudProps> = ({
           {hud.mode === 'onfoot' && hud.nearbyVehicleName && (
             <div
               className={`px-3.5 py-2 rounded-lg bg-[#101218]/94 border text-sm font-medium text-white shadow-lg ${
-                hud.nearbyVehicleNeedsKill ? 'border-rose-400/75' : 'border-white/20'
+                hud.nearbyVehicleIsAircraft
+                  ? 'border-sky-400/75'
+                  : hud.nearbyVehicleIsWatercraft
+                    ? 'border-cyan-400/75'
+                    : hud.nearbyVehicleNeedsKill
+                      ? 'border-rose-400/75'
+                      : 'border-white/20'
               }`}
             >
-              {hud.nearbyVehicleNeedsKill ? (
+              {hud.nearbyVehicleIsAircraft ? (
+                <>
+                  Press <span className="font-mono-tabular font-bold text-sky-300">{gamepadActive ? 'Y' : 'F'}</span> to{' '}
+                  <span className="text-sky-300 font-semibold">Board &amp; Fly</span>{' '}
+                  <span className="text-amber-200 font-semibold">{hud.nearbyVehicleName}</span>
+                </>
+              ) : hud.nearbyVehicleIsWatercraft ? (
+                <>
+                  Press <span className="font-mono-tabular font-bold text-cyan-300">{gamepadActive ? 'Y' : 'F'}</span> to{' '}
+                  <span className="text-cyan-300 font-semibold">Board &amp; Sail</span>{' '}
+                  <span className="text-amber-200 font-semibold">{hud.nearbyVehicleName}</span>
+                </>
+              ) : hud.nearbyVehicleNeedsKill ? (
                 <>
                   Press <span className="font-mono-tabular font-bold text-rose-400">{gamepadActive ? 'Y' : 'F'}</span> to{' '}
                   <span className="text-rose-300 font-semibold">Yank &amp; Kill Driver</span> for{' '}
@@ -998,7 +1069,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                           ? 'SMG'
                           : wId === 'shotgun'
                             ? 'Shotgun'
-                            : 'Rifle';
+                            : wId === 'bomb'
+                              ? 'Bomb'
+                              : 'Rifle';
                   return (
                     <button
                       key={wId}
@@ -1035,7 +1108,17 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] text-stone-400">
                     <span>Body {hud.vehicleHealth}%</span>
-                    {hud.vehicleDrifting && <span className="text-amber-300 font-bold">· DRIFT</span>}
+                    {hud.vehicleIsAircraft ? (
+                      <span className="text-sky-300 font-mono-tabular font-bold">
+                        · ALT {hud.vehicleAltitudeMeters}m
+                      </span>
+                    ) : hud.vehicleIsWatercraft ? (
+                      <span className="text-cyan-300 font-bold inline-flex items-center gap-0.5">
+                        · <Anchor className="w-2.5 h-2.5" /> VESSEL
+                      </span>
+                    ) : (
+                      hud.vehicleDrifting && <span className="text-amber-300 font-bold">· DRIFT</span>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1083,7 +1166,53 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </div>
               </div>
 
-              {/* On-Screen Car Controls */}
+              {/* Flight Autopilot & Safe Landing Row */}
+              {hud.vehicleIsAircraft && (
+                <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+                  <span className="text-[10px] font-medium text-sky-200/85">
+                    Space Up · Shift Dn
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="btn-auto-hold"
+                      tabIndex={-1}
+                      title="Toggle Stay in Air Autopilot [L]"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onToggleAutoHold();
+                      }}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${
+                        hud.vehicleAutoHold
+                          ? 'bg-sky-400 border-sky-200 text-slate-950'
+                          : 'bg-white/10 border-white/15 text-stone-300 hover:bg-white/15'
+                      }`}
+                    >
+                      <Plane className="w-3 h-3" />
+                      <span>{hud.vehicleAutoHold ? 'Stay in Air: ON [L]' : 'Stay in Air [L]'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="btn-land-plane"
+                      tabIndex={-1}
+                      title="Engage Smooth Landing [V]"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onTriggerLanding();
+                      }}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${
+                        hud.vehicleLandingMode
+                          ? 'bg-emerald-400 border-emerald-200 text-slate-950'
+                          : 'bg-amber-400/20 border-amber-400/45 text-amber-200 hover:bg-amber-400/35'
+                      }`}
+                    >
+                      <span>{hud.vehicleLandingMode ? 'Landing... [V]' : 'Land [V]'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* On-Screen Vehicle Controls */}
               <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-white/10">
                 {hud.vehicleIsPolice && (
                   <button
@@ -1107,7 +1236,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <button
                   type="button"
                   tabIndex={-1}
-                  title="Headlights [L / LB]"
+                  title="Headlights [LB]"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     onToggleHeadlights();
@@ -1137,7 +1266,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <button
                   type="button"
                   tabIndex={-1}
-                  title="Exit Car [F / Y]"
+                  title={hud.vehicleIsWatercraft ? 'Disembark [F / Y]' : hud.vehicleIsAircraft ? 'Exit Plane [F / Y]' : 'Exit Car [F / Y]'}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     onEnterExitVehicle();

@@ -294,3 +294,78 @@ test('tutorial modes cover patrol combat, driving controls, and building interio
   assert.equal(accraPolice?.spec.isPolice, true);
   assert.equal(accraPolice?.hasDriver, false);
 });
+
+test('airports, flyable airplanes, peaceful civilian traffic, and interactive water behave properly', () => {
+  const airport = GHANA_CITIES.find((c) => c.id === 'kotoka-airport');
+  assert.ok(airport, 'Kotoka Int. Airport should be selectable on the world map');
+  assert.equal(getDistrictName(airport!.x, airport!.z), 'Kotoka Int. Airport · Accra');
+
+  const vehicles = createInitialVehicles();
+  const planes = vehicles.filter((v) => v.spec.isAircraft);
+  assert.ok(planes.length >= 4, 'Expected parked flyable airplanes at airports');
+
+  const armedAmbient = vehicles.filter((v) => v.driverPersonality === 'armed');
+  assert.equal(armedAmbient.length, 0, 'Ambient traffic drivers should be peaceful civilians');
+
+  // Player and vehicles should be able to enter Volta water instead of hitting a solid invisible wall
+  const waterPed = resolveCircleRectCollisions(245, 0, 0.45, []);
+  assert.equal(waterPed.hit, false);
+  assert.equal(waterPed.x, 245);
+
+  // Flying above building height clears obstacles cleanly
+  const buildings = createWorldBuildings();
+  const terminal = buildings.find((b) => b.id === 'kotoka-terminal-3');
+  assert.ok(terminal, 'Kotoka Terminal 3 should exist');
+  const cx = (terminal!.minX + terminal!.maxX) * 0.5;
+  const cz = (terminal!.minZ + terminal!.maxZ) * 0.5;
+  assert.equal(resolveVehicleOBBvsBuildings(cx, cz, 0, 2, 3, buildings, [], undefined, 0).hit, true);
+  assert.equal(resolveVehicleOBBvsBuildings(cx, cz, 0, 2, 3, buildings, [], undefined, 40).hit, false);
+
+  // Airplane accelerates down runway smoothly even while holding Space (climb/handbrake flag)
+  const plane = { ...planes[0] };
+  for (let i = 0; i < 60; i++) {
+    stepVehiclePhysics(plane, { throttle: 1, steer: 0, handbrake: true }, 1 / 60, buildings);
+  }
+  assert.ok(plane.speed > 15, `Expected airplane to reach takeoff speed (> 15 m/s), got ${plane.speed}`);
+});
+
+test('open airports have unobstructed flat runways, jetliners, boats, and Volta Marina stays navigable', () => {
+  for (const id of ['kotoka-airport', 'kumasi-airport', 'tamale-airport', 'volta-marina']) {
+    const loc = GHANA_CITIES.find((c) => c.id === id);
+    assert.ok(loc, `Expected ${id} in GHANA_CITIES`);
+    const y = groundHeightAt(loc!.x, loc!.z);
+    assert.ok(Math.abs(y - 0.14) < 0.05 || y < 0.5, `${id} should be flat and accessible`);
+  }
+
+  const buildings = createWorldBuildings();
+  // Ensure none of the 3 runways have overlapping buildings blocking takeoff
+  const runwayBoxes = [
+    { minX: 465, maxX: 495, minZ: -180, maxZ: 120 }, // Kotoka
+    { minX: -575, maxX: -545, minZ: 20, maxZ: 260 }, // Kumasi
+    { minX: -275, maxX: -245, minZ: -680, maxZ: -440 }, // Tamale
+  ];
+  for (const box of runwayBoxes) {
+    const blocked = buildings.filter(
+      (b) => b.maxX > box.minX && b.minX < box.maxX && b.maxZ > box.minZ && b.minZ < box.maxZ,
+    );
+    assert.equal(blocked.length, 0, `Runway ${JSON.stringify(box)} should have zero overlapping buildings`);
+  }
+
+  const vehicles = createInitialVehicles();
+  const jetliners = vehicles.filter((v) => v.spec.kind === 'jetliner');
+  const boats = vehicles.filter((v) => v.spec.kind === 'boat');
+  const ships = vehicles.filter((v) => v.spec.kind === 'ship');
+  assert.ok(jetliners.length >= 2, 'Expected commercial jetliners at airports and in the sky');
+  assert.ok(boats.length >= 2, 'Expected driveable speedboats at Volta Marina');
+  assert.ok(ships.length >= 2, 'Expected ferry ships on Volta River');
+
+  // Speedboat drives smoothly inside Volta River channel and stays inside navigable water
+  const boat = { ...boats[0], x: 245, z: -10, heading: 0, speed: 0 };
+  for (let i = 0; i < 60; i++) {
+    stepVehiclePhysics(boat, { throttle: 1, steer: 0.2, handbrake: false }, 1 / 60, buildings);
+  }
+  assert.ok(boat.speed > 5, 'Speedboat should accelerate cleanly on water');
+  assert.equal(isInVoltaWater(boat.x, boat.z), true, 'Boat should remain inside navigable Volta water');
+});
+
+

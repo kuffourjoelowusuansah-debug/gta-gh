@@ -3,6 +3,7 @@ import openWorldLogo from '../assets/images/open_world_logo_1796998019595.jpg';
 import openWorldSplash from '../assets/images/open_world_splash_1796998020886.jpg';
 import cardCityHeist from '../assets/images/card_city_heist_1796998020445.jpg';
 import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.jpg';
+import { GHANA_CITIES } from '../game/worldLogic';
 
 export type LoaderBackdropKind = 'splash' | 'police' | 'city';
 
@@ -16,9 +17,9 @@ export interface GameLoaderProps {
 
 const STREET_DISPATCH_TIPS = [
   'Tap any rival or passing car to lock on and track its armor bar cleanly.',
-  'Walk into Churches across all 57 cities for free sanctuary healing & heat relief.',
-  'Occupied street traffic drivers fight back — neutralize or hijack with F.',
-  'Open the Interactive Map [M] to pan across 13km of coast, forest & savanna highways.',
+  `Walk into Churches across all ${GHANA_CITIES.length} regions for free sanctuary healing & heat relief.`,
+  'Press [6] to toss C4 Demolition Bombs or fly Skyhawk planes at Kotoka Int. Airport.',
+  'Open the Interactive Map [M] to pan across 13km of coast, airports, marinas & highways.',
   'Cracking city bank vaults triggers alarms — keep an escape car parked outside.',
 ];
 
@@ -95,7 +96,7 @@ export const GameLoader: React.FC<GameLoaderProps> = ({
               OPEN WORLD
             </div>
             <div className="text-[10px] sm:text-xs font-semibold tracking-widest uppercase text-amber-400">
-              57 Cities · 13km Seamless Map
+              {GHANA_CITIES.length} Regions · 13km Seamless Map
             </div>
           </div>
         </div>

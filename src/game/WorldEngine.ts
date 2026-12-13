@@ -75,8 +75,10 @@ import {
   getDistrictName,
   GHANA_CITIES,
   groundHeightAt,
+  isInVoltaWater,
   resolveCircleRectCollisions,
   resolveCircleVsVehicleOBB,
+  resolveVehicleOBBvsBuildings,
   resolveVehicleOBBvsOBB,
   ROAD_SEGMENTS,
   SpatialIndex,
@@ -149,6 +151,7 @@ interface PedActor {
   missionLevel?: number;
   isBoss?: boolean;
   isAmbient?: boolean;
+  pauseTimer?: number;
 }
 
 interface CombatDrop {
@@ -293,7 +296,7 @@ const TRAFFIC_ROUTES: Array<Array<[number, number]>> = [
   // 14: Accra - Tema Motorway Shuttle
   [[-3.5, 163.5], [476, 163.5], [476, 156.5], [-3.5, 156.5]],
   // 15: Adomi Bridge - Aburi Highlands Loop
-  [[86, -83.5], [476, -83.5], [476, -246], [363.5, -246], [363.5, -76.5], [86, -76.5]],
+  [[86, -83.5], [420, -83.5], [420, -246], [363.5, -246], [363.5, -76.5], [86, -76.5]],
 ];
 
 const RESPRAY_COLORS = [0xf59e0b, 0x10b981, 0xe11d48, 0x06b6d4, 0xf8fafc, 0x8b5cf6];
@@ -466,6 +469,8 @@ export class GhanaWorldEngine {
   private comboResetTimer = 0;
   private damageFlash = 0;
   private playerSirenOn = true;
+  private flightAutoHold = true;
+  private flightLandingMode = false;
 
   private wasInWater = false;
   private touchInput = {
@@ -757,13 +762,12 @@ export class GhanaWorldEngine {
       rPos.setX(i, rPos.getX(i) + centerShift);
     }
     riverGeo.computeVertexNormals();
-    const riverMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0e7490,
-      emissive: 0x064e63,
-      emissiveIntensity: 0.35,
-      roughness: 0.16,
-      metalness: 0.1,
-      clearcoat: 0.9,
+    const riverMat = new THREE.MeshStandardMaterial({
+      color: 0x0284c7,
+      emissive: 0x075985,
+      emissiveIntensity: 0.42,
+      roughness: 0.34,
+      metalness: 0.08,
       transparent: true,
       opacity: 0.92,
     });
@@ -842,8 +846,9 @@ export class GhanaWorldEngine {
     // 4. Iconic White Steel Adomi Arch Bridge (Z = -80) & Lower Volta Bridges
     this.buildVoltaBridges();
 
-    // 5. Tema Port Gantry Cranes
+    // 5. Tema Port Gantry Cranes & Volta Boat Marina Pier
     this.buildTemaCranes();
+    this.buildVoltaMarinaPier();
 
     // 6. Streamed Buildings across all 56 Cities (Mounts buildings within 440m radius cleanly)
     this.streamWorldAround(this.player.x, this.player.z, true);
@@ -1079,9 +1084,9 @@ export class GhanaWorldEngine {
     const craneMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.45, metalness: 0.55 });
     const legGeo = new THREE.BoxGeometry(0.95, 22, 0.95);
     const boomGeo = new THREE.BoxGeometry(28, 1.4, 2.2);
-    for (const cz of [215, 345]) {
+    for (const cz of [265, 365]) {
       const g = new THREE.Group();
-      g.position.set(492, 0.2, cz);
+      g.position.set(538, 0.2, cz);
       for (const lx of [-4, 4]) {
         for (const lz of [-3, 3]) {
           const leg = new THREE.Mesh(legGeo, craneMat);
@@ -1094,6 +1099,51 @@ export class GhanaWorldEngine {
       g.add(boom);
       this.worldGroup.add(g);
     }
+  }
+
+  private buildVoltaMarinaPier() {
+    const pierGroup = new THREE.Group();
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.6,
+    });
+
+    // Main timber pier deck extending from shore X=200 out into Volta River X=226 at Z=-30
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(26, 0.36, 7.6), deckMat);
+    deck.position.set(213, 0.26, -30);
+    pierGroup.add(deck);
+
+    // Side T-jetty at X=224 spanning Z=-42..-18 for mooring speedboats & ferry
+    const jetty = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.34, 26), deckMat);
+    jetty.position.set(224, 0.26, -30);
+    pierGroup.add(jetty);
+
+    // Pilings & lantern posts
+    const pilingGeo = new THREE.CylinderGeometry(0.22, 0.26, 3.0, 8);
+    for (const px of [203, 211, 219, 224]) {
+      for (const pz of [-33.2, -26.8]) {
+        const piling = new THREE.Mesh(pilingGeo, postMat);
+        piling.position.set(px, -0.75, pz);
+        pierGroup.add(piling);
+      }
+    }
+    for (const pz of [-41, -33.2, -26.8, -19]) {
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.9, 8), postMat);
+      bollard.position.set(225.2, 0.8, pz);
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lampMat);
+      lantern.position.set(225.2, 1.35, pz);
+      pierGroup.add(bollard, lantern);
+    }
+
+    // Harbor welcome sign post at shore entrance (203, -30)
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.4, 7.8), postMat);
+    arch.position.set(202, 1.9, -30);
+    pierGroup.add(arch);
+
+    this.worldGroup.add(pierGroup);
   }
 
   private buildPalmTrees() {
@@ -1376,7 +1426,7 @@ export class GhanaWorldEngine {
       spots.push([x, z]);
     }
     for (const city of GHANA_CITIES.slice(6)) {
-      if (city.id === 'manhyia') continue;
+      if (city.id === 'manhyia' || city.id.includes('airport') || city.id === 'volta-marina') continue;
       spots.push(
         [city.x + 12, city.z + 24],
         [city.x - 12, city.z - 24],
@@ -2149,6 +2199,14 @@ export class GhanaWorldEngine {
       { x: 370, z: -240, shirt: 0x15803d, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[370, -340], [370, -140]] },
       { x: 420, z: -242, shirt: 0x047857, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[370, -242], [470, -242]] },
       { x: 250, z: -72, shirt: 0x1e3a8a, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[212, -72], [278, -72]] },
+
+      // --- Kotoka International Airport Travelers, Crew & Volta Boat Marina Sailors ---
+      { x: 428, z: -64, shirt: 0x0284c7, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[426, -78], [442, -62], [428, -28]] },
+      { x: 430, z: -22, shirt: 0xf59e0b, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[428, -50], [440, 8], [426, 20]] },
+      { x: 434, z: 12, shirt: 0xf8fafc, pants: 0x334155, personality: 'civilian', weapon: 'fists', route: [[428, 2], [442, 22], [428, 60]] },
+      { x: 416, z: 72, shirt: 0xea580c, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[412, 58], [426, 86]] },
+      { x: 210, z: -29, shirt: 0x06b6d4, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[204, -31], [222, -31], [222, -22]] },
+      { x: 218, z: -32, shirt: 0xfacc15, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[222, -38], [222, -20], [206, -28]] },
     ];
 
     pedConfigs.forEach((cfg, idx) => {
@@ -2751,6 +2809,53 @@ export class GhanaWorldEngine {
     if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
     this.audio.unlock();
     this.audio.playHorn();
+    const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+    if (v) {
+      for (const p of this.peds) {
+        if (!p.alive || p.hostile || p.personality === 'trader') continue;
+        if (Math.hypot(p.x - v.x, p.z - v.z) < 22) {
+          p.fleeing = true;
+          p.pauseTimer = 0;
+        }
+      }
+    }
+  }
+
+  public toggleFlightAutoHold() {
+    if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
+    const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+    if (!v || !v.spec.isAircraft) return;
+    this.flightAutoHold = !this.flightAutoHold;
+    if (this.flightAutoHold) this.flightLandingMode = false;
+    this.stuntBanner = this.flightAutoHold
+      ? 'AIRBORNE AUTO-HOLD ON — STEADY SKY CRUISE'
+      : 'AIRBORNE AUTO-HOLD OFF — MANUAL FLIGHT';
+    this.stuntBannerTimer = 2.0;
+    this.emitHud();
+  }
+
+  public triggerAircraftLanding() {
+    if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
+    const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+    if (!v || !v.spec.isAircraft) return;
+    const minY = groundHeightAt(v.x, v.z);
+    if (v.y <= minY + 0.6) {
+      this.flightLandingMode = false;
+      this.stuntBanner = 'ALREADY ON GROUND — READY FOR TAKEOFF';
+      this.stuntBannerTimer = 1.6;
+      this.emitHud();
+      return;
+    }
+    this.flightLandingMode = !this.flightLandingMode;
+    if (this.flightLandingMode) {
+      this.flightAutoHold = false;
+      this.stuntBanner = 'SAFE LANDING ENGAGED — SMOOTH DESCENT TO GROUND';
+    } else {
+      this.flightAutoHold = true;
+      this.stuntBanner = 'LANDING ABORTED — HOLDING ALTITUDE';
+    }
+    this.stuntBannerTimer = 2.4;
+    this.emitHud();
   }
 
   public toggleVehicleSiren() {
@@ -3386,6 +3491,8 @@ export class GhanaWorldEngine {
     this.touchInput.handbrake = false;
     this.touchInput.sprint = false;
     this.touchInput.jump = false;
+    this.touchInput.pitchUp = false;
+    this.touchInput.pitchDown = false;
   };
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -3453,6 +3560,9 @@ export class GhanaWorldEngine {
 
     if (!this.keysHeld.has(code)) {
       this.justPressed.add(code);
+      if (code === 'KeyG' || code === 'KeyJ') {
+        this.triggerTapFire = true;
+      }
     }
     this.keysHeld.add(code);
   };
@@ -3587,15 +3697,19 @@ export class GhanaWorldEngine {
   private findNearestVehicle(maxDist = 5.6): VehicleState | null {
     if (this.activeInterior) return null;
     let best: VehicleState | null = null;
-    let bestDistSq = maxDist * maxDist;
+    let bestDistNorm = 1;
     for (const v of this.vehicles) {
       if (v.destroyed) continue;
+      const limit = v.spec.isAircraft || v.spec.isWatercraft ? Math.max(maxDist, 10.5) : maxDist;
       const dx = v.x - this.player.x;
       const dz = v.z - this.player.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < bestDistSq) {
-        bestDistSq = d2;
-        best = v;
+      const d = Math.hypot(dx, dz);
+      if (d < limit) {
+        const norm = d / limit;
+        if (norm < bestDistNorm) {
+          bestDistNorm = norm;
+          best = v;
+        }
       }
     }
     return best;
@@ -3611,15 +3725,17 @@ export class GhanaWorldEngine {
       const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
       if (v) {
         v.isPlayerDriven = false;
-        const exitX = v.x + Math.cos(v.heading) * 2.3;
-        const exitZ = v.z - Math.sin(v.heading) * 2.3;
+        const exitX = v.x + Math.cos(v.heading) * (v.spec.isWatercraft || v.spec.isAircraft ? 3.1 : 2.3);
+        const exitZ = v.z - Math.sin(v.heading) * (v.spec.isWatercraft || v.spec.isAircraft ? 3.1 : 2.3);
         const col = resolveCircleRectCollisions(exitX, exitZ, 0.55, this.buildings, this.props, this.spatialIndex);
         this.player.x = col.x;
         this.player.z = col.z;
-        this.player.y = groundHeightAt(col.x, col.z);
+        const exitInWater = isInVoltaWater(col.x, col.z);
+        this.player.y = exitInWater ? -0.74 : groundHeightAt(col.x, col.z);
         this.player.heading = v.heading;
         this.camState.yaw = v.heading;
       }
+      this.flightLandingMode = false;
       this.player.drivenVehicleId = null;
       this.camState.driveYawOffset = 0;
       this.playerRig.group.visible = true;
@@ -3628,35 +3744,45 @@ export class GhanaWorldEngine {
     } else {
       const near = this.findNearestVehicle();
       if (near) {
-        // REQUIRE KILLING / ELIMINATING THE DRIVER BEFORE STEALING AN OCCUPIED CAR!
         if (near.hasDriver && !near.driverEliminated) {
-          const existingDriver = this.peds.find((p) => p.linkedVehicleId === near.id);
-          if (existingDriver && existingDriver.alive) {
-            // Driver is already out fighting — check distance!
-            if (Math.hypot(existingDriver.x - near.x, existingDriver.z - near.z) < 34) {
-              this.stuntBanner = `KILL THE DRIVER FIRST TO STEAL ${near.spec.name.toUpperCase()}!`;
-              this.stuntBannerTimer = 2.2;
-              this.audio.playMeleeHit(false);
+          if (near.spec.isAircraft || near.spec.isWatercraft) {
+            // Instant boarding / hijack for planes and boats: eject pilot safely!
+            near.driverEliminated = true;
+            near.isNpcTraffic = false;
+            near.isPoliceChaser = false;
+            near.speed = Math.min(near.speed, 12);
+            this.spawnVehicleDriverPed(near);
+            this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 14);
+            this.stuntBanner = near.spec.isAircraft
+              ? `AIRCRAFT HIJACKED — CLEAR FOR TAKEOFF!`
+              : `BOARDED ${near.spec.name.toUpperCase()}!`;
+            this.stuntBannerTimer = 2.6;
+          } else {
+            const existingDriver = this.peds.find((p) => p.linkedVehicleId === near.id);
+            if (existingDriver && existingDriver.alive) {
+              if (Math.hypot(existingDriver.x - near.x, existingDriver.z - near.z) < 34) {
+                this.stuntBanner = `KILL THE DRIVER FIRST TO STEAL ${near.spec.name.toUpperCase()}!`;
+                this.stuntBannerTimer = 2.2;
+                this.audio.playMeleeHit(false);
+                this.emitHud();
+                return;
+              }
+              near.driverEliminated = true;
+            } else {
+              near.isNpcTraffic = false;
+              near.isPoliceChaser = false;
+              near.speed = 0;
+              near.lateralVel = 0;
+              this.spawnVehicleDriverPed(near);
+              this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (near.spec.isPolice ? 25 : 12));
+              this.audio.playDoorSlam();
+              this.audio.playMeleeHit(true);
+              this.camState.trauma = Math.min(1, this.camState.trauma + 0.16);
+              this.stuntBanner = `DRIVER YANKED! ELIMINATE DRIVER TO STEAL CAR`;
+              this.stuntBannerTimer = 2.6;
               this.emitHud();
               return;
             }
-            // If driver fled far away, allow taking car
-            near.driverEliminated = true;
-          } else {
-            // Yank the driver out onto the street & stop the vehicle!
-            near.isNpcTraffic = false;
-            near.isPoliceChaser = false;
-            near.speed = 0;
-            near.lateralVel = 0;
-            this.spawnVehicleDriverPed(near);
-            this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (near.spec.isPolice ? 25 : 12));
-            this.audio.playDoorSlam();
-            this.audio.playMeleeHit(true);
-            this.camState.trauma = Math.min(1, this.camState.trauma + 0.16);
-            this.stuntBanner = `DRIVER YANKED! ELIMINATE DRIVER TO STEAL CAR`;
-            this.stuntBannerTimer = 2.6;
-            this.emitHud();
-            return;
           }
         }
 
@@ -3667,6 +3793,12 @@ export class GhanaWorldEngine {
         near.isPoliceChaser = false;
         near.isPlayerDriven = true;
         this.player.drivenVehicleId = near.id;
+        if (near.spec.isAircraft) {
+          this.flightAutoHold = true;
+          this.flightLandingMode = false;
+          this.stuntBanner = `${near.spec.kind === 'jetliner' ? 'SKYBUS JET' : 'SKYHAWK'} · [W] FLY · [SPACE] UP · [V] LAND`;
+          this.stuntBannerTimer = 2.8;
+        }
         this.playerRig.group.visible = false;
         this.camState.driveYawOffset = 0;
         this.audio.playDoorSlam();
@@ -3798,14 +3930,18 @@ export class GhanaWorldEngine {
       this.player.dodgeDirX = Math.sin(moveAng);
       this.player.dodgeDirZ = Math.cos(moveAng);
       this.player.squashY = 0.85;
+    } else if (this.justPressed.has('KeyV') && this.player.drivenVehicleId) {
+      this.triggerAircraftLanding();
     }
     if (this.justPressed.has('KeyR') || gpIntent.toggleRadioPressed) this.toggleRadio();
     if (this.justPressed.has('KeyN') || gpIntent.nextRadioPressed) this.cycleRadioStation();
     if ((this.justPressed.has('KeyH') || gpIntent.hornPressed) && this.player.drivenVehicleId) {
-      this.audio.playHorn();
+      this.triggerHorn();
     }
     if ((this.justPressed.has('KeyL') || gpIntent.headlightsPressed) && this.player.drivenVehicleId) {
-      this.toggleVehicleHeadlights();
+      const drivenVeh = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+      if (drivenVeh?.spec.isAircraft) this.toggleFlightAutoHold();
+      else this.toggleVehicleHeadlights();
     }
     if ((this.justPressed.has('KeyX') || gpIntent.sirenPressed) && this.player.drivenVehicleId) {
       this.toggleVehicleSiren();
@@ -3862,7 +3998,9 @@ export class GhanaWorldEngine {
         this.touchInput.moveX;
       const steer = THREE.MathUtils.clamp(kbSteer + touchSteer + gpIntent.steer, -1, 1);
 
-      const handbrake = this.keysHeld.has('Space') || this.touchInput.handbrake || gpIntent.handbrake;
+      const handbrake =
+        !activeDriven.spec.isAircraft &&
+        (this.keysHeld.has('Space') || this.touchInput.handbrake || gpIntent.handbrake);
 
       const res = stepVehiclePhysics(
         activeDriven,
@@ -3873,20 +4011,156 @@ export class GhanaWorldEngine {
         this.spatialIndex,
       );
       if (activeDriven.spec.isAircraft) {
-        const pitchInput =
-          (this.keysHeld.has('ArrowDown') || this.keysHeld.has('KeyS') ? 1 : 0) -
-          (this.keysHeld.has('ArrowUp') || this.keysHeld.has('KeyW') ? 1 : 0);
-        if (Math.abs(activeDriven.speed) > 10) {
-          activeDriven.y = Math.max(
-            groundHeightAt(activeDriven.x, activeDriven.z),
-            activeDriven.y - pitchInput * 18 * dt + (throttle > 0 ? 10 * dt : -5 * dt),
+        const climbInput =
+          (this.keysHeld.has('Space') || this.keysHeld.has('KeyI') || this.touchInput.pitchUp || gpIntent.handbrake ? 1 : 0) -
+          (this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.keysHeld.has('KeyK') || this.touchInput.pitchDown ? 1 : 0);
+        const targetGround = groundHeightAt(activeDriven.x, activeDriven.z);
+        const minFlightY = isInVoltaWater(activeDriven.x, activeDriven.z) ? -0.35 : targetGround;
+        const distGround = activeDriven.y - minFlightY;
+
+        if (climbInput !== 0) {
+          this.flightLandingMode = false;
+        }
+
+        if (this.flightLandingMode) {
+          // Smooth safe landing glide without crashing
+          activeDriven.speed = Math.max(0, THREE.MathUtils.damp(activeDriven.speed, distGround > 1.5 ? 16 : 0, 1.4, dt));
+          const sinkRate = distGround > 15 ? -7.5 : distGround > 4 ? -4.2 : -2.2;
+          const nextY = THREE.MathUtils.clamp(activeDriven.y + sinkRate * dt, minFlightY, 160);
+          activeDriven.y = nextY;
+          activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, nextY <= minFlightY + 0.35 ? 0 : 0.08, 6, dt);
+          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 6, dt);
+          if (nextY <= minFlightY + 0.35) {
+            activeDriven.y = minFlightY;
+            this.flightLandingMode = false;
+            this.flightAutoHold = true;
+            this.player.airtime = 0;
+            this.stuntBanner = 'SAFE TOUCHDOWN — WELCOME BACK ON GROUND!';
+            this.stuntBannerTimer = 2.4;
+          }
+        } else if (Math.abs(activeDriven.speed) > 3.5 || distGround > 0.8) {
+          if (climbInput > 0 && activeDriven.speed < 22) {
+            activeDriven.speed = Math.min(22, activeDriven.speed + 24 * dt);
+          }
+          let autoClimb = 0;
+          if (climbInput === 0) {
+            if (distGround <= 0.8 && throttle > 0.2 && Math.abs(activeDriven.speed) > 14) {
+              // Runway takeoff rotation
+              autoClimb = 6.4;
+            } else if (this.flightAutoHold && distGround > 0.8) {
+              // Hold level cruise + automatically gain altitude if terrain or tall buildings lie ahead!
+              const lookDist = 32;
+              const fwdX = activeDriven.x + Math.sin(activeDriven.heading) * lookDist;
+              const fwdZ = activeDriven.z + Math.cos(activeDriven.heading) * lookDist;
+              const nearX = activeDriven.x + Math.sin(activeDriven.heading) * 16;
+              const nearZ = activeDriven.z + Math.cos(activeDriven.heading) * 16;
+              const obFwd = resolveVehicleOBBvsBuildings(
+                fwdX,
+                fwdZ,
+                activeDriven.heading,
+                activeDriven.spec.width * 0.65,
+                activeDriven.spec.length * 0.65,
+                this.buildings,
+                [],
+                this.spatialIndex,
+                activeDriven.y,
+              );
+              const obNear = resolveVehicleOBBvsBuildings(
+                nearX,
+                nearZ,
+                activeDriven.heading,
+                activeDriven.spec.width * 0.65,
+                activeDriven.spec.length * 0.65,
+                this.buildings,
+                [],
+                this.spatialIndex,
+                activeDriven.y,
+              );
+              const aheadTerrain = Math.max(groundHeightAt(fwdX, fwdZ), groundHeightAt(nearX, nearZ));
+              if (obFwd.hit || obNear.hit || aheadTerrain + 6 > activeDriven.y) {
+                autoClimb = 15.0;
+              } else {
+                autoClimb = 0;
+              }
+            } else if (!this.flightAutoHold && distGround > 0.6) {
+              autoClimb = -2.4;
+            }
+          }
+          const climbRate = climbInput !== 0 ? climbInput * 24 : autoClimb;
+          const nextY = THREE.MathUtils.clamp(
+            activeDriven.y + climbRate * dt,
+            minFlightY,
+            160,
           );
+          activeDriven.y = nextY;
+          const targetPitch = nextY <= minFlightY + 0.2 ? 0 : THREE.MathUtils.clamp(-climbRate * 0.015, -0.32, 0.26);
+          activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, targetPitch, 6, dt);
+          if (nextY > minFlightY + 0.5) {
+            this.player.airtime += dt;
+          } else {
+            this.player.airtime = 0;
+          }
         } else {
-          activeDriven.y = groundHeightAt(activeDriven.x, activeDriven.z);
+          activeDriven.y = minFlightY;
+          this.player.airtime = 0;
+        }
+        this.wasInWater = isInVoltaWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.4;
+      } else if (activeDriven.spec.isWatercraft) {
+        const waveY = -0.36 + Math.sin(this.elapsedSec * 3.4 + activeDriven.z * 0.08) * 0.06;
+        activeDriven.y = THREE.MathUtils.damp(activeDriven.y, waveY, 8, dt);
+        this.player.airtime = 0;
+        this.wasInWater = true;
+        if (Math.abs(activeDriven.speed) > 2.4 && Math.random() < 0.85) {
+          const halfL = activeDriven.spec.length * 0.46;
+          this.spawnParticle(
+            activeDriven.x - Math.sin(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
+            -0.2,
+            activeDriven.z - Math.cos(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
+            (Math.random() - 0.5) * 3.0,
+            1.8 + Math.random() * 1.8,
+            (Math.random() - 0.5) * 3.0,
+            0xe0f2fe,
+            0.55,
+            0.65,
+          );
         }
       } else {
         const targetGround = groundHeightAt(activeDriven.x, activeDriven.z);
-        if (activeDriven.y > targetGround + 0.15) {
+        const vehInWater = isInVoltaWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.45;
+        if (vehInWater) {
+          if (!this.wasInWater) {
+            this.audio.playWaterSplash();
+            for (let s = 0; s < 14; s++) {
+              const ang = (s / 14) * Math.PI * 2;
+              this.spawnParticle(
+                activeDriven.x,
+                -0.15,
+                activeDriven.z,
+                Math.cos(ang) * 5.2,
+                3.5 + Math.random() * 3.5,
+                Math.sin(ang) * 5.2,
+                s % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
+                0.55,
+                0.65,
+              );
+            }
+          }
+          activeDriven.speed *= Math.max(0, 1 - 1.65 * dt);
+          activeDriven.y = Math.max(-0.55, targetGround) + Math.sin(this.elapsedSec * 4.5) * 0.04;
+          if (Math.abs(activeDriven.speed) > 2.2 && Math.random() < 0.72) {
+            this.spawnParticle(
+              activeDriven.x - Math.sin(activeDriven.heading) * 1.4 + (Math.random() - 0.5) * 1.2,
+              -0.18,
+              activeDriven.z - Math.cos(activeDriven.heading) * 1.4 + (Math.random() - 0.5) * 1.2,
+              (Math.random() - 0.5) * 2.8,
+              2.2 + Math.random() * 1.8,
+              (Math.random() - 0.5) * 2.8,
+              0xbae6fd,
+              0.48,
+              0.52,
+            );
+          }
+        } else if (activeDriven.y > targetGround + 0.15) {
           activeDriven.vy -= 19 * dt;
           activeDriven.y = Math.max(targetGround, activeDriven.y + activeDriven.vy * dt);
           this.player.airtime += dt;
@@ -3903,6 +4177,7 @@ export class GhanaWorldEngine {
           activeDriven.y = targetGround;
           activeDriven.vy = Math.max(0, activeDriven.speed * 0.12);
         }
+        this.wasInWater = vehInWater;
       }
 
       if (res.crashed) {
@@ -3978,7 +4253,10 @@ export class GhanaWorldEngine {
           this.mergedGamepad.buttons.l3 ||
           analogMag > 0.82;
         const canSprint = sprinting && this.player.stamina > 4;
-        const moveSpeed = (canSprint ? 11.2 : 6.2) * charProfile.speedMult;
+        const inVoltaNow = !this.activeInterior && isInVoltaWater(this.player.x, this.player.z);
+        const moveSpeed = inVoltaNow
+          ? (canSprint ? 7.6 : 4.8) * charProfile.speedMult
+          : (canSprint ? 11.2 : 6.2) * charProfile.speedMult;
 
         if (Math.abs(forwardInput) > 0.05 || Math.abs(strafeInput) > 0.05) {
           if (canSprint) this.player.stamina = Math.max(0, this.player.stamina - dt * 18);
@@ -4000,12 +4278,12 @@ export class GhanaWorldEngine {
           this.player.speed = activeSpeed;
           this.player.heading = dampAngle(this.player.heading, moveAngle, 14, dt);
 
-          this.player.walkCycle += activeSpeed * dt * 1.5;
+          this.player.walkCycle += activeSpeed * dt * (inVoltaNow ? 1.9 : 1.5);
           this.player.stepAccum += activeSpeed * dt;
           if (this.player.stepAccum > 2.3 && this.player.grounded) {
             this.player.stepAccum = 0;
-            this.audio.playFootstep();
-            if (canSprint && !this.activeInterior) {
+            if (!inVoltaNow) this.audio.playFootstep();
+            if (canSprint && !this.activeInterior && !inVoltaNow) {
               this.spawnParticle(
                 this.player.x + (Math.random() - 0.5) * 0.3,
                 this.player.y + 0.08,
@@ -4031,7 +4309,41 @@ export class GhanaWorldEngine {
         this.player.squashY = 1.18;
       }
 
-      const groundY = this.activeInterior ? 0 : groundHeightAt(this.player.x, this.player.z);
+      const rawGroundY = this.activeInterior ? 0 : groundHeightAt(this.player.x, this.player.z);
+      const inWater = !this.activeInterior && isInVoltaWater(this.player.x, this.player.z);
+      const groundY = inWater ? Math.max(rawGroundY, -0.74 + Math.sin(this.elapsedSec * 3.5) * 0.04) : rawGroundY;
+      if (inWater && !this.wasInWater) {
+        this.audio.playWaterSplash();
+        for (let s = 0; s < 12; s++) {
+          const ang = (s / 12) * Math.PI * 2;
+          this.spawnParticle(
+            this.player.x,
+            -0.25,
+            this.player.z,
+            Math.cos(ang) * 3.4,
+            2.6 + Math.random() * 2.5,
+            Math.sin(ang) * 3.4,
+            s % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
+            0.42,
+            0.55,
+          );
+        }
+      }
+      if (inWater && this.player.speed > 1.2 && Math.random() < 0.48) {
+        this.spawnParticle(
+          this.player.x + (Math.random() - 0.5) * 0.7,
+          -0.28,
+          this.player.z + (Math.random() - 0.5) * 0.7,
+          (Math.random() - 0.5) * 1.6,
+          1.4 + Math.random() * 1.2,
+          (Math.random() - 0.5) * 1.6,
+          0xbae6fd,
+          0.32,
+          0.45,
+        );
+      }
+      this.wasInWater = inWater;
+
       if (!this.player.grounded || this.player.y > groundY) {
         this.player.vy -= 19.5 * dt;
         this.player.y += this.player.vy * dt;
@@ -4040,6 +4352,7 @@ export class GhanaWorldEngine {
           this.player.vy = 0;
           this.player.grounded = true;
           this.player.squashY = 0.82;
+          if (inWater) this.audio.playWaterSplash();
         }
       } else {
         this.player.y = groundY;
@@ -4122,30 +4435,110 @@ export class GhanaWorldEngine {
 
       if (!v.isPlayerDriven) {
         if (v.isNpcTraffic && v.hasDriver && !v.driverEliminated) {
-          const route = TRAFFIC_ROUTES[(v.npcTargetIdx ?? 0) % TRAFFIC_ROUTES.length];
-          const wpKey = `_wp_${v.id}`;
-          const wpIdx = (v as unknown as Record<string, number>)[wpKey] ?? 0;
-          const target = route[wpIdx % route.length];
-          const dx = target[0] - v.x;
-          const dz = target[1] - v.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist < 11) {
-            (v as unknown as Record<string, number>)[wpKey] = (wpIdx + 1) % route.length;
+          if (v.spec.isAircraft) {
+            // Real Scheduled Airliner & Propeller Flight Cycle: Runway Roll -> Climb -> Sky Cruise -> Touchdown
+            const baseAirport = v.id.startsWith('kumasi-')
+              ? { cx: -560, cz: 190, rx: 145, rz: 210 }
+              : { cx: 480, cz: -40, rx: 220, rz: 265 };
+            const cycleLen = 40;
+            const phaseT = (this.elapsedSec + (v.npcTargetIdx ?? 0) * 14) % cycleLen;
+            let tx = baseAirport.cx;
+            let tz = baseAirport.cz;
+            let alt = 0;
+            let spd = 28;
+            let bank = 0;
+
+            if (phaseT < 7) {
+              // Runway acceleration & liftoff along runway centerline
+              const u = phaseT / 7;
+              tx = baseAirport.cx;
+              tz = baseAirport.cz + 140 - u * 310;
+              spd = 12 + u * 44;
+              alt = Math.max(0, (u - 0.55) * 44);
+            } else if (phaseT < 31) {
+              // Airborne scenic sky loop above the city
+              const u = (phaseT - 7) / 24;
+              const ang = u * Math.PI * 2;
+              tx = baseAirport.cx + Math.sin(ang) * baseAirport.rx;
+              tz = baseAirport.cz - 170 + (1 - Math.cos(ang)) * baseAirport.rz;
+              spd = v.spec.kind === 'jetliner' ? 54 : 44;
+              alt = 44 + Math.sin(u * Math.PI) * 14;
+              bank = 0.28;
+            } else {
+              // Final approach & landing back onto open runway
+              const u = (phaseT - 31) / 9;
+              tx = baseAirport.cx;
+              tz = baseAirport.cz + 230 - u * 90;
+              spd = 36 - u * 24;
+              alt = Math.max(0, (1 - u) * 38);
+            }
+            const dx = tx - v.x;
+            const dz = tz - v.z;
+            const targetH = Math.hypot(dx, dz) > 1 ? Math.atan2(dx, dz) : v.heading;
+            v.heading = dampAngle(v.heading, targetH, 2.2, dt);
+            v.speed = THREE.MathUtils.damp(v.speed, spd, 3, dt);
+            v.x += Math.sin(v.heading) * v.speed * dt;
+            v.z += Math.cos(v.heading) * v.speed * dt;
+            const targetY = groundHeightAt(v.x, v.z) + alt;
+            const prevY = v.y;
+            v.y = THREE.MathUtils.damp(v.y, targetY, 2.8, dt);
+            v.pitchAngle = THREE.MathUtils.clamp(-(v.y - prevY) / Math.max(0.01, dt) * 0.012, -0.22, 0.22);
+            v.rollAngle = THREE.MathUtils.damp(v.rollAngle, bank, 2.5, dt);
+            v.wheelSpin += (v.speed * dt) / 0.35;
+          } else if (v.spec.isWatercraft) {
+            // Live Volta River Cruises (Speedboats & Ferries gliding north-south with wake spray)
+            const dir = Math.sin(this.elapsedSec * 0.045 + (v.npcTargetIdx ?? 0) * Math.PI) >= 0 ? 1 : -1;
+            const targetZ = dir > 0 ? 155 : -240;
+            const laneOff = (v.npcTargetIdx ?? 0) % 2 === 0 ? -9 : 9;
+            const riverX = 245 + Math.sin(v.z * 0.012) * 16 + laneOff;
+            const dx = riverX - v.x;
+            const dz = targetZ - v.z;
+            const desiredH = Math.atan2(dx, dz);
+            v.heading = dampAngle(v.heading, desiredH, 3.0, dt);
+            v.speed = THREE.MathUtils.damp(v.speed, v.spec.kind === 'ship' ? 9.5 : 14.5, 2.5, dt);
+            v.x += Math.sin(v.heading) * v.speed * dt;
+            v.z += Math.cos(v.heading) * v.speed * dt;
+            v.y = -0.36 + Math.sin(this.elapsedSec * 3.2 + v.z * 0.07) * 0.06;
+            v.rollAngle = Math.sin(this.elapsedSec * 2.2 + v.x) * 0.04;
+            if (Math.random() < 0.35) {
+              this.spawnParticle(
+                v.x - Math.sin(v.heading) * (v.spec.length * 0.45),
+                -0.22,
+                v.z - Math.cos(v.heading) * (v.spec.length * 0.45),
+                (Math.random() - 0.5) * 1.5,
+                1.1,
+                (Math.random() - 0.5) * 1.5,
+                0xe0f2fe,
+                0.42,
+                0.55,
+              );
+            }
+          } else {
+            const route = TRAFFIC_ROUTES[(v.npcTargetIdx ?? 0) % TRAFFIC_ROUTES.length];
+            const wpKey = `_wp_${v.id}`;
+            const wpIdx = (v as unknown as Record<string, number>)[wpKey] ?? 0;
+            const target = route[wpIdx % route.length];
+            const dx = target[0] - v.x;
+            const dz = target[1] - v.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 11) {
+              (v as unknown as Record<string, number>)[wpKey] = (wpIdx + 1) % route.length;
+            }
+            const desiredHeading = Math.atan2(dx, dz);
+            let diff = desiredHeading - v.heading;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
+            stepVehiclePhysics(
+              v,
+              { throttle: 0.48, steer, handbrake: false },
+              dt,
+              this.buildings,
+              this.props,
+              this.spatialIndex,
+            );
+            v.y = groundHeightAt(v.x, v.z);
           }
-          const desiredHeading = Math.atan2(dx, dz);
-          let diff = desiredHeading - v.heading;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
-          stepVehiclePhysics(
-            v,
-            { throttle: 0.48, steer, handbrake: false },
-            dt,
-            this.buildings,
-            this.props,
-            this.spatialIndex,
-          );
-          v.y = groundHeightAt(v.x, v.z);
         } else if (v.spec.isPolice && this.player.wantedLevel > 0 && v.hasDriver && !v.driverEliminated) {
           v.isPoliceChaser = true;
           const dx = this.player.x - v.x;
@@ -4171,7 +4564,20 @@ export class GhanaWorldEngine {
           v.sirenPhase += dt * 10;
         } else {
           v.isPoliceChaser = false;
-          if (Math.abs(v.speed) > 0.1 || Math.abs(v.lateralVel) > 0.1) {
+          if (v.spec.isWatercraft) {
+            if (Math.abs(v.speed) > 0.1 || Math.abs(v.lateralVel) > 0.1) {
+              stepVehiclePhysics(
+                v,
+                { throttle: 0, steer: 0, handbrake: true },
+                dt,
+                this.buildings,
+                this.props,
+                this.spatialIndex,
+              );
+            }
+            v.y = -0.36 + Math.sin(this.elapsedSec * 3.0 + v.z * 0.08) * 0.05;
+            v.rollAngle = Math.sin(this.elapsedSec * 2.1 + v.x) * 0.035;
+          } else if (Math.abs(v.speed) > 0.1 || Math.abs(v.lateralVel) > 0.1) {
             stepVehiclePhysics(
               v,
               { throttle: 0, steer: 0, handbrake: true },
@@ -4427,25 +4833,28 @@ export class GhanaWorldEngine {
     if (wId === 'bomb') {
       const bx = this.player.x + Math.sin(this.player.heading) * 9;
       const bz = this.player.z + Math.cos(this.player.heading) * 9;
-      const by = groundHeightAt(bx, bz) + 0.4;
+      const hitWater = !this.activeInterior && isInVoltaWater(bx, bz);
+      const by = (hitWater ? -0.3 : groundHeightAt(bx, bz)) + 0.4;
       this.audio.playMassiveExplosion();
+      if (hitWater) this.audio.playWaterSplash();
       this.camState.trauma = 0.98;
-      this.stuntBanner = 'C4 BOMB DETONATED — CROWD CLEARED!';
+      this.stuntBanner = hitWater ? 'DEPTH CHARGE DETONATED!' : 'C4 BOMB DETONATED — CROWD CLEARED!';
       this.stuntBannerTimer = 2.4;
 
       for (let i = 0; i < 48; i++) {
         const ang = (i / 48) * Math.PI * 2;
         const spd = 6 + Math.random() * 18;
-        this.spawnParticle(bx, by + 0.5, bz, Math.cos(ang) * spd, 8 + Math.random() * 12, Math.sin(ang) * spd, 0xef4444, 1.4, 0.7);
+        const pColor = hitWater && i % 2 === 0 ? 0xbae6fd : i % 3 === 0 ? 0xfbbf24 : 0xef4444;
+        this.spawnParticle(bx, by + 0.5, bz, Math.cos(ang) * spd, 8 + Math.random() * 12, Math.sin(ang) * spd, pColor, 1.4, 0.7);
       }
 
       for (const ped of this.peds) {
         if (!ped.alive) continue;
-        if (Math.hypot(ped.x - bx, ped.z - bz) < 22) {
-          ped.hp = 0;
-          ped.alive = false;
-          this.kills += 1;
-          this.player.cash += 150;
+        const dist = Math.hypot(ped.x - bx, ped.z - bz);
+        if (dist < 22) {
+          const dx = (ped.x - bx) / (dist || 1);
+          const dz = (ped.z - bz) / (dist || 1);
+          this.damagePed(ped, 350, dx, dz, true);
         }
       }
       for (const veh of this.vehicles) {
@@ -4677,7 +5086,7 @@ export class GhanaWorldEngine {
       const reward = ped.isBoss ? 1200 : isMissionTarget ? 350 : ped.personality === 'enforcer' ? 280 : ped.personality === 'police' ? 240 : 150;
       this.player.cash += reward;
       const refillId: WeaponId = this.currentWeapon === 'fists' ? 'pistol' : this.currentWeapon;
-      this.ammo[refillId] += 12;
+      this.ammo[refillId] += refillId === 'bomb' ? 1 : 12;
 
       if (ped.linkedVehicleId) {
         const linkedVeh = this.vehicles.find((v) => v.id === ped.linkedVehicleId);
@@ -4859,15 +5268,27 @@ export class GhanaWorldEngine {
         }
       } else if (ped.fleeing && ped.staggerTimer <= 0) {
         const awayYaw = Math.atan2(-dxP, -dzP);
-        ped.heading = awayYaw;
+        ped.heading = dampAngle(ped.heading, awayYaw, 10, dt);
         const fleeSpd = 5.2;
         const col = this.resolveActorWorldAndVehicles(
-          ped.x + Math.sin(awayYaw) * fleeSpd * dt,
-          ped.z + Math.cos(awayYaw) * fleeSpd * dt,
+          ped.x + Math.sin(ped.heading) * fleeSpd * dt,
+          ped.z + Math.cos(ped.heading) * fleeSpd * dt,
           0.44,
         );
-        ped.x = col.x;
-        ped.z = col.z;
+        if (col.hit) {
+          // Smart obstacle sidestep instead of running endlessly into a wall
+          const sideYaw = ped.heading + (ped.id % 2 === 0 ? Math.PI * 0.45 : -Math.PI * 0.45);
+          const slide = this.resolveActorWorldAndVehicles(
+            ped.x + Math.sin(sideYaw) * fleeSpd * dt,
+            ped.z + Math.cos(sideYaw) * fleeSpd * dt,
+            0.44,
+          );
+          ped.x = slide.x;
+          ped.z = slide.z;
+        } else {
+          ped.x = col.x;
+          ped.z = col.z;
+        }
         ped.walkCycle += fleeSpd * dt * 2.1;
         if (distP > 55) ped.fleeing = false;
       } else if (ped.personality === 'trader') {
@@ -4876,19 +5297,67 @@ export class GhanaWorldEngine {
           ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 6, dt);
         }
       } else if (ped.staggerTimer <= 0 && ped.route.length > 0) {
-        const target = ped.route[ped.waypointIdx % ped.route.length];
-        const dx = target[0] - ped.x;
-        const dz = target[1] - ped.z;
-        if (Math.hypot(dx, dz) < 1.6) ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
-        ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
-        const col = this.resolveActorWorldAndVehicles(
-          ped.x + Math.sin(ped.heading) * ped.speed * dt,
-          ped.z + Math.cos(ped.heading) * ped.speed * dt,
-          0.44,
-        );
-        ped.x = col.x;
-        ped.z = col.z;
-        ped.walkCycle += ped.speed * dt * 2.1;
+        // Smart vehicle awareness: step sideways off roads if a fast car/trotro/okada approaches
+        let dodgeX = 0;
+        let dodgeZ = 0;
+        for (const v of this.vehicles) {
+          if (v.destroyed || v.spec.isAircraft || v.spec.isWatercraft || Math.abs(v.speed) < 4) continue;
+          const dvx = ped.x - v.x;
+          const dvz = ped.z - v.z;
+          const distSq = dvx * dvx + dvz * dvz;
+          if (distSq > 225) continue;
+          const distV = Math.sqrt(distSq) || 1;
+          const vFwdX = Math.sin(v.heading);
+          const vFwdZ = Math.cos(v.heading);
+          const dot = (dvx * vFwdX + dvz * vFwdZ) / distV;
+          if (dot > 0.25) {
+            const cross = vFwdX * dvz - vFwdZ * dvx;
+            const sideSign = cross >= 0 ? 1 : -1;
+            dodgeX = -vFwdZ * sideSign;
+            dodgeZ = vFwdX * sideSign;
+            break;
+          }
+        }
+
+        if (dodgeX !== 0 || dodgeZ !== 0) {
+          const dodgeYaw = Math.atan2(dodgeX, dodgeZ);
+          ped.heading = dampAngle(ped.heading, dodgeYaw, 14, dt);
+          const col = this.resolveActorWorldAndVehicles(
+            ped.x + dodgeX * 4.5 * dt,
+            ped.z + dodgeZ * 4.5 * dt,
+            0.44,
+          );
+          ped.x = col.x;
+          ped.z = col.z;
+          ped.walkCycle += 4.5 * dt * 2.1;
+        } else if ((ped.pauseTimer ?? 0) > 0) {
+          ped.pauseTimer = (ped.pauseTimer ?? 0) - dt;
+          if (distP < 6) {
+            ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 4, dt);
+          }
+        } else {
+          const target = ped.route[ped.waypointIdx % ped.route.length];
+          const dx = target[0] - ped.x;
+          const dz = target[1] - ped.z;
+          if (Math.hypot(dx, dz) < 1.6) {
+            ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
+            if ((ped.id + ped.waypointIdx) % 3 === 0) {
+              ped.pauseTimer = 1.6 + (ped.id % 3) * 0.7;
+            }
+          }
+          ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
+          const col = this.resolveActorWorldAndVehicles(
+            ped.x + Math.sin(ped.heading) * ped.speed * dt,
+            ped.z + Math.cos(ped.heading) * ped.speed * dt,
+            0.44,
+          );
+          ped.x = col.x;
+          ped.z = col.z;
+          if (col.hit && ped.route.length > 1) {
+            ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
+          }
+          ped.walkCycle += ped.speed * dt * 2.1;
+        }
       }
 
       if (activeDriven && Math.abs(activeDriven.speed) > 6.5) {
@@ -4958,7 +5427,26 @@ export class GhanaWorldEngine {
       const segZ = proj.z - prevZ;
       const segLenSq = segX * segX + segZ * segZ || 1e-6;
 
+      const hitWater = isInVoltaWater(proj.x, proj.z) && proj.y <= -0.25;
       const bCol = resolveCircleRectCollisions(proj.x, proj.z, 0.12, this.buildings, this.props, this.spatialIndex);
+      if (hitWater) {
+        proj.active = false;
+        this.audio.playWaterSplash();
+        for (let k = 0; k < 6; k++) {
+          this.spawnParticle(
+            proj.x,
+            -0.25,
+            proj.z,
+            (Math.random() - 0.5) * 3.2,
+            3.5 + Math.random() * 4,
+            (Math.random() - 0.5) * 3.2,
+            k % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
+            0.38,
+            0.48,
+          );
+        }
+        continue;
+      }
       if (bCol.hit || proj.y < groundHeightAt(proj.x, proj.z)) {
         proj.active = false;
         this.spawnParticle(proj.x, proj.y, proj.z, 0, 2, 0, 0xfbbf24, 0.22, 0.25);
@@ -5058,7 +5546,40 @@ export class GhanaWorldEngine {
     staggered: boolean,
     grounded: boolean,
     dt: number,
+    isSwimming = false,
   ) {
+    if (isSwimming) {
+      const moving = speed > 0.2;
+      const stroke = Math.sin(walkCycle);
+      const flutter = Math.sin(walkCycle * 2.2);
+      rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.72 + Math.sin(this.elapsedSec * 3.5) * 0.04, 10, dt);
+      rig.hips.rotation.x = THREE.MathUtils.damp(rig.hips.rotation.x, moving ? Math.PI * 0.44 : 0.14, 10, dt);
+      rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, 0.12, 10, dt);
+      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, moving ? stroke * 0.25 : 0, 10, dt);
+      rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, moving ? -0.95 : -0.1, 10, dt);
+      rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, 0, 10, dt);
+
+      rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, flutter * 0.52, 16, dt);
+      rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -flutter * 0.52, 16, dt);
+      rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, 0.28, 12, dt);
+      rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, 0.28, 12, dt);
+
+      if (moving) {
+        rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, stroke * 1.45 - Math.PI * 0.45, 16, dt);
+        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -stroke * 1.45 - Math.PI * 0.45, 16, dt);
+        rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.35, 12, dt);
+        rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.35, 12, dt);
+      } else {
+        const tread = Math.sin(this.elapsedSec * 3.8);
+        rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.55 + tread * 0.35, 10, dt);
+        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.55 - tread * 0.35, 10, dt);
+        rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.8, 10, dt);
+        rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.8, 10, dt);
+      }
+      return;
+    }
+
+    rig.hips.rotation.x = THREE.MathUtils.damp(rig.hips.rotation.x, 0, 14, dt);
     const moving = speed > 0.15;
     const stride = moving ? Math.sin(walkCycle) : 0;
     const strideCos = moving ? Math.cos(walkCycle) : 0;
@@ -5501,6 +6022,10 @@ export class GhanaWorldEngine {
         for (const w of rig.wheels) {
           w.rotation.x = v.wheelSpin;
         }
+        if (rig.propeller) {
+          const rpm = v.destroyed ? 0 : v.isPlayerDriven ? Math.max(14, Math.abs(v.speed) * 1.45) : Math.abs(v.speed) * 1.2;
+          rig.propeller.rotation.z += rpm * dt;
+        }
         if (rig.sirenRed && rig.sirenBlue) {
           const active = !v.destroyed && (v.isPoliceChaser || (v.isPlayerDriven && v.spec.isPolice && this.playerSirenOn));
           const flash = active && Math.sin(this.elapsedSec * 16) > 0;
@@ -5514,6 +6039,8 @@ export class GhanaWorldEngine {
     }
 
     // Sync Player Rig
+    const playerSwimming =
+      !this.activeInterior && !this.player.drivenVehicleId && isInVoltaWater(this.player.x, this.player.z);
     this.playerRig.armorVest.visible = this.player.armor > 0;
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
     this.playerRig.group.rotation.y = this.player.heading;
@@ -5523,13 +6050,14 @@ export class GhanaWorldEngine {
       this.playerRig,
       this.player.walkCycle,
       this.player.speed,
-      this.aimAnimTimer > 0,
+      !playerSwimming && this.aimAnimTimer > 0,
       this.recoilKick,
       this.currentWeapon === 'fists',
       this.meleeStep,
       this.player.staggerTimer > 0,
       this.player.grounded,
       dt,
+      playerSwimming,
     );
 
     // Pooled Particles
@@ -5613,7 +6141,22 @@ export class GhanaWorldEngine {
         this.camState.driveYawOffset = dampAngle(this.camState.driveYawOffset, 0, 3.2, dt);
       }
       targetYaw = activeDriven.heading + this.camState.driveYawOffset;
-      if (this.cameraMode === 'chase-far') {
+      if (activeDriven.spec.isAircraft) {
+        if (this.cameraMode === 'chase-far') {
+          dist = isShortLandscape ? 10.5 : 12.2;
+          height = isShortLandscape ? 3.5 : 4.2;
+        } else if (this.cameraMode === 'chase-close') {
+          dist = isShortLandscape ? 8.2 : 9.4;
+          height = isShortLandscape ? 2.8 : 3.2;
+        } else if (this.cameraMode === 'hood') {
+          dist = -0.9;
+          height = 2.05;
+        } else {
+          dist = isShortLandscape ? 12.5 : 14.5;
+          height = isShortLandscape ? 4.8 : 5.6;
+          targetYaw = activeDriven.heading + 0.55;
+        }
+      } else if (this.cameraMode === 'chase-far') {
         dist = isShortLandscape ? 5.3 : 6.0;
         height = isShortLandscape ? 2.05 : 2.35;
       } else if (this.cameraMode === 'chase-close') {
@@ -5903,12 +6446,20 @@ export class GhanaWorldEngine {
       vehicleHealth: activeDriven ? Math.max(0, Math.min(100, Math.round((activeDriven.health / 130) * 100))) : 100,
       vehicleIsPolice: Boolean(activeDriven?.spec.isPolice),
       vehicleIsAircraft: Boolean(activeDriven?.spec.isAircraft),
-      vehicleAltitudeMeters: activeDriven?.spec.isAircraft ? Math.max(0, Math.round(activeDriven.y)) : 0,
+      vehicleIsWatercraft: Boolean(activeDriven?.spec.isWatercraft),
+      vehicleAltitudeMeters: activeDriven?.spec.isAircraft
+        ? Math.max(0, Math.round(activeDriven.y - Math.max(0, groundHeightAt(activeDriven.x, activeDriven.z))))
+        : 0,
+      vehicleAutoHold: this.flightAutoHold,
+      vehicleLandingMode: this.flightLandingMode,
+      isSwimming: !this.activeInterior && !activeDriven && isInVoltaWater(this.player.x, this.player.z),
       vehicleSirenOn: Boolean(activeDriven?.spec.isPolice && this.playerSirenOn),
       vehicleHeadlightsOn: Boolean(activeDriven?.headlightsOn),
       vehicleDrifting: Boolean(activeDriven?.drifting),
       nearbyVehicleName: near ? near.spec.name : null,
       nearbyVehicleNeedsKill: Boolean(near && near.hasDriver && !near.driverEliminated),
+      nearbyVehicleIsAircraft: Boolean(near?.spec.isAircraft),
+      nearbyVehicleIsWatercraft: Boolean(near?.spec.isWatercraft),
       enterableBuildingName: nearBldg ? (nearBldg.label ?? 'Enterable Building') : null,
       nearbyTraderName: nearTrader ? (nearTrader.traderName ?? 'Market Trader') : null,
       interior: interiorHud,
@@ -5997,6 +6548,8 @@ export class GhanaWorldEngine {
           x: v.x,
           z: v.z,
           isPolice: Boolean(v.spec.isPolice),
+          isAircraft: Boolean(v.spec.isAircraft),
+          isWatercraft: Boolean(v.spec.isWatercraft),
           isDriven: v.isPlayerDriven,
           destroyed: v.destroyed,
         })),

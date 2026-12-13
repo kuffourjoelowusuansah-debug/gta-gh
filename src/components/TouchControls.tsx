@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Anchor,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Car,
   Crosshair,
   DoorOpen,
   Lightbulb,
+  Plane,
   ShoppingBag,
   Siren,
   Volume2,
@@ -13,18 +17,34 @@ import {
 import type { WeaponId } from '../game/types';
 import { computeJoystickVector } from '../game/worldLogic';
 
-type TouchAction = 'steerLeft' | 'steerRight' | 'gas' | 'brake' | 'handbrake' | 'sprint' | 'jump';
+type TouchAction =
+  | 'steerLeft'
+  | 'steerRight'
+  | 'gas'
+  | 'brake'
+  | 'handbrake'
+  | 'sprint'
+  | 'jump'
+  | 'pitchUp'
+  | 'pitchDown';
 
 interface TouchControlsProps {
   mode: 'onfoot' | 'driving';
+  isSwimming?: boolean;
   nearbyVehicleName: string | null;
   nearbyVehicleNeedsKill: boolean;
+  nearbyVehicleIsAircraft?: boolean;
+  nearbyVehicleIsWatercraft?: boolean;
   canInteract: boolean;
   interactLabel: string;
   weaponId: WeaponId;
   weaponName: string;
   ammo: number;
   vehicleIsPolice: boolean;
+  vehicleIsAircraft?: boolean;
+  vehicleIsWatercraft?: boolean;
+  vehicleAutoHold?: boolean;
+  vehicleLandingMode?: boolean;
   vehicleSirenOn: boolean;
   vehicleHeadlightsOn: boolean;
   onMove: (x: number, y: number) => void;
@@ -36,6 +56,8 @@ interface TouchControlsProps {
   onHorn: () => void;
   onToggleSiren: () => void;
   onToggleHeadlights: () => void;
+  onToggleAutoHold: () => void;
+  onTriggerLanding: () => void;
 }
 
 const MAX_STICK_RADIUS = 34;
@@ -52,14 +74,21 @@ function tryCapturePointer(el: Element, pointerId: number) {
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
   mode,
+  isSwimming = false,
   nearbyVehicleName,
   nearbyVehicleNeedsKill,
+  nearbyVehicleIsAircraft = false,
+  nearbyVehicleIsWatercraft = false,
   canInteract,
   interactLabel,
   weaponId,
   weaponName,
   ammo,
   vehicleIsPolice,
+  vehicleIsAircraft = false,
+  vehicleIsWatercraft = false,
+  vehicleAutoHold = true,
+  vehicleLandingMode = false,
   vehicleSirenOn,
   vehicleHeadlightsOn,
   onMove,
@@ -71,6 +100,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onHorn,
   onToggleSiren,
   onToggleHeadlights,
+  onToggleAutoHold,
+  onTriggerLanding,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -361,13 +392,31 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     onEnterExitVehicle();
                   }}
                   className={`h-10 px-2.5 rounded-xl font-bold text-[11px] flex items-center gap-1 shadow-md border touch-none cursor-pointer ${
-                    nearbyVehicleNeedsKill
-                      ? 'bg-rose-500 active:bg-rose-400 text-white border-rose-200'
-                      : 'bg-amber-400 active:bg-amber-300 text-slate-950 border-amber-200'
+                    nearbyVehicleIsAircraft
+                      ? 'bg-sky-400 active:bg-sky-300 text-slate-950 border-sky-200'
+                      : nearbyVehicleIsWatercraft
+                        ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 border-cyan-200'
+                        : nearbyVehicleNeedsKill
+                          ? 'bg-rose-500 active:bg-rose-400 text-white border-rose-200'
+                          : 'bg-amber-400 active:bg-amber-300 text-slate-950 border-amber-200'
                   }`}
                 >
-                  <Car className="w-3.5 h-3.5" />
-                  <span>{nearbyVehicleNeedsKill ? 'Hijack' : 'Drive'}</span>
+                  {nearbyVehicleIsAircraft ? (
+                    <Plane className="w-3.5 h-3.5" />
+                  ) : nearbyVehicleIsWatercraft ? (
+                    <Anchor className="w-3.5 h-3.5" />
+                  ) : (
+                    <Car className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {nearbyVehicleIsAircraft
+                      ? 'Fly'
+                      : nearbyVehicleIsWatercraft
+                        ? 'Sail'
+                        : nearbyVehicleNeedsKill
+                          ? 'Hijack'
+                          : 'Drive'}
+                  </span>
                 </button>
               )}
               <button
@@ -390,15 +439,17 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             <div className="flex items-end gap-1.5">
               <button
                 type="button"
-                aria-label="Sprint"
+                aria-label={isSwimming ? 'Swim faster' : 'Sprint'}
                 {...holdProps('sprint')}
                 className={`w-12 h-12 landscape:w-11 landscape:h-11 rounded-full font-bold text-[11px] border-2 transition-transform touch-none cursor-pointer ${
                   activeBtns.sprint
                     ? 'bg-amber-400 border-white text-zinc-950 scale-95'
-                    : 'bg-[#101218]/86 border-white/28 text-amber-200'
+                    : isSwimming
+                      ? 'bg-cyan-500/85 border-cyan-200 text-slate-950'
+                      : 'bg-[#101218]/86 border-white/28 text-amber-200'
                 }`}
               >
-                RUN
+                {isSwimming ? 'SWIM' : 'RUN'}
               </button>
               <button
                 type="button"
@@ -437,82 +488,179 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     : 'bg-amber-500/95 border-amber-200/85 text-slate-950'
                 }`}
               >
-                {weaponId === 'fists' ? 'HIT' : 'FIRE'}
+                {weaponId === 'fists' ? 'HIT' : weaponId === 'bomb' ? 'BOMB' : 'FIRE'}
               </button>
             </div>
           </>
         ) : (
           <>
-            {/* Compact 4-Button Driving Instrument Row */}
-            <div className="flex items-center gap-1.5">
-              {vehicleIsPolice ? (
+            {vehicleIsAircraft ? (
+              <>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="touch-auto-hold"
+                    aria-label="Toggle stay in air autopilot"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onToggleAutoHold();
+                    }}
+                    className={`h-9 px-2 rounded-xl font-bold text-[10px] border flex items-center gap-1 touch-none cursor-pointer ${
+                      vehicleAutoHold
+                        ? 'bg-sky-400 border-white text-slate-950'
+                        : 'bg-[#101218]/88 border-white/25 text-stone-300'
+                    }`}
+                  >
+                    <Plane className="w-3 h-3" />
+                    <span>HOLD</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="touch-land-plane"
+                    aria-label="Land aircraft"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onTriggerLanding();
+                    }}
+                    className={`h-9 px-2 rounded-xl font-bold text-[10px] border touch-none cursor-pointer ${
+                      vehicleLandingMode
+                        ? 'bg-emerald-400 border-white text-slate-950'
+                        : 'bg-[#101218]/88 border-amber-400/50 text-amber-200'
+                    }`}
+                  >
+                    <span>LAND</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Exit aircraft"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onEnterExitVehicle();
+                    }}
+                    className="w-9 h-9 rounded-xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
+                  >
+                    <DoorOpen className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Toggle headlights"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onToggleHeadlights();
+                    }}
+                    className={`w-9 h-10 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
+                      vehicleHeadlightsOn
+                        ? 'bg-amber-300 border-white text-zinc-950'
+                        : 'bg-[#101218]/88 border-white/25 text-stone-300'
+                    }`}
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Climb aircraft"
+                    {...holdProps('pitchUp')}
+                    className={`h-10 px-2 rounded-xl font-bold text-[11px] border flex items-center gap-0.5 transition-transform touch-none cursor-pointer ${
+                      activeBtns.pitchUp
+                        ? 'bg-sky-400 border-white text-zinc-950 scale-95'
+                        : 'bg-[#101218]/88 border-sky-400/50 text-sky-300'
+                    }`}
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                    <span>UP</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dive aircraft"
+                    {...holdProps('pitchDown')}
+                    className={`h-10 px-2 rounded-xl font-bold text-[11px] border flex items-center gap-0.5 transition-transform touch-none cursor-pointer ${
+                      activeBtns.pitchDown
+                        ? 'bg-amber-400 border-white text-zinc-950 scale-95'
+                        : 'bg-[#101218]/88 border-white/25 text-amber-300'
+                    }`}
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                    <span>DN</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              /* Compact 4-Button Driving/Sailing Instrument Row */
+              <div className="flex items-center gap-1.5">
+                {vehicleIsPolice ? (
+                  <button
+                    type="button"
+                    aria-label="Toggle police siren"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onToggleSiren();
+                    }}
+                    className={`w-11 h-11 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
+                      vehicleSirenOn
+                        ? 'bg-sky-400 border-white text-zinc-950'
+                        : 'bg-[#101218]/88 border-white/25 text-stone-300'
+                    }`}
+                  >
+                    <Siren className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="Toggle headlights"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onToggleHeadlights();
+                    }}
+                    className={`w-11 h-11 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
+                      vehicleHeadlightsOn
+                        ? 'bg-amber-300 border-white text-zinc-950'
+                        : 'bg-[#101218]/88 border-white/25 text-stone-300'
+                    }`}
+                  >
+                    <Lightbulb className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  aria-label="Toggle police siren"
+                  aria-label="Honk horn"
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    onToggleSiren();
+                    onHorn();
                   }}
-                  className={`w-11 h-11 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
-                    vehicleSirenOn
-                      ? 'bg-sky-400 border-white text-zinc-950'
-                      : 'bg-[#101218]/88 border-white/25 text-stone-300'
-                  }`}
+                  className="w-11 h-11 rounded-xl bg-[#101218]/88 active:bg-zinc-700 border border-white/25 text-amber-300 flex items-center justify-center touch-none cursor-pointer"
                 >
-                  <Siren className="w-4 h-4" />
+                  <Volume2 className="w-4 h-4" />
                 </button>
-              ) : (
+                {!vehicleIsWatercraft && (
+                  <button
+                    type="button"
+                    aria-label="Handbrake drift"
+                    {...holdProps('handbrake')}
+                    className={`h-11 px-3 rounded-xl font-bold text-[11px] border transition-transform touch-none cursor-pointer ${
+                      activeBtns.handbrake
+                        ? 'bg-amber-400 border-white text-zinc-950 scale-95'
+                        : 'bg-[#101218]/88 border-white/25 text-amber-300'
+                    }`}
+                  >
+                    DRIFT
+                  </button>
+                )}
                 <button
                   type="button"
-                  aria-label="Toggle headlights"
+                  aria-label="Exit vehicle"
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    onToggleHeadlights();
+                    onEnterExitVehicle();
                   }}
-                  className={`w-11 h-11 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
-                    vehicleHeadlightsOn
-                      ? 'bg-amber-300 border-white text-zinc-950'
-                      : 'bg-[#101218]/88 border-white/25 text-stone-300'
-                  }`}
+                  className="w-11 h-11 rounded-xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
                 >
-                  <Lightbulb className="w-4 h-4" />
+                  <DoorOpen className="w-4 h-4" />
                 </button>
-              )}
-              <button
-                type="button"
-                aria-label="Honk horn"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onHorn();
-                }}
-                className="w-11 h-11 rounded-xl bg-[#101218]/88 active:bg-zinc-700 border border-white/25 text-amber-300 flex items-center justify-center touch-none cursor-pointer"
-              >
-                <Volume2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Handbrake drift"
-                {...holdProps('handbrake')}
-                className={`h-11 px-3 rounded-xl font-bold text-[11px] border transition-transform touch-none cursor-pointer ${
-                  activeBtns.handbrake
-                    ? 'bg-amber-400 border-white text-zinc-950 scale-95'
-                    : 'bg-[#101218]/88 border-white/25 text-amber-300'
-                }`}
-              >
-                DRIFT
-              </button>
-              <button
-                type="button"
-                aria-label="Exit vehicle"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onEnterExitVehicle();
-                }}
-                className="w-11 h-11 rounded-xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
-              >
-                <DoorOpen className="w-4 h-4" />
-              </button>
-            </div>
+              </div>
+            )}
 
             {/* Tactile Brake & Gas Pedals */}
             <div className="flex items-end gap-2">
