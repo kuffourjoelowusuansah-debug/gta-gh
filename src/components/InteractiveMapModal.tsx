@@ -3,6 +3,7 @@ import { Anchor, Crosshair, Globe, MapPin, Minus, Navigation, Orbit, Plane, Plus
 import openWorldLogo from '../assets/images/open_world_logo_1796998019595.jpg';
 import type { HudSnapshot, WorldRealm } from '../game/types';
 import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, ROAD_SEGMENTS, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
+import { EARTH_LANDMASSES, HOME_REGION_BOX } from '../game/earthGeo';
 
 interface InteractiveMapModalProps {
   hud: HudSnapshot;
@@ -16,7 +17,7 @@ type MapFilterTab = 'all' | 'countries' | 'spaceports' | 'airports' | 'marinas' 
 
 const MAP_WIDTH = 920;
 const MAP_HEIGHT = 520;
-const MIN_ZOOM_EARTH = 0.021; // Fits full 23,000m x 23,000m global Earth expanse cleanly
+const MIN_ZOOM_EARTH = 0.0068; // Fits the whole real-geography Earth (~125 km across) on screen
 const MIN_ZOOM_MOON = 0.16;   // Fits full 2,800m Moon colony expanse
 const MAX_ZOOM = 1.45;  // City block runway & pier zoom
 
@@ -125,62 +126,42 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.fillRect(0, 0, width, height);
 
     if (atlasRealm === 'earth') {
-      // 1. Biome / Topographic Landmass Fill
-      ctx.fillStyle = '#0a223a';
-      ctx.fillRect(
-        toMapX(WORLD_BOUNDS.minX),
-        toMapY(3800),
-        (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
-        (WORLD_BOUNDS.maxZ - 3800) * zoom,
-      );
-
-      // Subtle Gulf of Guinea wave contours
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+      // 1. Real continents over a deep-ocean background
+      ctx.fillStyle = '#0a2540';
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = '#1f3a2a';
+      ctx.strokeStyle = 'rgba(148, 197, 160, 0.45)';
       ctx.lineWidth = 1;
-      for (let wz = 3950; wz <= 10800; wz += 650) {
-        const sy = toMapY(wz);
-        if (sy < -10 || sy > height + 10) continue;
+      for (const land of EARTH_LANDMASSES) {
         ctx.beginPath();
-        ctx.moveTo(0, sy);
-        ctx.lineTo(width, sy);
+        land.ring.forEach(([lx, lz], k) => {
+          if (k === 0) ctx.moveTo(toMapX(lx), toMapY(lz));
+          else ctx.lineTo(toMapX(lx), toMapY(lz));
+        });
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       }
 
-      // Northern Savanna
-      ctx.fillStyle = '#53301c';
-      ctx.fillRect(
-        toMapX(WORLD_BOUNDS.minX),
-        toMapY(WORLD_BOUNDS.minZ),
-        (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
-        (-1800 - WORLD_BOUNDS.minZ) * zoom,
-      );
-
-      // Central Forest Belt
-      ctx.fillStyle = '#1b432a';
-      ctx.fillRect(
-        toMapX(WORLD_BOUNDS.minX),
-        toMapY(-1800),
-        (265 - WORLD_BOUNDS.minX) * zoom,
-        (3800 + 1800) * zoom,
-      );
-
-      // Eastern / Aburi Highlands
-      ctx.fillStyle = '#205032';
-      ctx.fillRect(
-        toMapX(265),
-        toMapY(-1800),
-        (WORLD_BOUNDS.maxX - 265) * zoom,
-        (3000 + 1800) * zoom,
-      );
-
-      // Southern Coastal Belt
-      ctx.fillStyle = '#213042';
-      ctx.fillRect(
-        toMapX(WORLD_BOUNDS.minX),
-        toMapY(1400),
-        (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) * zoom,
-        (3850 - 1400) * zoom,
-      );
+      // 2. Ghana home region biome belts (clipped to the home region)
+      const hb = HOME_REGION_BOX;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * zoom, (hb.maxZ - hb.minZ + 1400) * zoom);
+      ctx.clip();
+      ctx.fillStyle = '#53301c'; // Northern Savanna
+      ctx.fillRect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * zoom, (-1800 - hb.minZ + 700) * zoom);
+      ctx.fillStyle = '#1b432a'; // Central Forest Belt
+      ctx.fillRect(toMapX(hb.minX - 700), toMapY(-1800), (265 - hb.minX + 700) * zoom, (hb.maxZ + 700 + 1800) * zoom);
+      ctx.fillStyle = '#205032'; // Eastern / Aburi Highlands
+      ctx.fillRect(toMapX(265), toMapY(-1800), (hb.maxX + 700 - 265) * zoom, (hb.maxZ + 700 + 1800) * zoom);
+      ctx.fillStyle = '#213042'; // Southern Coastal Belt
+      ctx.fillRect(toMapX(hb.minX - 700), toMapY(1400), (hb.maxX - hb.minX + 1400) * zoom, (hb.maxZ + 700 - 1400) * zoom);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(toMapX(hb.minX), toMapY(hb.minZ), (hb.maxX - hb.minX) * zoom, (hb.maxZ - hb.minZ) * zoom);
+      ctx.setLineDash([]);
     } else {
       // Lunar Regolith Plains & Major Craters
       ctx.fillStyle = '#1c2130';
@@ -208,7 +189,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     }
 
     // 2. Tactical Sector Grid (GPS Coordinates A-F / 1-6)
-    const gridStep = zoom > 0.35 ? 250 : zoom > 0.12 ? 500 : 1500;
+    const gridStep = zoom > 0.35 ? 250 : zoom > 0.12 ? 500 : zoom > 0.03 ? 1500 : 10000;
     const minVisibleX = Math.floor((viewCenter.x - halfX / zoom) / gridStep) * gridStep;
     const maxVisibleX = Math.ceil((viewCenter.x + halfX / zoom) / gridStep) * gridStep;
     const minVisibleZ = Math.floor((viewCenter.z - halfY / zoom) / gridStep) * gridStep;
@@ -520,8 +501,8 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         isAirport ||
         isSpaceport ||
         isMarina ||
-        isIntl ||
-        (isCore && zoom >= 0.14) ||
+        (isIntl && zoom >= 0.014) ||
+        (isCore && !isIntl && zoom >= 0.14) ||
         (!isCore && zoom >= 0.065);
       if (showLabel) {
         const text = isIntl && city.country
@@ -615,7 +596,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.textAlign = 'center';
     ctx.fillText('N', 30, 41);
 
-    const scaleMeters = zoom > 0.45 ? 100 : zoom > 0.14 ? 500 : 2000;
+    const scaleMeters = zoom > 0.45 ? 100 : zoom > 0.14 ? 500 : zoom > 0.03 ? 2000 : 10000;
     const scalePx = scaleMeters * zoom;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 2;

@@ -12,19 +12,13 @@ import type {
   WeaponSpec,
   WorldRealm,
 } from './types';
+import { CITY_FOOTPRINT_HALF, GEO_HIGHWAYS, HOME_REGION_BOX, PLACED_GEO_CITIES, isOverLand, landFactorAt } from './earthGeo';
+import type { CityCulture } from './earthGeo';
 
-// Open World Coordinate System (meters) — 13,000m x 13,000m (100x+ expanded area)
-//   X: West (-6500) to East (+6500)
-//   Z: North (-6500) to South (+6500)
-//   56 Named Cities across 4 Biomes (Coast, Forest, Volta/Eastern, Northern Savanna)
-//   Core 6 Flagship Cities remain anchored at original coordinates for seamless campaign/test continuity.
-
-export const WORLD_BOUNDS = {
-  minX: -11500,
-  maxX: 11500,
-  minZ: -11500,
-  maxZ: 11500,
-};
+// Open World Coordinate System (meters)
+//   X: West (-) to East (+), Z: North (-) to South (+)
+//   Ghana is the hand-built home region (|x| <= ~6300). Every other city sits where it is on
+//   the real globe (see earthGeo.ts), joined by a generated highway network.
 
 interface SatelliteCitySeed {
   id: string;
@@ -37,6 +31,8 @@ interface SatelliteCitySeed {
   z: number;
   description: string;
   isSpaceport?: boolean;
+  culture?: CityCulture;
+  tier?: 1 | 2 | 3;
 }
 
 const SATELLITE_CITIES: SatelliteCitySeed[] = [
@@ -99,56 +95,104 @@ const SATELLITE_CITIES: SatelliteCitySeed[] = [
   { id: 'bawku', name: 'Bawku', region: 'Upper East · Frontier', biome: 'savanna', color: '#e11d48', x: 4500, z: -5600, description: 'Northeastern border trade town bustling with markets & patrols.' },
 ];
 
-// International Countries, Global Capitals & Orbital Spaceports (Outer Continental Ring ±7400..±10600)
-const INTERNATIONAL_CITIES: SatelliteCitySeed[] = [
-  // West, East, North & Southern Africa
-  { id: 'lagos', name: 'Lagos', country: 'Nigeria', region: 'Nigeria · Victoria Island', biome: 'coast', color: '#16a34a', x: 7400, z: 1200, description: 'Bustling Atlantic megacity of bridges, markets, banks & coastal nightlife.' },
-  { id: 'abuja', name: 'Abuja', country: 'Nigeria', region: 'Nigeria · Capital', biome: 'savanna', color: '#22c55e', x: 7400, z: -1200, description: 'Planned federal capital featuring Aso avenues, embassies & mosques.' },
-  { id: 'kano', name: 'Kano', country: 'Nigeria', region: 'Nigeria · North', biome: 'savanna', color: '#f59e0b', x: 7400, z: -3200, description: 'Ancient Sahel trade hub with clay walls, markets & mosques.' },
-  { id: 'abidjan', name: 'Abidjan', country: 'Ivory Coast', region: 'Côte d’Ivoire · Lagoon', biome: 'coast', color: '#f97316', x: -7400, z: 1200, description: 'Ebrié Lagoon Manhattan skyline, bustling boulevards & harbour cafes.' },
-  { id: 'dakar', name: 'Dakar', country: 'Senegal', region: 'Senegal · Capital', biome: 'coast', color: '#eab308', x: -9000, z: 1200, description: 'Atlantic cape capital famous for art plazas, markets & coastal cliffs.' },
-  { id: 'nairobi', name: 'Nairobi', country: 'Kenya', region: 'Kenya · Capital', biome: 'forest', color: '#ef4444', x: 9000, z: 1200, description: 'East African highland hub blending sunlit glass towers & acacia parks.' },
-  { id: 'mombasa', name: 'Mombasa', country: 'Kenya', region: 'Kenya · Coast', biome: 'coast', color: '#06b6d4', x: 9000, z: 3200, description: 'Swahili coastal port city of coral boulevards & spice markets.' },
-  { id: 'addis-ababa', name: 'Addis Ababa', country: 'Ethiopia', region: 'Ethiopia · Capital', biome: 'volta', color: '#84cc16', x: 9000, z: -1200, description: 'High-altitude African Union capital with bustling coffee avenues.' },
-  { id: 'cairo', name: 'Cairo', country: 'Egypt', region: 'Egypt · Nile Capital', biome: 'savanna', color: '#f59e0b', x: 7400, z: -5600, description: 'Nile metropolis of golden avenues, bazaars, mosques & ancient monuments.' },
-  { id: 'alexandria', name: 'Alexandria', country: 'Egypt', region: 'Egypt · Mediterranean', biome: 'coast', color: '#38bdf8', x: 7400, z: -7400, description: 'Historic Mediterranean harbour boulevard, libraries & lighthouses.' },
-  { id: 'casablanca', name: 'Casablanca', country: 'Morocco', region: 'Morocco · Atlantic', biome: 'coast', color: '#14b8a6', x: -7400, z: -5600, description: 'White-stucco oceanfront towers, grand mosque & bustling souks.' },
-  { id: 'johannesburg', name: 'Johannesburg', country: 'South Africa', region: 'South Africa · Gauteng', biome: 'forest', color: '#eab308', x: 7400, z: 7400, description: 'City of Gold financial skyscrapers, bustling markets & leafy avenues.' },
-  { id: 'cape-town', name: 'Cape Town', country: 'South Africa', region: 'South Africa · Western Cape', biome: 'coast', color: '#0ea5e9', x: 7400, z: 9000, description: 'Mountain-ringed harbour metropolis, colorful Bo-Kaap homes & piers.' },
+// International cities placed from their real latitude/longitude (earthGeo.ts)
+const CULTURE_LABEL: Record<CityCulture, string> = {
+  'west-africa': 'West Africa',
+  'north-africa': 'North Africa',
+  'east-africa': 'Central & East Africa',
+  'southern-africa': 'Southern Africa',
+  europe: 'Europe',
+  'north-america': 'North America',
+  'latin-america': 'Latin America',
+  'middle-east': 'Middle East & Central Asia',
+  'south-asia': 'South Asia',
+  'east-asia': 'East Asia',
+  'southeast-asia': 'Southeast Asia',
+  oceania: 'Oceania',
+};
 
-  // Europe
-  { id: 'london', name: 'London', country: 'United Kingdom', region: 'UK · Greater London', biome: 'coast', color: '#e11d48', x: -7400, z: 5600, description: 'Thames towers, double-decker transit, royal squares & West End.' },
-  { id: 'manchester', name: 'Manchester', country: 'United Kingdom', region: 'UK · North West', biome: 'forest', color: '#f43f5e', x: -9000, z: 5600, description: 'Red-brick industrial heritage canals, music plazas & arenas.' },
-  { id: 'paris', name: 'Paris', country: 'France', region: 'France · Île-de-France', biome: 'volta', color: '#3b82f6', x: -7400, z: 7400, description: 'City of Light boulevards, grand arches, cafes & European Spaceport.', isSpaceport: true },
-  { id: 'berlin', name: 'Berlin', country: 'Germany', region: 'Germany · Capital', biome: 'forest', color: '#facc15', x: -5600, z: 7400, description: 'Sprawling cultural boulevards, historic gates & riverside districts.' },
-  { id: 'munich', name: 'Munich', country: 'Germany', region: 'Germany · Bavaria', biome: 'volta', color: '#2563eb', x: -3400, z: 7400, description: 'Bavarian spires, clean alpine avenues & engineering hubs.' },
-  { id: 'madrid', name: 'Madrid', country: 'Spain', region: 'Spain · Capital', biome: 'savanna', color: '#f97316', x: -5600, z: 9000, description: 'Sun-drenched royal plazas, tapas restaurants & wide boulevards.' },
-  { id: 'barcelona', name: 'Barcelona', country: 'Spain', region: 'Spain · Catalonia', biome: 'coast', color: '#ef4444', x: -3400, z: 9000, description: 'Mediterranean beaches, art-deco spires & lively market ramblas.' },
-  { id: 'rome', name: 'Rome', country: 'Italy', region: 'Italy · Capital', biome: 'volta', color: '#22c55e', x: -1200, z: 7400, description: 'Eternal City piazzas, ancient stone arches, cathedrals & espresso bars.' },
-
-  // Americas
-  { id: 'new-york', name: 'New York City', country: 'United States', region: 'USA · Manhattan', biome: 'coast', color: '#38bdf8', x: -7400, z: -7400, description: 'Soaring Midtown skyscrapers, yellow cabs, neon avenues & central parks.' },
-  { id: 'los-angeles', name: 'Los Angeles', country: 'United States', region: 'USA · California', biome: 'coast', color: '#f59e0b', x: -9000, z: -7400, description: 'Palm-lined sunset boulevards, studios & coastal expressways.' },
-  { id: 'cape-canaveral', name: 'Cape Canaveral Spaceport', country: 'United States', region: 'USA · Space Coast', biome: 'coast', color: '#60a5fa', x: -9000, z: -9000, description: 'Orbital Launch Complex 39 with active rockets bound for ISS & the Moon!', isSpaceport: true },
-  { id: 'toronto', name: 'Toronto', country: 'Canada', region: 'Canada · Ontario', biome: 'forest', color: '#ef4444', x: -7400, z: -9000, description: 'Lakefront skyline towers, multicultural markets & waterfront parks.' },
-  { id: 'mexico-city', name: 'Mexico City', country: 'Mexico', region: 'Mexico · CDMX', biome: 'savanna', color: '#10b981', x: -10600, z: -5600, description: 'Grand highland plazas, colourful residential blocks & street markets.' },
-  { id: 'rio', name: 'Rio de Janeiro', country: 'Brazil', region: 'Brazil · Atlantic', biome: 'coast', color: '#22c55e', x: -9000, z: 3200, description: 'Lush mountain ridges meeting sunny beaches & samba avenues.' },
-  { id: 'sao-paulo', name: 'São Paulo', country: 'Brazil', region: 'Brazil · Metro', biome: 'forest', color: '#eab308', x: -10600, z: 3200, description: 'Vast South American skyscraper canyon & vibrant commerce plazas.' },
-
-  // Middle East, Asia & Oceania
-  { id: 'dubai', name: 'Dubai', country: 'UAE', region: 'UAE · Marina & Towers', biome: 'savanna', color: '#facc15', x: 9000, z: -5600, description: 'Futuristic desert supertowers, illuminated marinas & supercar highways.' },
-  { id: 'riyadh', name: 'Riyadh', country: 'Saudi Arabia', region: 'Saudi Arabia · Capital', biome: 'savanna', color: '#16a34a', x: 9000, z: -3200, description: 'Oasis desert spires, grand mosques & sunlit commercial boulevards.' },
-  { id: 'mumbai', name: 'Mumbai', country: 'India', region: 'India · Maharashtra', biome: 'coast', color: '#f97316', x: 5600, z: -7400, description: 'Energetic coastal financial towers, colourful bazaars & sea promenades.' },
-  { id: 'new-delhi', name: 'New Delhi', country: 'India', region: 'India · Capital', biome: 'savanna', color: '#fb923c', x: 3400, z: -7400, description: 'Monumental avenues, spice markets, temples & tree-lined residences.' },
-  { id: 'shanghai', name: 'Shanghai', country: 'China', region: 'China · Pudong', biome: 'coast', color: '#ef4444', x: 5600, z: -9000, description: 'Neon riverfront supertowers, elevated highways & tech plazas.' },
-  { id: 'beijing', name: 'Beijing', country: 'China', region: 'China · Capital', biome: 'volta', color: '#dc2626', x: 3400, z: -9000, description: 'Imperial courtyards, grand boulevards & northern metropolitan rings.' },
-  { id: 'seoul', name: 'Seoul', country: 'South Korea', region: 'South Korea · Capital', biome: 'volta', color: '#3b82f6', x: 7400, z: -9000, description: 'Mountain-framed neon avenues, street food stalls & tech skyscrapers.' },
-  { id: 'tokyo', name: 'Tokyo', country: 'Japan', region: 'Japan · Kanto', biome: 'coast', color: '#ec4899', x: 9000, z: -7400, description: 'Vibrant Shibuya crossings, skyscrapers & Tanegashima Space Launchpad!', isSpaceport: true },
-  { id: 'sydney', name: 'Sydney', country: 'Australia', region: 'Australia · New South Wales', biome: 'coast', color: '#06b6d4', x: 9000, z: 7400, description: 'Sun-drenched harbour arches, coastal beaches & lively city squares.' },
-  { id: 'melbourne', name: 'Melbourne', country: 'Australia', region: 'Australia · Victoria', biome: 'coast', color: '#8b5cf6', x: 9000, z: 9000, description: 'Cultural laneways, seaside cafes & modern waterfront towers.' },
-];
+const INTERNATIONAL_CITIES: SatelliteCitySeed[] = PLACED_GEO_CITIES.map((c) => ({
+  id: c.id,
+  name: c.name,
+  country: c.country,
+  region: `${c.country} · ${CULTURE_LABEL[c.culture]}`,
+  biome: c.biome,
+  color: c.color,
+  x: c.x,
+  z: c.z,
+  description: c.description,
+  isSpaceport: c.isSpaceport,
+  culture: c.culture,
+  tier: c.tier,
+}));
 
 export const ALL_SATELLITE_CITIES: SatelliteCitySeed[] = [...SATELLITE_CITIES, ...INTERNATIONAL_CITIES];
+
+/** Playable Earth extent: every placed city plus a margin of open country around the edge. */
+export const WORLD_BOUNDS = (() => {
+  let minX = -6500;
+  let maxX = 6500;
+  let minZ = -6500;
+  let maxZ = 6500;
+  for (const c of INTERNATIONAL_CITIES) {
+    minX = Math.min(minX, c.x);
+    maxX = Math.max(maxX, c.x);
+    minZ = Math.min(minZ, c.z);
+    maxZ = Math.max(maxZ, c.z);
+  }
+  const pad = 1800;
+  return {
+    minX: Math.floor((minX - pad) / 100) * 100,
+    maxX: Math.ceil((maxX + pad) / 100) * 100,
+    minZ: Math.floor((minZ - pad) / 100) * 100,
+    maxZ: Math.ceil((maxZ + pad) / 100) * 100,
+  };
+})();
+
+// Coarse bucket grid so per-vertex terrain queries only look at nearby cities.
+const CITY_CELL = 1000;
+const cityCells = new Map<string, SatelliteCitySeed[]>();
+for (const c of ALL_SATELLITE_CITIES) {
+  const cx0 = Math.floor((c.x - CITY_FOOTPRINT_HALF) / CITY_CELL);
+  const cx1 = Math.floor((c.x + CITY_FOOTPRINT_HALF) / CITY_CELL);
+  const cz0 = Math.floor((c.z - CITY_FOOTPRINT_HALF) / CITY_CELL);
+  const cz1 = Math.floor((c.z + CITY_FOOTPRINT_HALF) / CITY_CELL);
+  for (let ix = cx0; ix <= cx1; ix++) {
+    for (let iz = cz0; iz <= cz1; iz++) {
+      const k = `${ix},${iz}`;
+      const list = cityCells.get(k);
+      if (list) list.push(c);
+      else cityCells.set(k, [c]);
+    }
+  }
+}
+
+/** Architecture / population culture of the closest city (Ghana's home region is West African). */
+export function nearestCityCulture(x: number, z: number): CityCulture {
+  if (x >= HOME_REGION_BOX.minX && x <= HOME_REGION_BOX.maxX && z >= HOME_REGION_BOX.minZ && z <= HOME_REGION_BOX.maxZ) {
+    return 'west-africa';
+  }
+  let best: SatelliteCitySeed | null = null;
+  let bestD = Infinity;
+  for (const c of INTERNATIONAL_CITIES) {
+    const d = (c.x - x) ** 2 + (c.z - z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best?.culture ?? 'west-africa';
+}
+
+/** The satellite / world city whose block (±CITY_FOOTPRINT_HALF) contains this point, if any. */
+export function cityBlockAt(x: number, z: number, halfSize = CITY_FOOTPRINT_HALF): SatelliteCitySeed | null {
+  const list = cityCells.get(`${Math.floor(x / CITY_CELL)},${Math.floor(z / CITY_CELL)}`);
+  if (!list) return null;
+  for (const c of list) {
+    if (Math.abs(x - c.x) <= halfSize && Math.abs(z - c.z) <= halfSize) return c;
+  }
+  return null;
+}
 
 export const WORLD_CITIES: CityTeleportTarget[] = [
   { id: 'accra', name: 'Accra Central', country: 'Ghana', region: 'Greater Accra · Capital', biome: 'coast', color: '#f59e0b', x: 8, z: 8, heading: -0.4, description: 'Osu Oxford St, Makola Market, Black Star Sq & residential suburbs' },
@@ -643,24 +687,94 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
     { x1: c.x + 115, z1: c.z - 210, x2: c.x + 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} East St` },
   ]),
 
-  // 8. Kotoka Spaceport Pad Road & International Continental Highways
+  // 8. Kotoka Spaceport Pad Road
   { x1: 480, z1: -245, x2: 590, z2: -245, width: 24, lanes: 2, name: 'Black Star Spaceport Launch Apron' },
-  { x1: -10800, z1: -9000, x2: 10800, z2: -9000, width: 16, lanes: 2, name: 'Northern Hemisphere Express' },
-  { x1: -10800, z1: -7400, x2: 10800, z2: -7400, width: 16, lanes: 2, name: 'Trans-Atlantic & Asia Corridor' },
-  { x1: -10800, z1: -5600, x2: -5900, z2: -5600, width: 16, lanes: 2, name: 'Americas-West Corridor' },
-  { x1: 5900, z1: -5600, x2: 10800, z2: -5600, width: 16, lanes: 2, name: 'Sahara-Middle East Express' },
-  { x1: -10800, z1: 1200, x2: -5900, z2: 1200, width: 16, lanes: 2, name: 'West Africa Atlantic Hwy' },
-  { x1: 5900, z1: 1200, x2: 10800, z2: 1200, width: 16, lanes: 2, name: 'Pan-African East Highway' },
-  { x1: -10800, z1: 3200, x2: -5900, z2: 3200, width: 16, lanes: 2, name: 'South Atlantic Causeway' },
-  { x1: 5900, z1: 3200, x2: 10800, z2: 3200, width: 16, lanes: 2, name: 'Indian Ocean Express' },
-  { x1: -10800, z1: 5600, x2: -5900, z2: 5600, width: 16, lanes: 2, name: 'UK-Europe Southern Express' },
-  { x1: -10800, z1: 7400, x2: 10800, z2: 7400, width: 16, lanes: 2, name: 'Euro-Cape-Pacific Boulevard' },
-  { x1: -10800, z1: 9000, x2: 10800, z2: 9000, width: 16, lanes: 2, name: 'Southern Continental Highway' },
-  { x1: -9000, z1: -10800, x2: -9000, z2: 10800, width: 16, lanes: 2, name: 'Western Americas-Dakar Spine' },
-  { x1: -7400, z1: -10800, x2: -7400, z2: 10800, width: 16, lanes: 2, name: 'Atlantic London-Paris-NYC Hwy' },
-  { x1: 7400, z1: -10800, x2: 7400, z2: 10800, width: 16, lanes: 2, name: 'Cairo-Lagos-Joburg Spine' },
-  { x1: 9000, z1: -10800, x2: 9000, z2: 10800, width: 16, lanes: 2, name: 'Tokyo-Dubai-Sydney Spine' },
+
+  // 9. Real-geography international highway network & city main streets (earthGeo.ts)
+  ...GEO_HIGHWAYS.map((r) => ({
+    x1: r.x1,
+    z1: r.z1,
+    x2: r.x2,
+    z2: r.z2,
+    width: r.name.endsWith('Highway') ? 16 : 14,
+    lanes: 2,
+    name: r.name,
+  })),
 ];
+
+// Bucketed road index (500 m cells) so "is this point on any road?" stays cheap across 1,000+ segments.
+const ROAD_CELL = 500;
+const roadCells = new Map<string, RoadSegment[]>();
+for (const seg of ROAD_SEGMENTS) {
+  const pad = seg.width;
+  const c0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / ROAD_CELL);
+  const c1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / ROAD_CELL);
+  const r0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / ROAD_CELL);
+  const r1 = Math.floor((Math.max(seg.z1, seg.z2) + pad) / ROAD_CELL);
+  for (let c = c0; c <= c1; c++) {
+    for (let r = r0; r <= r1; r++) {
+      const k = `${c},${r}`;
+      const list = roadCells.get(k);
+      if (list) list.push(seg);
+      else roadCells.set(k, [seg]);
+    }
+  }
+}
+
+/** Road segments whose padded bounds may touch this point. */
+export function roadSegmentsNear(x: number, z: number): RoadSegment[] {
+  return roadCells.get(`${Math.floor(x / ROAD_CELL)},${Math.floor(z / ROAD_CELL)}`) ?? [];
+}
+
+/** Distance (m) from the point to the nearest road centre-line in its cell, or Infinity. */
+function distanceToNearestRoadEdge(x: number, z: number): number {
+  let best = Infinity;
+  for (const seg of roadSegmentsNear(x, z)) {
+    const sdx = seg.x2 - seg.x1;
+    const sdz = seg.z2 - seg.z1;
+    const lenSq = sdx * sdx + sdz * sdz || 1;
+    const t = Math.max(0, Math.min(1, ((x - seg.x1) * sdx + (z - seg.z1) * sdz) / lenSq));
+    const px = seg.x1 + sdx * t;
+    const pz = seg.z1 + sdz * t;
+    const d = Math.hypot(x - px, z - pz) - seg.width * 0.5;
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+const SEABED_Y = -4.2;
+const OCEAN_SURFACE_Y = -0.36;
+
+function isInHomeRegion(x: number, z: number): boolean {
+  return x >= HOME_REGION_BOX.minX && x <= HOME_REGION_BOX.maxX && z >= HOME_REGION_BOX.minZ && z <= HOME_REGION_BOX.maxZ;
+}
+
+/**
+ * Coast / ocean shaping outside the home region. Returns null on dry land, otherwise the
+ * ground height of the beach slope or seabed. Highways across the sea stay on raised causeways.
+ */
+function oceanGroundAt(x: number, z: number): number | null {
+  if (isInHomeRegion(x, z)) return null;
+  const land = landFactorAt(x, z);
+  if (land >= 0.72) return null;
+  const roadGap = distanceToNearestRoadEdge(x, z);
+  if (roadGap <= 1.2) return 0.14; // causeway deck
+  const beach = smoothstep(0.2, 0.72, land);
+  const seabed = SEABED_Y + beach * (0.14 - SEABED_Y);
+  // Causeway embankment shoulders slope down into the water
+  if (roadGap < 9) {
+    const t = roadGap / 9;
+    return Math.max(seabed, 0.14 - t * (0.14 - SEABED_Y) * 0.9);
+  }
+  return seabed;
+}
+
+/** Open sea or Volta River water deep enough to swim or sail in. */
+export function isInWaterAt(x: number, z: number): boolean {
+  if (isInVoltaWater(x, z)) return true;
+  const g = oceanGroundAt(x, z);
+  return g !== null && g < OCEAN_SURFACE_Y - 0.25;
+}
 
 export const STUNT_RAMPS: StuntRamp[] = [
   { id: 'ramp-accra', x: 45, z: -40, heading: 0, width: 5.5, length: 9, height: 2.4 },
@@ -1477,6 +1591,113 @@ export function createWorldBuildings(): BuildingCollider[] {
     [0xfef9c3, 0xa16207],
   ];
 
+  // Real-world architecture palettes: [facade colours], [roof / trim accents]
+  const CULTURE_PALETTES: Record<CityCulture, { walls: number[]; accents: number[] }> = {
+    'west-africa': { walls: [0xf3e9d2, 0xe9d8a6, 0xfde68a, 0xd6ccc2, 0xffd6a5, 0xcfe1b9], accents: [0xb45309, 0x7c2d12, 0x334155] },
+    'north-africa': { walls: [0xe8d4b0, 0xd9bf8f, 0xf2e6cf, 0xc9a978, 0xf5f0e6], accents: [0x0d9488, 0x92400e] },
+    'east-africa': { walls: [0xf3e9d2, 0xe7e5e4, 0xfef3c7, 0xd6d3d1, 0xbae6fd], accents: [0x991b1b, 0x334155] },
+    'southern-africa': { walls: [0xf5f5f4, 0xe7e5e4, 0xfde68a, 0xd6d3d1, 0xfecaca], accents: [0x7f1d1d, 0x1f2937] },
+    europe: { walls: [0xe7dcc8, 0xd9c3a5, 0xb4553f, 0x9a4a36, 0xf1ece2, 0xc9b79c, 0xcbd5e1], accents: [0x7a3b2e, 0x3f4a55] },
+    'north-america': { walls: [0xb9a58c, 0x9c6b54, 0xd6d3cc, 0xe8e2d4, 0x94a3b8], accents: [0x374151, 0x7f1d1d] },
+    'latin-america': { walls: [0xf4a261, 0xe76f51, 0x2a9d8f, 0xe9c46a, 0xf1faee, 0xa78bfa, 0x93c5fd], accents: [0x9a3412, 0x1e3a8a] },
+    'middle-east': { walls: [0xe8d4b0, 0xd9bf8f, 0xf2e6cf, 0xc9a978, 0xf5f5f4], accents: [0x92400e, 0x0f766e] },
+    'south-asia': { walls: [0xf5deb3, 0xe9c46a, 0xd4a373, 0xfefae0, 0x8ecae6, 0xffb4a2], accents: [0x9a3412, 0x065f46] },
+    'east-asia': { walls: [0xd4d4d8, 0xe5e7eb, 0xa8a29e, 0xf5f5f4, 0xcbd5e1], accents: [0x1f2937, 0x7f1d1d] },
+    'southeast-asia': { walls: [0xf5f5f4, 0xfef9c3, 0xd1fae5, 0xe0f2fe, 0xfde2e4], accents: [0x9a3412, 0x1f2937] },
+    oceania: { walls: [0xf5f5f4, 0xe7e5e4, 0xfde68a, 0xd6d3cc, 0xbfdbfe], accents: [0x374151, 0x7f1d1d] },
+  };
+
+  // 20 ring slots in a band 234-290 m out from the centre, leaving the central avenues clear
+  const RING_SLOTS: Array<{ ox: number; oz: number; inner: boolean; corner: boolean }> = [];
+  for (const side of [-1, 1]) {
+    for (const o of [-250, -170, -90, 90, 170, 250]) {
+      RING_SLOTS.push({ ox: o, oz: side * 262, inner: Math.abs(o) === 90, corner: Math.abs(o) === 250 });
+    }
+    for (const o of [-170, -90, 90, 170]) {
+      RING_SLOTS.push({ ox: side * 262, oz: o, inner: Math.abs(o) === 90, corner: false });
+    }
+  }
+
+  const addTownRing = (city: SatelliteCitySeed, idx: number) => {
+    const culture: CityCulture = city.culture ?? 'west-africa';
+    const tier = city.tier ?? 1;
+    const pal = CULTURE_PALETTES[culture];
+    RING_SLOTS.forEach((slot, si) => {
+      const h = (idx * 131 + si * 977) % 1000; // deterministic 0..999
+      const bx = city.x + slot.ox;
+      const bz = city.z + slot.oz;
+      const wall = pal.walls[(idx + si) % pal.walls.length];
+      const accent = pal.accents[(idx + si) % pal.accents.length];
+      let style: BuildingCollider['style'] = 'house';
+      let height = 8;
+      let half = 26;
+      let label = `${city.name} Residence`;
+
+      const highRiseCulture =
+        culture === 'north-america' || culture === 'east-asia' || culture === 'middle-east' || culture === 'oceania' || culture === 'southeast-asia';
+      if (slot.inner && tier >= 2 && (highRiseCulture || tier === 3)) {
+        style = 'skyscraper';
+        half = 24;
+        const base = tier === 3 ? (culture === 'middle-east' || culture === 'east-asia' ? 95 : 70) : 42;
+        height = base + (h % 60);
+        label = `${city.name} Financial Tower`;
+      } else if (culture === 'europe') {
+        if (slot.inner) {
+          style = 'shops';
+          height = 13 + (h % 3) * 3;
+          label = `${city.name} High Street`;
+        } else if (slot.corner || h % 3 === 0) {
+          style = tier >= 2 ? 'apartment' : 'townhouse';
+          height = tier >= 2 ? 18 + (h % 4) * 3 : 11;
+          label = style === 'apartment' ? `${city.name} Apartments` : `${city.name} Terrace`;
+        } else {
+          style = 'townhouse';
+          height = 10 + (h % 3);
+          label = `${city.name} Terrace`;
+        }
+      } else if (slot.inner) {
+        style = h % 2 === 0 ? 'shops' : 'apartment';
+        height = style === 'shops' ? 10 + (h % 3) * 3 : 15 + (h % 5) * 3 + (tier - 1) * 6;
+        label = style === 'shops' ? `${city.name} Shopping Street` : `${city.name} Apartments`;
+      } else if (slot.corner) {
+        style = culture === 'middle-east' && tier >= 2 ? 'villa' : 'house';
+        height = style === 'villa' ? 9 : 6.5 + (h % 3) * 0.8;
+        half = 22;
+        label = `${city.name} Residence`;
+      } else {
+        const r = h % 4;
+        if (tier >= 2 && r < 2) {
+          style = 'apartment';
+          height = 12 + (h % 6) * 3 + (tier - 1) * 6 + (culture === 'east-asia' ? 15 : 0);
+          label = `${city.name} Apartments`;
+        } else if (r === 2) {
+          style = 'shops';
+          height = 7.5 + (h % 2) * 3;
+          label = `${city.name} Corner Shops`;
+        } else {
+          style = 'house';
+          height = 6.5 + (h % 3) * 0.8;
+          half = 22;
+          label = `${city.name} Residence`;
+        }
+      }
+
+      addB({
+        id: `${city.id}-ring-${si}`,
+        minX: bx - half,
+        maxX: bx + half,
+        minZ: bz - half,
+        maxZ: bz + half,
+        baseY: baseTerrainHeightAt(bx, bz),
+        height,
+        style,
+        color: style === 'skyscraper' ? (h % 2 === 0 ? 0x334155 : 0x475569) : wall,
+        accentColor: style === 'skyscraper' ? 0x38bdf8 : accent,
+        label,
+      });
+    });
+  };
+
   ALL_SATELLITE_CITIES.forEach((city, idx) => {
     const cx = city.x;
     const cz = city.z;
@@ -1497,6 +1718,34 @@ export function createWorldBuildings(): BuildingCollider[] {
         accentColor: 0xf59e0b,
         label: `${city.name} Launch Complex`,
       });
+    } else if (city.culture === 'middle-east' || city.culture === 'north-africa' || city.culture === 'south-asia') {
+      addB({
+        id: `${city.id}-church`,
+        minX: cx + 22,
+        maxX: cx + 68,
+        minZ: cz - 78,
+        maxZ: cz - 32,
+        baseY: bY,
+        height: 18,
+        style: 'mosque',
+        color: 0xf5f0e6,
+        accentColor: city.culture === 'south-asia' ? 0xea580c : 0x0d9488,
+        label: city.culture === 'south-asia' ? `${city.name} Heritage Temple & Mosque` : `${city.name} Grand Mosque`,
+      });
+    } else if (city.culture === 'east-asia' || city.culture === 'southeast-asia') {
+      addB({
+        id: `${city.id}-church`,
+        minX: cx + 22,
+        maxX: cx + 68,
+        minZ: cz - 78,
+        maxZ: cz - 32,
+        baseY: bY,
+        height: 16,
+        style: 'palace',
+        color: 0xb91c1c,
+        accentColor: city.culture === 'southeast-asia' ? 0xeab308 : 0x1f2937,
+        label: city.culture === 'southeast-asia' ? `${city.name} Royal Temple` : `${city.name} Heritage Temple`,
+      });
     } else {
       addB({
         id: `${city.id}-church`,
@@ -1509,7 +1758,7 @@ export function createWorldBuildings(): BuildingCollider[] {
         style: 'church',
         color: 0xf8fafc,
         accentColor: city.biome === 'savanna' ? 0xd97706 : city.biome === 'forest' ? 0x16a34a : 0x0ea5e9,
-        label: `${city.name} Grace Cathedral`,
+        label: city.culture === 'europe' || city.culture === 'latin-america' ? `${city.name} Cathedral` : `${city.name} Grace Cathedral`,
         enterable: true,
         shopType: 'church',
         doorX: cx + 16,
@@ -1598,6 +1847,9 @@ export function createWorldBuildings(): BuildingCollider[] {
         label: hi === 7 && idx % 2 === 1 ? `${city.name} Chapel` : `${city.name} Residence`,
       });
     });
+
+    // 5. Outer ring of town blocks (20 per city), styled by the city's real-world architecture
+    addTownRing(city, idx);
   });
 
   // Black Star Orbital Spaceport Gantry beside Kotoka Airport
@@ -1727,7 +1979,7 @@ export function createWorldProps(): PropCollider[] {
 
     const treeOffsets: Array<[number, number]> = [
       [-95, -95], [95, -95], [-95, 95], [95, 95],
-      [-196, 0], [196, 0], [0, -196], [0, 196],
+      [-196, 40], [196, -40], [40, -196], [-40, 196],
       [-150, -150], [150, -150], [-150, 150], [150, 150],
     ];
     for (const [ox, oz] of treeOffsets) {
@@ -1787,6 +2039,11 @@ export function createInitialVehicles(): VehicleState[] {
     driverHp: driverPersonality === 'police' ? 140 : driverPersonality === 'armed' ? 120 : 90,
     driverPersonality,
   });
+
+  const atCity = (id: string, kind: VehicleKind, cityId: string, ox: number, oz: number, heading = 0): VehicleState => {
+    const c = ALL_SATELLITE_CITIES.find((sc) => sc.id === cityId);
+    return make(id, kind, (c?.x ?? 0) + ox, (c?.z ?? 0) + oz, heading);
+  };
 
   return [
     // Hero & Starter Parked Cars and Motorcycles across all cities
@@ -1848,18 +2105,23 @@ export function createInitialVehicles(): VehicleState[] {
 
     // Rideable Orbital Launch Rockets at Ghana & International Spaceports
     make('rocket-kotoka', 'rocket', 575, -245, 0),
-    make('rocket-usa', 'rocket', -8965, -8985, 0),
-    make('rocket-paris', 'rocket', -7365, 7415, 0),
-    make('rocket-tokyo', 'rocket', 9035, -7385, 0),
+    atCity('rocket-usa', 'rocket', 'cape-canaveral', 35, 15),
+    atCity('rocket-paris', 'rocket', 'paris', 35, 15),
+    atCity('rocket-tokyo', 'rocket', 'tokyo', 35, 15),
 
-    // Parked Showcase Vehicles & Aviation in Major International Hubs
-    make('nyc-taxi', 'taxi', -7406, -7390, 0),
-    make('nyc-cheetah', 'cheetah', -7392, -7410, Math.PI),
-    make('tokyo-superbike', 'superbike', 8992, -7392, 0),
-    make('london-banshee', 'banshee', -7392, 5608, 0),
-    make('lagos-trotro', 'trotro', 7406, 1208, 0),
-    make('dubai-cheetah', 'cheetah', 9006, -5590, 0),
-    make('nairobi-cruiser', 'cruiser', 9006, 1208, 0),
+    // Parked vehicles on the kerbs of major international cities' central avenues
+    atCity('nyc-taxi', 'taxi', 'new-york', 15, 40),
+    atCity('nyc-cheetah', 'cheetah', 'new-york', -15, -40, Math.PI),
+    atCity('tokyo-superbike', 'superbike', 'tokyo', 15, 40),
+    atCity('london-banshee', 'banshee', 'london', 15, 40),
+    atCity('london-taxi', 'taxi', 'london', -15, -40, Math.PI),
+    atCity('lagos-trotro', 'trotro', 'lagos', 15, 40),
+    atCity('dubai-cheetah', 'cheetah', 'dubai', 15, 40),
+    atCity('nairobi-cruiser', 'cruiser', 'nairobi', 15, 40),
+    atCity('la-banshee', 'banshee', 'los-angeles', 15, 40),
+    atCity('sydney-cruiser', 'cruiser', 'sydney', 15, 40),
+    atCity('rio-sedan', 'sedan', 'rio', 15, 40),
+    atCity('mumbai-taxi', 'taxi', 'mumbai', 15, 40),
   ];
 }
 
@@ -1938,14 +2200,7 @@ export function baseTerrainHeightAt(x: number, z: number): number {
       if (d < distToTrunk) distToTrunk = d;
     }
 
-    let inSatellitePlaza = false;
-    for (let i = 0; i < ALL_SATELLITE_CITIES.length; i++) {
-      const c = ALL_SATELLITE_CITIES[i];
-      if (Math.abs(x - c.x) <= 218 && Math.abs(z - c.z) <= 218) {
-        inSatellitePlaza = true;
-        break;
-      }
-    }
+    const inSatellitePlaza = cityBlockAt(x, z) !== null;
 
     if (inSatellitePlaza) {
       h += northFactor * 0.42;
@@ -2039,6 +2294,10 @@ export function groundHeightAt(x: number, z: number): number {
     return isOnRoad(x, z) ? 0.0 : 0.2;
   }
 
+  // 5. Real-world coastlines: beaches slope into the open ocean outside the home region
+  const sea = oceanGroundAt(x, z);
+  if (sea !== null) return Math.min(sea, baseTerrainHeightAt(x, z));
+
   return baseTerrainHeightAt(x, z);
 }
 
@@ -2106,6 +2365,14 @@ export function getDistrictDetails(x: number, z: number): { district: string; co
   const country = nearest.country ?? 'Ghana';
   if (bestDistSq <= 420 * 420) {
     return { district: nearest.name, country };
+  }
+  if (!isInHomeRegion(x, z) && !isOverLand(x, z)) {
+    const onCauseway = distanceToNearestRoadEdge(x, z) <= 2;
+    const far = bestDistSq > 3000 * 3000;
+    return {
+      district: onCauseway ? `Ocean Causeway · near ${nearest.name}` : far ? `Open Ocean · nearest port ${nearest.name}` : `Coastal Waters · off ${nearest.name}`,
+      country: far ? 'International Waters' : country,
+    };
   }
   return { district: `${nearest.name} Highway`, country };
 }
@@ -2802,10 +3069,17 @@ export function stepVehiclePhysics(
   const vx = sinH * v.speed + rightX * v.lateralVel;
   const vz = cosH * v.speed + rightZ * v.lateralVel;
   let nextX = v.x + vx * clampedDt;
-  const nextZ = v.z + vz * clampedDt;
+  let nextZ = v.z + vz * clampedDt;
 
   // Keep watercraft smoothly inside the Volta River water channel instead of beaching onto highways
-  if (isWatercraft) {
+  if (isWatercraft && heightFn === groundHeightAt && !isInHomeRegion(v.x, v.z) && !isInHomeRegion(nextX, nextZ)) {
+    // Open ocean: sail freely, but run aground (and stop) at coastlines & causeways
+    if (!isInWaterAt(nextX, nextZ)) {
+      nextX = v.x;
+      nextZ = v.z;
+      v.speed *= -0.25;
+    }
+  } else if (isWatercraft) {
     const riverCenterX = 245 + Math.sin(nextZ * 0.012) * 16;
     const maxOffset = Math.max(8, 27 - spec.width * 0.5);
     if (Math.abs(nextX - riverCenterX) > maxOffset) {

@@ -315,7 +315,10 @@ export interface BuildingCollider {
     | 'church'
     | 'launchpad'
     | 'biodome'
-    | 'alien-spire';
+    | 'alien-spire'
+    | 'apartment'
+    | 'townhouse'
+    | 'shops';
   color: number;
   accentColor: number;
   label?: string;

@@ -29,6 +29,13 @@ export interface WorldTextureSet {
   solarPanelMap: THREE.CanvasTexture;
   earthGlobeMap: THREE.CanvasTexture;
   issMetalMap: THREE.CanvasTexture;
+  /** Residential facade: 4 bays x 4 floors (one tile = 12 m wide x 12 m tall). Neutral, tint with material colour. */
+  facadeMap: THREE.CanvasTexture;
+  facadeEmissive: THREE.CanvasTexture;
+  facadeBump: THREE.CanvasTexture;
+  /** Ground-floor shopfronts: 4 shop units per tile (one tile = 24 m wide x 4.5 m tall). */
+  shopfrontMap: THREE.CanvasTexture;
+  shopfrontEmissive: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -604,6 +611,115 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const issMetalMap = configureTex(new THREE.CanvasTexture(issC), true, maxAniso, 3, 3);
 
+  // Residential facade (rendered, then tinted per building by material colour)
+  const [facC, facCtx] = makeCanvas(512, 512);
+  const [facEmC, facEmCtx] = makeCanvas(512, 512);
+  const [facBC, facBCtx] = makeCanvas(512, 512);
+  facCtx.fillStyle = '#efefef';
+  facCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 9000; i++) {
+    const g = 220 + Math.floor(Math.random() * 30);
+    facCtx.fillStyle = `rgba(${g},${g},${g},0.5)`;
+    facCtx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  facEmCtx.fillStyle = '#000000';
+  facEmCtx.fillRect(0, 0, 512, 512);
+  facBCtx.fillStyle = '#9a9a9a';
+  facBCtx.fillRect(0, 0, 512, 512);
+  const bay = 128;
+  for (let fl = 0; fl < 4; fl++) {
+    const y = fl * 128;
+    // floor slab line
+    facCtx.fillStyle = 'rgba(90,90,90,0.35)';
+    facCtx.fillRect(0, y + 124, 512, 4);
+    for (let b = 0; b < 4; b++) {
+      const x = b * bay;
+      const wx = x + 30;
+      const wy = y + 26;
+      const ww = 68;
+      const wh = 74;
+      // stone surround + sill
+      facCtx.fillStyle = '#d6d3d1';
+      facCtx.fillRect(wx - 7, wy - 7, ww + 14, wh + 14);
+      facCtx.fillStyle = '#a8a29e';
+      facCtx.fillRect(wx - 10, wy + wh + 4, ww + 20, 7);
+      // glass
+      const lit = Math.random();
+      const grad = facCtx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+      if (lit > 0.7) {
+        grad.addColorStop(0, '#fde68a');
+        grad.addColorStop(1, '#b45309');
+      } else {
+        grad.addColorStop(0, '#5b6b7e');
+        grad.addColorStop(0.6, '#253244');
+        grad.addColorStop(1, '#111827');
+      }
+      facCtx.fillStyle = grad;
+      facCtx.fillRect(wx, wy, ww, wh);
+      // curtains in some windows
+      if (Math.random() > 0.55) {
+        facCtx.fillStyle = ['rgba(250,250,240,0.55)', 'rgba(180,83,9,0.4)', 'rgba(30,64,175,0.35)'][Math.floor(Math.random() * 3)];
+        facCtx.fillRect(wx, wy, ww * 0.32, wh);
+        facCtx.fillRect(wx + ww * 0.68, wy, ww * 0.32, wh);
+      }
+      // mullions
+      facCtx.fillStyle = '#f5f5f4';
+      facCtx.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+      facCtx.fillRect(wx, wy + wh * 0.38, ww, 4);
+      if (lit > 0.7) {
+        facEmCtx.fillStyle = lit > 0.9 ? '#fef3c7' : '#f59e0b';
+        facEmCtx.fillRect(wx + 3, wy + 3, ww - 6, wh - 6);
+      }
+      facBCtx.fillStyle = '#3a3a3a';
+      facBCtx.fillRect(wx, wy, ww, wh);
+      facBCtx.fillStyle = '#d0d0d0';
+      facBCtx.fillRect(wx - 10, wy + wh + 4, ww + 20, 7);
+    }
+  }
+  const facadeMap = configureTex(new THREE.CanvasTexture(facC), true, maxAniso);
+  const facadeEmissive = configureTex(new THREE.CanvasTexture(facEmC), true, maxAniso);
+  const facadeBump = configureTex(new THREE.CanvasTexture(facBC), false, maxAniso);
+
+  // Ground-floor shopfronts
+  const [shopC, shopCtx] = makeCanvas(1024, 192);
+  const [shopEmC, shopEmCtx] = makeCanvas(1024, 192);
+  shopEmCtx.fillStyle = '#000000';
+  shopEmCtx.fillRect(0, 0, 1024, 192);
+  const signColors = ['#b91c1c', '#1d4ed8', '#047857', '#7c2d12', '#6d28d9', '#0f766e', '#a16207', '#be185d'];
+  for (let u = 0; u < 4; u++) {
+    const x = u * 256;
+    shopCtx.fillStyle = '#3f3f46';
+    shopCtx.fillRect(x, 0, 256, 192);
+    const sign = signColors[Math.floor(Math.random() * signColors.length)];
+    shopCtx.fillStyle = sign;
+    shopCtx.fillRect(x + 8, 8, 240, 40);
+    shopCtx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (let k = 0; k < 6; k++) shopCtx.fillRect(x + 40 + k * 30, 20, 20, 16);
+    shopEmCtx.fillStyle = sign;
+    shopEmCtx.fillRect(x + 8, 8, 240, 40);
+    const glass = shopCtx.createLinearGradient(x, 56, x, 184);
+    glass.addColorStop(0, '#fef3c7');
+    glass.addColorStop(0.35, '#a8a29e');
+    glass.addColorStop(1, '#44403c');
+    shopCtx.fillStyle = glass;
+    shopCtx.fillRect(x + 14, 58, 150, 126);
+    shopCtx.fillStyle = '#78350f';
+    shopCtx.fillRect(x + 176, 70, 64, 114);
+    shopCtx.fillStyle = '#e7e5e4';
+    shopCtx.fillRect(x + 186, 80, 44, 60);
+    shopCtx.fillStyle = '#d4d4d8';
+    shopCtx.fillRect(x + 87, 58, 4, 126);
+    // goods silhouettes in the window
+    for (let k = 0; k < 5; k++) {
+      shopCtx.fillStyle = signColors[(u + k) % signColors.length];
+      shopCtx.fillRect(x + 22 + k * 28, 150 - Math.random() * 30, 18, 34);
+    }
+    shopEmCtx.fillStyle = '#7c5a2a';
+    shopEmCtx.fillRect(x + 14, 58, 150, 126);
+  }
+  const shopfrontMap = configureTex(new THREE.CanvasTexture(shopC), true, maxAniso);
+  const shopfrontEmissive = configureTex(new THREE.CanvasTexture(shopEmC), true, maxAniso);
+
   return {
     asphaltMap,
     asphaltBump,
@@ -633,6 +749,11 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
     solarPanelMap,
     earthGlobeMap,
     issMetalMap,
+    facadeMap,
+    facadeEmissive,
+    facadeBump,
+    shopfrontMap,
+    shopfrontEmissive,
     dispose: () => {
       asphaltMap.dispose();
       asphaltBump.dispose();
@@ -662,6 +783,11 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
       solarPanelMap.dispose();
       earthGlobeMap.dispose();
       issMetalMap.dispose();
+      facadeMap.dispose();
+      facadeEmissive.dispose();
+      facadeBump.dispose();
+      shopfrontMap.dispose();
+      shopfrontEmissive.dispose();
     },
   };
 }

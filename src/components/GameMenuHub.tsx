@@ -423,7 +423,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
               </div>
               <div className="text-[11px] landscape:hidden sm:landscape:block text-amber-300/90 font-medium truncate">
                 {mode === 'title'
-                  ? `${GHANA_CITIES.length} Cities · 100× World · 250+ Police Ops`
+                  ? `${GHANA_CITIES.length} Cities · Real-Earth Map · 250+ Police Ops`
                   : `Lvl ${hud.story.levelNumber} · ${hud.story.rankTitle} · ${hud.district}`}
               </div>
             </div>

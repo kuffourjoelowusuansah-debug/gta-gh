@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { HudSnapshot, TimeOfDay, WeaponId, WorldRealm } from '../game/types';
 import { MOON_ROADS, ROAD_SEGMENTS, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
+import { EARTH_LANDMASSES, HOME_REGION_BOX } from '../game/earthGeo';
 
 export type TouchModePref = 'auto' | 'gamepad' | 'on' | 'off';
 
@@ -103,14 +104,31 @@ const MinimapRadar: React.FC<{
     const toMapY = (wz: number) => (wz - minimap.playerZ) * scale;
 
     if (realm === 'earth') {
+      // Ocean background, then real continents, then Ghana's biome belts inside the home region
+      ctx.fillStyle = '#0b2a45';
+      ctx.fillRect(-size, -size, size * 2, size * 2);
+      ctx.fillStyle = '#25402c';
+      for (const land of EARTH_LANDMASSES) {
+        ctx.beginPath();
+        land.ring.forEach(([lx, lz], k) => {
+          if (k === 0) ctx.moveTo(toMapX(lx), toMapY(lz));
+          else ctx.lineTo(toMapX(lx), toMapY(lz));
+        });
+        ctx.closePath();
+        ctx.fill();
+      }
+      const hb = HOME_REGION_BOX;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * scale, (hb.maxZ - hb.minZ + 1400) * scale);
+      ctx.clip();
       ctx.fillStyle = '#4e2d1a';
-      ctx.fillRect(toMapX(-11500), toMapY(-11500), 23000 * scale, 9700 * scale);
-
+      ctx.fillRect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * scale, (-1800 - hb.minZ + 700) * scale);
       ctx.fillStyle = '#1c4428';
-      ctx.fillRect(toMapX(-11500), toMapY(-1800), 23000 * scale, 4800 * scale);
-
+      ctx.fillRect(toMapX(hb.minX - 700), toMapY(-1800), (hb.maxX - hb.minX + 1400) * scale, 4800 * scale);
       ctx.fillStyle = '#1f2b3a';
-      ctx.fillRect(toMapX(-11500), toMapY(1400), 23000 * scale, 10100 * scale);
+      ctx.fillRect(toMapX(hb.minX - 700), toMapY(1400), (hb.maxX - hb.minX + 1400) * scale, (hb.maxZ + 700 - 1400) * scale);
+      ctx.restore();
 
       ctx.strokeStyle = '#0e7490';
       ctx.lineWidth = Math.max(4, 48 * scale);

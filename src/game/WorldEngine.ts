@@ -84,7 +84,8 @@ import {
   getRealmLocationDetails,
   GHANA_CITIES,
   groundHeightAt,
-  isInVoltaWater,
+  cityBlockAt,
+  isInWaterAt,
   ISS_BOUNDS,
   MOON_BOUNDS,
   MOON_CITIES,
@@ -94,7 +95,9 @@ import {
   resolveCircleVsVehicleOBB,
   resolveVehicleOBBvsBuildings,
   resolveVehicleOBBvsOBB,
+  nearestCityCulture,
   ROAD_SEGMENTS,
+  roadSegmentsNear,
   SpatialIndex,
   speedToGear,
   stepVehiclePhysics,
@@ -106,6 +109,9 @@ import {
   WORLD_BOUNDS,
   WORLD_CITIES,
 } from './worldLogic';
+import { EARTH_LANDMASSES, HOME_REGION_BOX, landFactorAt } from './earthGeo';
+import type { CityCulture } from './earthGeo';
+import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
 
 interface ParticleSlot {
   active: boolean;
@@ -385,6 +391,9 @@ export class GhanaWorldEngine {
   private enterableMinimapCache: Array<{ x: number; z: number; shopType: ShopType; label: string }> = [];
   private activeBuildingGroups = new Map<string, THREE.Group>();
   private localTerrainMesh!: THREE.Mesh;
+  private oceanMesh: THREE.Mesh | null = null;
+  private ambientPedCulture = new Map<number, CityCulture>();
+  private oceanNormalTex: THREE.Texture | null = null;
   private lastTerrainSnapX = 999999;
   private lastTerrainSnapZ = 999999;
   private lastStreamX = 999999;
@@ -803,9 +812,8 @@ export class GhanaWorldEngine {
       }));
     this.earthEnterableMinimapCache = this.enterableMinimapCache;
 
-    // 1. Broad 24,500m x 24,500m Global Continental Base Ground Plane + Streamed High-Detail Local Terrain Patch (1200m x 1200m)
-    const baseGroundGeo = new THREE.PlaneGeometry(24500, 24500, 1, 1);
-    baseGroundGeo.rotateX(-Math.PI / 2);
+    // 1. Real-world continents as the far ground (land shapes from earthGeo) + a streamed
+    //    high-detail local terrain patch (1200m x 1200m) around the player, and an open ocean.
     const baseGroundMat = new THREE.MeshStandardMaterial({
       color: 0x737b63,
       map: this.textures.terrainMap,
@@ -814,10 +822,79 @@ export class GhanaWorldEngine {
       roughness: 0.92,
       metalness: 0.0,
     });
+    const landShapes: THREE.Shape[] = [];
+    const homePad = 700;
+    landShapes.push(
+      new THREE.Shape([
+        new THREE.Vector2(HOME_REGION_BOX.minX - homePad, -(HOME_REGION_BOX.minZ - homePad)),
+        new THREE.Vector2(HOME_REGION_BOX.maxX + homePad, -(HOME_REGION_BOX.minZ - homePad)),
+        new THREE.Vector2(HOME_REGION_BOX.maxX + homePad, -(HOME_REGION_BOX.maxZ + homePad)),
+        new THREE.Vector2(HOME_REGION_BOX.minX - homePad, -(HOME_REGION_BOX.maxZ + homePad)),
+      ]),
+    );
+    for (const land of EARTH_LANDMASSES) {
+      landShapes.push(new THREE.Shape(land.ring.map(([x, z]) => new THREE.Vector2(x, -z))));
+    }
+    // City blocks always sit on land, even where the coarse coastline runs past them
+    for (const c of ALL_SATELLITE_CITIES) {
+      const r = 560;
+      landShapes.push(
+        new THREE.Shape([
+          new THREE.Vector2(c.x - r, -(c.z - r)),
+          new THREE.Vector2(c.x + r, -(c.z - r)),
+          new THREE.Vector2(c.x + r, -(c.z + r)),
+          new THREE.Vector2(c.x - r, -(c.z + r)),
+        ]),
+      );
+    }
+    const baseGroundGeo = new THREE.ShapeGeometry(landShapes, 1);
+    baseGroundGeo.rotateX(-Math.PI / 2);
+    {
+      // World-scaled UVs so the shared terrain texture keeps the same ~510 m tiling as before
+      const uv = baseGroundGeo.attributes.uv as THREE.BufferAttribute;
+      const pos = baseGroundGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 24500, pos.getZ(i) / 24500);
+      uv.needsUpdate = true;
+    }
     const baseGroundMesh = new THREE.Mesh(baseGroundGeo, baseGroundMat);
     baseGroundMesh.position.set(0, -0.06, 0);
     baseGroundMesh.receiveShadow = true;
+    baseGroundMesh.frustumCulled = false;
     this.worldGroup.add(baseGroundMesh);
+
+    // Open ocean surface: a 3.6 km tile of water that follows the player (UVs in world units,
+    // snapped to whole texture tiles, so it never visibly slides)
+    this.oceanNormalTex = this.textures.waterNormalMap.clone();
+    this.oceanNormalTex.wrapS = THREE.RepeatWrapping;
+    this.oceanNormalTex.wrapT = THREE.RepeatWrapping;
+    this.oceanNormalTex.repeat.set(1, 1);
+    this.oceanNormalTex.needsUpdate = true;
+    const oceanGeo = new THREE.PlaneGeometry(3600, 3600, 1, 1);
+    oceanGeo.rotateX(-Math.PI / 2);
+    {
+      const uv = oceanGeo.attributes.uv as THREE.BufferAttribute;
+      const pos = oceanGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 40, pos.getZ(i) / 40);
+      uv.needsUpdate = true;
+    }
+    const oceanMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0b4f7a,
+      emissive: 0x062c45,
+      emissiveIntensity: 0.3,
+      roughness: 0.12,
+      metalness: 0.1,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      normalMap: this.oceanNormalTex,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      transparent: true,
+      opacity: 0.93,
+    });
+    this.oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+    this.oceanMesh.position.set(0, -0.36, 0);
+    this.oceanMesh.receiveShadow = true;
+    this.oceanMesh.visible = false;
+    this.worldGroup.add(this.oceanMesh);
 
     const terrainGeo = new THREE.PlaneGeometry(1200, 1200, 112, 112);
     terrainGeo.rotateX(-Math.PI / 2);
@@ -1108,6 +1185,7 @@ export class GhanaWorldEngine {
     const colHighland = new THREE.Color(0x2f6b35);
     const colIndustrial = new THREE.Color(0x5b6978);
     const colRiverbank = new THREE.Color(0xc8ad79);
+    const colSeabed = new THREE.Color(0x2f4f4f);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -1116,8 +1194,9 @@ export class GhanaWorldEngine {
       let wy = groundHeightAt(wx, wz);
 
       let onRoadBed = false;
-      for (let r = 0; r < ROAD_SEGMENTS.length; r++) {
-        const seg = ROAD_SEGMENTS[r];
+      const nearSegs = roadSegmentsNear(wx, wz);
+      for (let r = 0; r < nearSegs.length; r++) {
+        const seg = nearSegs[r];
         const minX = Math.min(seg.x1, seg.x2) - seg.width;
         const maxX = Math.max(seg.x1, seg.x2) + seg.width;
         const minZ = Math.min(seg.z1, seg.z2) - seg.width;
@@ -1159,21 +1238,27 @@ export class GhanaWorldEngine {
         tmpCol.lerp(colHighland, 0.55);
       }
       if (Math.abs(wx) > 750 || Math.abs(wz) > 750) {
-        // Tint international cities by continent/biome smoothly
-        for (let ci = 0; ci < ALL_SATELLITE_CITIES.length; ci++) {
-          const sc = ALL_SATELLITE_CITIES[ci];
-          const d = Math.hypot(wx - sc.x, wz - sc.z);
-          if (d < 340) {
-            const w = Math.min(1, (340 - d) / 140);
-            const targetTint =
-              sc.biome === 'savanna'
-                ? colSavanna
-                : sc.biome === 'forest' || sc.biome === 'volta'
-                  ? colHighland
-                  : colIndustrial;
-            tmpCol.lerp(targetTint, w * 0.72);
-            break;
-          }
+        // Tint towns & cities by their real-world climate
+        const sc = cityBlockAt(wx, wz, 340);
+        if (sc) {
+          const d = Math.max(Math.abs(wx - sc.x), Math.abs(wz - sc.z));
+          const w = Math.min(1, (340 - d) / 140);
+          const targetTint =
+            sc.biome === 'savanna'
+              ? colSavanna
+              : sc.biome === 'forest' || sc.biome === 'volta'
+                ? colHighland
+                : colIndustrial;
+          tmpCol.lerp(targetTint, w * 0.72);
+        } else if (!onRoadBed) {
+          // Open countryside between cities: greener towards the tropics and temperate belts
+          tmpCol.lerp(colHighland, 0.35);
+        }
+        // Beaches and the seabed along real coastlines
+        const land = landFactorAt(wx, wz);
+        if (land < 0.9 && !onRoadBed) {
+          tmpCol.lerp(colRiverbank, Math.min(1, (0.9 - land) / 0.3));
+          if (wy < -0.5) tmpCol.lerp(colSeabed, Math.min(1, (-0.5 - wy) / 2.5));
         }
       }
       const riverCenterX = 245 + Math.sin(wz * 0.012) * 16;
@@ -1200,8 +1285,23 @@ export class GhanaWorldEngine {
   }
 
   private streamWorldAround(focusX: number, focusZ: number, force = false) {
-    if (this.realm !== 'earth') return;
+    if (this.realm !== 'earth') {
+      if (this.oceanMesh) this.oceanMesh.visible = false;
+      return;
+    }
     this.rebuildLocalTerrain(focusX, focusZ);
+    if (this.oceanMesh) {
+      const inner = 1900;
+      const deepInHome =
+        focusX > HOME_REGION_BOX.minX + inner &&
+        focusX < HOME_REGION_BOX.maxX - inner &&
+        focusZ > HOME_REGION_BOX.minZ + inner &&
+        focusZ < HOME_REGION_BOX.maxZ - inner;
+      this.oceanMesh.visible = !deepInHome;
+      // Snap to whole 40 m texture tiles so the water pattern never slides
+      this.oceanMesh.position.x = Math.round(focusX / 400) * 400;
+      this.oceanMesh.position.z = Math.round(focusZ / 400) * 400;
+    }
     if (!force && Math.hypot(focusX - this.lastStreamX, focusZ - this.lastStreamZ) < 48) {
       return;
     }
@@ -1882,7 +1982,7 @@ export class GhanaWorldEngine {
   }
 
   private activeInWater(x: number, z: number): boolean {
-    return this.realm === 'earth' && isInVoltaWater(x, z);
+    return this.realm === 'earth' && isInWaterAt(x, z);
   }
 
   public setCustomWaypoint(x: number, z: number) {
@@ -2759,14 +2859,17 @@ export class GhanaWorldEngine {
     ];
 
     pedConfigs.forEach((cfg, idx) => {
+      const person = randomPerson(idx + 1, 'west-africa');
+      const uniformed = cfg.personality === 'police' || cfg.personality === 'enforcer';
       const rig = createCharacterMesh(
         this.textures.contactShadowMap,
         cfg.shirt,
-        cfg.pants,
-        idx % 3 === 0 ? 0x845032 : idx % 3 === 1 ? 0x6f4329 : 0x56321d,
-        0x141210,
-        cfg.personality === 'police' || cfg.personality === 'enforcer' || idx % 4 === 0,
+        uniformed ? cfg.pants : person.look.skirt ? person.pants : cfg.pants,
+        person.skin,
+        person.hair,
+        uniformed || person.sunglasses,
         cfg.personality === 'trader' ? 0xfacc15 : cfg.shirt,
+        uniformed ? { ...person.look, skirt: false, hairStyle: 'buzz', shoeColor: 0x111111, longSleeves: true } : person.look,
       );
       const isArmored = cfg.personality === 'enforcer' || cfg.personality === 'police';
       rig.armorVest.visible = isArmored;
@@ -2816,21 +2919,18 @@ export class GhanaWorldEngine {
     });
 
     // 72 Dense Diverse Global Citizens recycled dynamically around whichever of the 95+ Earth cities the player visits!
-    const ambShirts = [0xf59e0b, 0x06b6d4, 0x10b981, 0xf8fafc, 0xf43f5e, 0x8b5cf6, 0xea580c, 0x2563eb, 0x1e293b, 0xbe123c];
-    const ambPants = [0x0f172a, 0x1e293b, 0x334155, 0x292524, 0x475569];
-    const ambSkins = [0x7b4c2d, 0x5c361f, 0xc68642, 0xe0ac69, 0xf1c27d, 0x8d5524];
-    const ambHairs = [0x141210, 0x292524, 0x78350f, 0x0f172a];
     for (let i = 0; i < 72; i++) {
       const pers: PedActor['personality'] = 'civilian';
-      const shirt = ambShirts[i % ambShirts.length];
+      const person = randomPerson(1000 + i, 'west-africa');
       const rig = createCharacterMesh(
         this.textures.contactShadowMap,
-        shirt,
-        ambPants[i % ambPants.length],
-        ambSkins[i % ambSkins.length],
-        ambHairs[i % ambHairs.length],
-        i % 7 === 0,
-        0xfacc15,
+        person.shirt,
+        person.pants,
+        person.skin,
+        person.hair,
+        person.sunglasses,
+        0x2a1d14,
+        person.look,
       );
       rig.armorVest.visible = false;
       const ang = (i / 72) * Math.PI * 2;
@@ -2916,6 +3016,11 @@ export class GhanaWorldEngine {
         driverPersonality: spec.isPolice ? 'police' : 'civilian',
       };
       const rig = createVehicleMesh(spec, this.textures.contactShadowMap, this.isSoftwareGl);
+      if (kind === 'sedan' || kind === 'superbike') {
+        // Real-world traffic is mostly white, black, silver & grey with the odd colour
+        const realPaints = [0xf5f5f5, 0xeeeeee, 0x0d0d0d, 0xbfc3c7, 0x9ea3a8, 0x5f6368, 0x1d2b4f, 0x8b1a1a, 0xc8b89a, 0x1f3b2c];
+        rig.paintMat.color.setHex(realPaints[(i * 7 + 3) % realPaints.length]);
+      }
       rig.group.position.set(vehState.x, vehState.y, vehState.z);
       rig.group.rotation.y = vehState.heading;
       rig.driverHead.visible = true;
@@ -3349,6 +3454,7 @@ export class GhanaWorldEngine {
       );
       p.alive = true;
       p.hp = p.maxHp;
+      if (this.realm === 'earth') this.restyleAmbientPed(p, focusX, focusZ);
       p.x = col.x;
       p.z = col.z;
       p.spawnX = col.x;
@@ -3398,6 +3504,22 @@ export class GhanaWorldEngine {
       v.speed = 0;
       v.lateralVel = 0;
     }
+  }
+
+  /** Re-dress a recycled pedestrian so crowds match the region the player is in. */
+  private restyleAmbientPed(p: PedActor, x: number, z: number) {
+    const culture: CityCulture = nearestCityCulture(x, z);
+    if (this.ambientPedCulture.get(p.id) === culture) return;
+    this.ambientPedCulture.set(p.id, culture);
+    const rng = mulberry32((p.id + 1) * 7919 + culture.length * 104729);
+    const person = randomPerson(p.id * 31 + culture.length, culture);
+    const skin = pickSkinTone(rng, culture);
+    p.rig.skinMat.color.setHex(skin);
+    const lips = p.rig.headGroup.getObjectByName('lips') as THREE.Mesh | undefined;
+    if (lips) (lips.material as THREE.MeshStandardMaterial).color.setHex(skin).lerp(new THREE.Color(0x7f1d1d), 0.35);
+    p.rig.hairMat.color.setHex(pickHairColor(rng, skin, rng() < 0.15));
+    p.rig.shirtMat.color.setHex(person.shirt);
+    p.rig.pantsMat.color.setHex(person.pants);
   }
 
   private spawnVehicleDriverPed(v: VehicleState) {
@@ -6903,6 +7025,10 @@ export class GhanaWorldEngine {
       if (this.textures?.waterNormalMap) {
         this.textures.waterNormalMap.offset.x = (this.textures.waterNormalMap.offset.x + dt * 0.015) % 1;
         this.textures.waterNormalMap.offset.y = (this.textures.waterNormalMap.offset.y - dt * 0.048) % 1;
+      }
+      if (this.oceanNormalTex) {
+        this.oceanNormalTex.offset.x = (this.oceanNormalTex.offset.x + dt * 0.02) % 1;
+        this.oceanNormalTex.offset.y = (this.oceanNormalTex.offset.y + dt * 0.035) % 1;
       }
       if (this.sky) {
         this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
