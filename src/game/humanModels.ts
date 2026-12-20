@@ -160,6 +160,7 @@ export interface RealisticBody {
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
 
 function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const existing = (rig as CharacterRig & { realBody?: RealisticBody }).realBody;
@@ -224,15 +225,87 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const plusX = side('upperarm01.L') > 0 ? 'L' : 'R';
   const minusX = plusX === 'L' ? 'R' : 'L';
 
+  const H = (n: string) => {
+    const i = idx(n);
+    const h = header.bones[i >= 0 ? i : 0].head;
+    return new THREE.Vector3(h[0], h[1], h[2]);
+  };
   const armOffset = (s: string) => {
-    const a = header.bones[idx(`upperarm01.${s}`)].head;
-    const b = header.bones[idx(`lowerarm01.${s}`)].head;
-    const from = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
-    const to = new THREE.Vector3(Math.sign(a[0]) * 0.1, -1, 0.03).normalize();
+    const a = H(`upperarm01.${s}`);
+    const from = H(`lowerarm01.${s}`).sub(a).normalize();
+    const to = new THREE.Vector3(Math.sign(a.x) * 0.1, -1, 0.03).normalize();
     return new THREE.Quaternion().setFromUnitVectors(from, to);
+  };
+  // Hand frame at rest: finger direction, palm normal (the side the fingers curl to).
+  const handFrame = (s: string) => {
+    const w = H(`wrist.${s}`);
+    const fingerDir = H(`finger3-1.${s}`).sub(w).normalize();
+    const across = H(`finger5-1.${s}`).sub(H(`finger2-1.${s}`)).normalize();
+    const palm = new THREE.Vector3().crossVectors(fingerDir, across).normalize();
+    const thumbSide = H(`finger1-2.${s}`).sub(w).dot(palm);
+    if (thumbSide < 0) palm.negate();
+    return { w, fingerDir, palm, mid: w.clone().lerp(H(`finger3-1.${s}`), 0.55) };
+  };
+  // Forearm: point straight down the arm (elbow straight in the rig's neutral pose),
+  // then twist so the palm faces the thigh, like a relaxed standing person.
+  const foreOffset = (s: string) => {
+    const sx = Math.sign(H(`upperarm01.${s}`).x);
+    const from = H(`wrist.${s}`).sub(H(`lowerarm01.${s}`)).normalize();
+    const down = new THREE.Vector3(sx * 0.04, -1, 0).normalize();
+    const swing = new THREE.Quaternion().setFromUnitVectors(from, down);
+    const palm = handFrame(s).palm.applyQuaternion(swing);
+    const want = new THREE.Vector3(-sx, 0, -0.25);
+    const proj = (v: THREE.Vector3) => v.clone().addScaledVector(down, -v.dot(down)).normalize();
+    const p0 = proj(palm);
+    const p1 = proj(want);
+    const ang = Math.atan2(new THREE.Vector3().crossVectors(p0, p1).dot(down), p0.dot(p1));
+    return new THREE.Quaternion().setFromAxisAngle(down, ang).multiply(swing);
   };
   const offPlus = armOffset(plusX);
   const offMinus = armOffset(minusX);
+  const foreOffPlus = foreOffset(plusX);
+  const foreOffMinus = foreOffset(minusX);
+
+  // Finger curls, in rest space (bones have identity rest rotations).
+  const RELAX = [0.28, 0.42, 0.3];
+  const GRIP = [1.25, 1.45, 1.0];
+  const fingerBones: Array<{ i: number; plus: boolean; relax: THREE.Quaternion; grip: THREE.Quaternion }> = [];
+  for (const s of [plusX, minusX]) {
+    const hf = handFrame(s);
+    for (let f = 1; f <= 5; f++) {
+      for (let j = 1; j <= 3; j++) {
+        const i = idx(`finger${f}-${j}.${s}`);
+        if (i < 0) continue;
+        let axis: THREE.Vector3;
+        let r: number;
+        let g: number;
+        if (f === 1) {
+          if (j === 1) continue;
+          const td = H(`finger1-3.${s}`).sub(H(`finger1-1.${s}`)).normalize();
+          axis = new THREE.Vector3().crossVectors(td, hf.palm).normalize();
+          r = 0.15;
+          g = j === 2 ? 0.55 : 0.7;
+        } else {
+          const nextName = j < 3 ? `finger${f}-${j + 1}.${s}` : `finger${f}-${j}.${s}`;
+          const dir = j < 3 ? H(nextName).sub(H(`finger${f}-${j}.${s}`)).normalize() : hf.fingerDir.clone();
+          axis = new THREE.Vector3().crossVectors(dir, hf.palm).normalize();
+          r = RELAX[j - 1] * (1 + (f - 2) * 0.12);
+          g = GRIP[j - 1];
+        }
+        fingerBones.push({
+          i,
+          plus: s === plusX,
+          relax: new THREE.Quaternion().setFromAxisAngle(axis, r),
+          grip: new THREE.Quaternion().setFromAxisAngle(axis, g),
+        });
+      }
+    }
+  }
+  const fingerCurl: Array<THREE.Quaternion | null> = new Array(header.bones.length).fill(null);
+  const handPlus = handFrame(plusX);
+  // Point in the palm where a weapon handle sits, as an offset from the wrist bone.
+  const palmGrip = handPlus.mid.clone().addScaledVector(handPlus.palm, 0.034).sub(handPlus.w);
+  const weaponGripPoint = new THREE.Vector3(0, -0.035, 0.03);
 
   const nB = bones.length;
   const mapped: Array<(() => THREE.Quaternion) | null> = new Array(nB).fill(null);
@@ -254,6 +327,9 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   set(`lowerleg01.${plusX}`, qShin.plus);
   set(`upperleg01.${minusX}`, qLeg.minus);
   set(`lowerleg01.${minusX}`, qShin.minus);
+  const qShoulder = { plus: new THREE.Quaternion(), minus: new THREE.Quaternion() };
+  set(`shoulder01.${plusX}`, qShoulder.plus);
+  set(`shoulder01.${minusX}`, qShoulder.minus);
   set(`upperarm01.${plusX}`, qArm.plus);
   set(`lowerarm01.${plusX}`, qFore.plus);
   set(`upperarm01.${minusX}`, qArm.minus);
@@ -262,7 +338,6 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const charQ = Array.from({ length: nB }, () => new THREE.Quaternion());
   const parentIdx = header.bones.map((b) => b.parent);
   const wristPlus = bones[idx(`wrist.${plusX}`)];
-  const handOffset = new THREE.Vector3(0, -0.06, 0.025);
 
   // ---- hide the block meshes (weapon, markers and ground shadow stay)
   const keep = new Set<THREE.Object3D>();
@@ -309,9 +384,20 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     qFore.minus.copy(qArm.minus).multiply(rig.leftForearm.quaternion);
     // A-pose → arms hanging: offset applied in character space after the joint swing
     qArm.plus.multiply(offPlus);
-    qFore.plus.multiply(offPlus);
+    qFore.plus.multiply(foreOffPlus);
     qArm.minus.multiply(offMinus);
-    qFore.minus.multiply(offMinus);
+    qFore.minus.multiply(foreOffMinus);
+
+    // Let the shoulder take a share of the arm swing so the deltoid doesn't crease.
+    for (const k of ['plus', 'minus'] as const) {
+      _q.copy(qTorso).invert().multiply(qArm[k]);
+      qShoulder[k].copy(qTorso).multiply(_q2.identity().slerp(_q, 0.35));
+    }
+
+    const armed = rig.weaponGroup.visible;
+    for (const fb of fingerBones) {
+      fingerCurl[fb.i] = fb.plus && armed ? fb.grip : fb.relax;
+    }
 
     for (let i = 0; i < nB; i++) {
       const p = parentIdx[i];
@@ -319,6 +405,8 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
       const m = mapped[i];
       if (m) charQ[i].copy(m());
       else charQ[i].copy(pq);
+      const c = fingerCurl[i];
+      if (c) charQ[i].multiply(c);
       bones[i].quaternion.copy(_q.copy(pq).invert().multiply(charQ[i]));
     }
 
@@ -326,10 +414,11 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     mesh.updateMatrixWorld(true);
 
     // Keep the weapon in the body's hand
-    if (rig.weaponGroup.visible) {
-      wristPlus.getWorldPosition(_v);
+    if (armed) {
+      _v.copy(palmGrip);
+      wristPlus.localToWorld(_v);
       rig.rightForearm.worldToLocal(_v);
-      rig.weaponGroup.position.copy(_v).add(handOffset);
+      rig.weaponGroup.position.copy(_v).sub(_v2.copy(weaponGripPoint).applyQuaternion(rig.weaponGroup.quaternion));
       rig.weaponGroup.updateMatrixWorld(true);
     }
   };

@@ -1147,7 +1147,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               ) : hud.nearbyVehicleNeedsKill ? (
                 <>
                   Press <span className="font-mono-tabular font-bold text-rose-400">{gamepadActive ? 'Y' : 'F'}</span> to{' '}
-                  <span className="text-rose-300 font-semibold">Yank &amp; Kill Driver</span> for{' '}
+                  <span className="text-rose-300 font-semibold">Pull Driver Out</span> &amp; take{' '}
                   <span className="text-amber-300 font-semibold">{hud.nearbyVehicleName}</span>
                 </>
               ) : (

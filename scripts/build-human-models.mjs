@@ -84,6 +84,9 @@ const KEEP = new Set([
     `clavicle.${s}`, `shoulder01.${s}`, `upperarm01.${s}`, `upperarm02.${s}`, `lowerarm01.${s}`,
     `lowerarm02.${s}`, `wrist.${s}`, `pelvis.${s}`, `upperleg01.${s}`, `upperleg02.${s}`,
     `lowerleg01.${s}`, `lowerleg02.${s}`, `foot.${s}`,
+    // hands: metacarpals and every finger joint so fingers can curl around a grip
+    ...[1, 2, 3, 4].map((m) => `metacarpal${m}.${s}`),
+    ...[1, 2, 3, 4, 5].flatMap((f) => [1, 2, 3].map((j) => `finger${f}-${j}.${s}`)),
   ]),
 ]);
 const boneDefs = skel.bones;

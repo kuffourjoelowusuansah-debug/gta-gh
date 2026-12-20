@@ -131,6 +131,8 @@ import {
 import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './spaceFlight';
 import type { CityCulture } from './earthGeo';
 import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
+import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, tickBubble } from './pedSocial';
+import type { PedGesture, PedSocial, SpeechBubble, SpeechKey } from './pedSocial';
 
 interface ParticleSlot {
   active: boolean;
@@ -194,6 +196,11 @@ interface PedActor {
   isAlien?: boolean;
   isAstronaut?: boolean;
   pauseTimer?: number;
+  /** Current social behaviour (chatting, greeting, cowering, ...). */
+  social?: PedSocial | null;
+  /** Seconds before this person greets or reacts again. */
+  socialCooldown?: number;
+  bubble?: SpeechBubble | null;
 }
 
 interface CombatDrop {
@@ -4697,6 +4704,157 @@ export class GhanaWorldEngine {
     return best;
   }
 
+  /** Show a speech bubble over a person. Accepts a line pool key or literal text. */
+  private pedSay(ped: PedActor, what: SpeechKey | string, duration = 2.6) {
+    if ((ped.x - this.player.x) ** 2 + (ped.z - this.player.z) ** 2 > 60 * 60) return;
+    if (!ped.bubble) {
+      ped.bubble = createSpeechBubble();
+      if (ped.bubble) ped.rig.group.add(ped.bubble.sprite);
+    }
+    if (!ped.bubble) return;
+    const text =
+      what in SPEECH_LINES ? pickLine(what as SpeechKey, ped.id * 7 + Math.floor(this.elapsedSec * 3)) : what;
+    setBubbleText(ped.bubble, text, duration);
+  }
+
+  private isSocialCivilian(p: PedActor) {
+    return (
+      p.alive &&
+      p.personality === 'civilian' &&
+      !p.hostile &&
+      !p.fleeing &&
+      !p.linkedVehicleId &&
+      !p.isAlien &&
+      !p.isAstronaut &&
+      p.missionLevel === undefined &&
+      p.route.length > 0
+    );
+  }
+
+  private startSocial(ped: PedActor, social: PedSocial) {
+    ped.social = social;
+    ped.pauseTimer = 0;
+  }
+
+  private findNearestCivilian(maxDist: number): PedActor | null {
+    let best: PedActor | null = null;
+    let bestD = maxDist * maxDist;
+    for (const p of this.peds) {
+      if (!this.isSocialCivilian(p) && !(p.alive && p.social && p.personality === 'civilian')) continue;
+      const d2 = (this.player.x - p.x) ** 2 + (this.player.z - p.z) ** 2;
+      if (d2 < bestD) {
+        bestD = d2;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Civilians noticing the player and each other: greetings, chats, fear, bumps. */
+  private stepPedSocial(ped: PedActor, distP: number, dt: number) {
+    if (ped.socialCooldown && ped.socialCooldown > 0) ped.socialCooldown -= dt;
+    if (ped.social || !this.isSocialCivilian(ped) || distP > 45) return;
+    // Spread the checks over frames: each person looks around ~3 times a second.
+    if ((this.socialTick + ped.id) % 20 !== 0) return;
+
+    const onFoot = !this.player.drivenVehicleId;
+    const armed = this.currentWeapon !== 'fists' && this.currentWeapon !== 'bomb';
+
+    // A gun pointed at them: hands up, then run.
+    if (onFoot && armed && this.aimAnimTimer > 0 && distP < 16) {
+      const fx = Math.sin(this.player.heading);
+      const fz = Math.cos(this.player.heading);
+      const dot = ((ped.x - this.player.x) * fx + (ped.z - this.player.z) * fz) / Math.max(0.01, distP);
+      if (dot > 0.8) {
+        this.startSocial(ped, { kind: 'cower', timer: 1.8 + (ped.id % 3) * 0.4, gesture: 'handsUp', lineTimer: 99, speaking: true });
+        this.pedSay(ped, 'scared', 1.8);
+        return;
+      }
+    }
+    if ((ped.socialCooldown ?? 0) > 0) return;
+
+    // The player strolls by calmly: say hello.
+    if (onFoot && distP < 3.6 && this.player.wantedLevel === 0 && this.aimAnimTimer <= 0) {
+      const roll = mulberry32(ped.id * 977 + Math.floor(this.elapsedSec))();
+      if (roll < 0.55) {
+        this.startSocial(ped, { kind: 'greet', timer: 2.2, gesture: 'wave', lineTimer: 99, speaking: true });
+        this.pedSay(ped, 'greet', 2.2);
+      }
+      ped.socialCooldown = 30;
+      return;
+    }
+
+    // Two people meet on the pavement: stop and chat.
+    const roll = mulberry32(ped.id * 131 + Math.floor(this.elapsedSec * 0.5))();
+    if (roll > 0.3) return;
+    for (const other of this.peds) {
+      if (other === ped || other.social || !this.isSocialCivilian(other) || (other.socialCooldown ?? 0) > 0) continue;
+      const dx = other.x - ped.x;
+      const dz = other.z - ped.z;
+      if (Math.abs(dx) > 3.2 || Math.abs(dz) > 3.2) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > 3.2 || d < 0.5) continue;
+      const dur = 6 + (ped.id % 5);
+      this.startSocial(ped, { kind: 'chat', partnerId: other.id, timer: dur, gesture: 'talk', lineTimer: 0.2, speaking: true });
+      this.startSocial(other, { kind: 'chat', partnerId: ped.id, timer: dur, gesture: 'listen', lineTimer: 99, speaking: false });
+      ped.socialCooldown = dur + 25;
+      other.socialCooldown = dur + 25;
+      // step apart to a comfortable talking distance
+      if (d < 1.1) {
+        ped.x -= (dx / d) * (1.1 - d) * 0.5;
+        ped.z -= (dz / d) * (1.1 - d) * 0.5;
+      }
+      return;
+    }
+  }
+
+  /** Runs the current social behaviour. Returns true while it holds the person in place. */
+  private runPedSocial(ped: PedActor, dxP: number, dzP: number, dt: number): boolean {
+    const s = ped.social;
+    if (!s) return false;
+    s.timer -= dt;
+    let faceX = dxP;
+    let faceZ = dzP;
+    if (s.kind === 'chat' || s.kind === 'argue') {
+      const partner = s.partnerId !== undefined ? this.peds.find((p) => p.id === s.partnerId) : undefined;
+      if (!partner || !partner.alive || !partner.social || partner.social.partnerId !== ped.id || partner.fleeing) {
+        ped.social = null;
+        return false;
+      }
+      faceX = partner.x - ped.x;
+      faceZ = partner.z - ped.z;
+      if (s.speaking) {
+        s.lineTimer -= dt;
+        if (s.lineTimer <= 0) {
+          const n = s.lines ?? 0;
+          this.pedSay(ped, n % 2 === 0 ? 'chatOpen' : 'chatReply', 2.1);
+          s.lines = n + 1;
+          partner.social.lines = n + 1;
+          // hand the turn over
+          s.speaking = false;
+          s.gesture = 'listen';
+          s.lineTimer = 99;
+          partner.social.speaking = true;
+          partner.social.gesture = 'talk';
+          partner.social.lineTimer = 2.3;
+        }
+      }
+    }
+    ped.heading = dampAngle(ped.heading, Math.atan2(faceX, faceZ), 6, dt);
+    if (s.timer <= 0) {
+      const wasCower = s.kind === 'cower';
+      ped.social = null;
+      if (wasCower) {
+        ped.fleeing = true;
+        if (Math.random() < 0.5) this.pedSay(ped, 'carjackScared', 1.6);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  private socialTick = 0;
+
   private findNearestTrader(maxDist = 4.5): PedActor | null {
     if (this.activeInterior) return null;
     let best: PedActor | null = null;
@@ -5042,6 +5200,17 @@ export class GhanaWorldEngine {
     const trader = this.findNearestTrader();
     if (trader) {
       this.tryTradeWithPed(trader);
+      return;
+    }
+
+    const civ = this.findNearestCivilian(3.2);
+    if (civ && !this.player.drivenVehicleId) {
+      const partner = civ.social?.partnerId !== undefined ? this.peds.find((p) => p.id === civ.social?.partnerId) : undefined;
+      if (partner?.social) partner.social = null;
+      this.startSocial(civ, { kind: 'talkToPlayer', timer: 3.2, gesture: 'talk', lineTimer: 99, speaking: true });
+      this.pedSay(civ, 'talkToPlayer', 3.2);
+      civ.socialCooldown = 8;
+      this.player.heading = Math.atan2(civ.x - this.player.x, civ.z - this.player.z);
     }
   }
 
@@ -5448,31 +5617,24 @@ export class GhanaWorldEngine {
               : `BOARDED ${near.spec.name.toUpperCase()}!`;
             this.stuntBannerTimer = 2.6;
           } else {
-            const existingDriver = this.peds.find((p) => p.linkedVehicleId === near.id);
-            if (existingDriver && existingDriver.alive) {
-              if (Math.hypot(existingDriver.x - near.x, existingDriver.z - near.z) < 34) {
-                this.stuntBanner = `KILL THE DRIVER FIRST TO STEAL ${near.spec.name.toUpperCase()}!`;
-                this.stuntBannerTimer = 2.2;
-                this.audio.playMeleeHit(false);
-                this.emitHud();
-                return;
-              }
-              near.driverEliminated = true;
-            } else {
-              near.isNpcTraffic = false;
-              near.isPoliceChaser = false;
-              near.speed = 0;
-              near.lateralVel = 0;
-              this.spawnVehicleDriverPed(near);
-              this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (near.spec.isPolice ? 25 : 12));
-              this.audio.playDoorSlam();
-              this.audio.playMeleeHit(true);
-              this.camState.trauma = Math.min(1, this.camState.trauma + 0.16);
-              this.stuntBanner = `DRIVER YANKED! ELIMINATE DRIVER TO STEAL CAR`;
-              this.stuntBannerTimer = 2.6;
-              this.emitHud();
-              return;
+            // Carjack: yank the driver out and take the wheel straight away.
+            near.driverEliminated = true;
+            near.speed = Math.min(Math.abs(near.speed), 3) * Math.sign(near.speed || 1);
+            near.lateralVel = 0;
+            const existingDriver = this.peds.find((p) => p.linkedVehicleId === near.id && p.alive);
+            if (!existingDriver) this.spawnVehicleDriverPed(near);
+            const yanked = this.peds.find((p) => p.linkedVehicleId === near.id && p.alive);
+            if (yanked) {
+              // Thrown onto the road, then either flees or (if armed/police) fights back.
+              yanked.staggerTimer = 1.1;
+              yanked.rig.group.rotation.x = 0;
+              this.pedSay(yanked, yanked.hostile ? 'carjackAngry' : 'carjackScared');
             }
+            this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (near.spec.isPolice ? 25 : 12));
+            this.audio.playMeleeHit(true);
+            this.camState.trauma = Math.min(1, this.camState.trauma + 0.16);
+            this.stuntBanner = `CARJACKED ${near.spec.name.toUpperCase()}!`;
+            this.stuntBannerTimer = 2.2;
           }
         }
 
@@ -6984,6 +7146,7 @@ export class GhanaWorldEngine {
   }
 
   private stepPedsAndCombat(dt: number, activeDriven: VehicleState | null) {
+    this.socialTick++;
     for (const ped of this.peds) {
       if (!ped.alive) {
         if (ped.linkedVehicleId) continue;
@@ -7014,6 +7177,9 @@ export class GhanaWorldEngine {
 
       // Skip far-away NPC AI when > 155m from player (saves massive CPU!)
       if (distP > 155 && !ped.hostile) continue;
+      if (ped.bubble) tickBubble(ped.bubble, dt, null, ped.rig.group.scale.y);
+      this.stepPedSocial(ped, distP, dt);
+      if (ped.social && (ped.hostile || ped.fleeing || ped.staggerTimer > 0) && ped.social.kind !== 'cower') ped.social = null;
 
       if (
         (ped.personality === 'police' || (ped.personality === 'enforcer' && this.player.wantedLevel >= 2)) &&
@@ -7112,6 +7278,8 @@ export class GhanaWorldEngine {
         }
         ped.walkCycle += fleeSpd * dt * 2.1;
         if (distP > 55) ped.fleeing = false;
+      } else if (ped.social && ped.staggerTimer <= 0 && this.runPedSocial(ped, dxP, dzP, dt)) {
+        // talking / waving / hands up: stays put
       } else if (ped.personality === 'trader') {
         // Traders face nearby player warmly when close!
         if (distP < 12) {
@@ -7204,6 +7372,19 @@ export class GhanaWorldEngine {
           const push = (minSep - dist) * 0.5;
           const nx = dx / dist;
           const nz = dz / dist;
+          if (this.isSocialCivilian(a) && !a.social && (a.socialCooldown ?? 0) <= 4) {
+            this.startSocial(a, { kind: 'shove', timer: 0.9, gesture: 'shove', lineTimer: 99, speaking: true });
+            this.pedSay(a, 'bumped', 1.8);
+            a.socialCooldown = 12;
+            // a hurried shoulder-check from a sprinting player knocks them off balance
+            if (this.player.speed > 6) {
+              a.staggerTimer = 0.6;
+              a.social = null;
+            } else {
+              this.player.x += nx * 0.12;
+              this.player.z += nz * 0.12;
+            }
+          }
           this.player.x += nx * push;
           this.player.z += nz * push;
           a.x -= nx * push;
@@ -7864,10 +8045,12 @@ export class GhanaWorldEngine {
         }
 
         if (distSq < 78 * 78) {
+          const socialGesture: PedGesture | null = ped.social ? ped.social.gesture : null;
+          const holding = Boolean(ped.social) || (ped.pauseTimer ?? 0) > 0 || ped.personality === 'trader';
           this.animateCharacterRig(
             ped.rig,
             ped.walkCycle,
-            ped.fleeing ? 5.0 : ped.speed,
+            ped.fleeing ? 5.0 : holding ? 0 : ped.speed,
             ped.hostile || ped.aimAnimTimer > 0 || ped.meleeTimer > 0,
             ped.aimAnimTimer > 0.25 ? 0.8 : 0,
             ped.meleeTimer > 0,
@@ -7876,6 +8059,7 @@ export class GhanaWorldEngine {
             true,
             dt,
           );
+          applyGesture(ped.rig, socialGesture, this.elapsedSec + ped.id, dt);
         }
       }
 
