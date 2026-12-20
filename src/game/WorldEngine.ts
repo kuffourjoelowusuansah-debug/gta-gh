@@ -59,6 +59,7 @@ import type {
 import {
   applyStoryChoiceOutcome,
   CHARACTER_PROFILES,
+  CHARACTER_ORDER,
   computeWaypointNav,
   getPoliceDispatchBeat,
   getPoliceMission,
@@ -2858,7 +2859,8 @@ export class GhanaWorldEngine {
     }
     const matchingChar =
       charOverride ??
-      (Object.values(CHARACTER_PROFILES).find((c) => c.lifePathId === lifeId)?.id ?? this.characterId);
+      (CHARACTER_ORDER.find((id) => CHARACTER_PROFILES[id].lifePathId === lifeId) ??
+        (CHARACTER_ORDER.includes(this.characterId) ? this.characterId : CHARACTER_ORDER[0]));
     const charProfile = CHARACTER_PROFILES[matchingChar];
     this.applyCharacterAppearance(matchingChar);
 

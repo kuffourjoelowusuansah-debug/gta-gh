@@ -7,16 +7,9 @@ import type {
   StoryChoiceOption,
 } from './types';
 
-export const CHARACTER_ORDER: CharacterId[] = [
-  'kwame',
-  'abena',
-  'kojo',
-  'yaw',
-  'esi',
-  'nana',
-  'kofi',
-  'ama',
-];
+// Two main protagonists: one male lead and one female lead. The other profiles stay defined
+// (saves and story data still reference them) but are no longer offered as playable.
+export const CHARACTER_ORDER: CharacterId[] = ['kwame', 'abena'];
 
 export const CHARACTER_PROFILES: Record<CharacterId, CharacterProfile> = {
   kwame: {

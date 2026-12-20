@@ -225,7 +225,7 @@ test('Ghana collectibles, vehicles (including taxis, trotros, and occupied traff
   assert.ok(trafficCars.length >= 10);
   assert.ok(trafficCars.every((v) => v.hasDriver && !v.driverEliminated));
 
-  assert.equal(CHARACTER_ORDER.length, 8);
+  assert.equal(CHARACTER_ORDER.length, 2);
   for (const id of CHARACTER_ORDER) {
     assert.ok(CHARACTER_PROFILES[id].name.length > 0);
     assert.ok(CHARACTER_PROFILES[id].bio.length > 0);

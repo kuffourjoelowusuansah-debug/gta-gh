@@ -1169,7 +1169,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       <div className="text-xs font-bold uppercase tracking-wider text-stone-300 mb-3">
                         Select Playable Character ({CHARACTER_ORDER.length} Custom 3D Models)
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         {CHARACTER_ORDER.map((id) => {
                           const prof = CHARACTER_PROFILES[id];
                           const selected = inspectedCharId === id;
