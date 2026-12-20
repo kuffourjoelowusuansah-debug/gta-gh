@@ -1,14 +1,10 @@
 // Real-Earth geography for the open world.
 //
-// Ghana is the hand-built, full-detail home region (a stylised inset that keeps every
-// campaign coordinate). Everything outside it is placed from real latitude/longitude,
-// so London is north of Accra, New York is to the north-west, Tokyo far to the east and
-// Sydney to the south-east, with continents drawn from real coastlines.
-//
-// Projection: an equirectangular map with a "magnified inset". Points inside Ghana's
-// lat/long box map linearly onto the home region's world box; points outside are pushed
-// out radially (in box space) and then scaled at OUTER_METERS_PER_DEGREE, so directions
-// and relative positions between world cities stay true to the real map.
+// The whole planet sits on one true-scale map (see geoToWorld): every city, Ghanaian or
+// not, is placed from its real latitude/longitude, so London is north of Accra, New York
+// to the north-west, Tokyo far to the east and Sydney to the south-east, and Ghana is
+// exactly as big relative to the rest of the world as it really is. Continents come from
+// real (coarse) coastlines.
 
 export type CityCulture =
   | 'west-africa'
@@ -41,39 +37,107 @@ export interface GeoCitySeed {
   isSpaceport?: boolean;
 }
 
-// Ghana's real bounding box (degrees) and the world box (meters) that the home region fills.
-const GHANA_CENTER_LON = -1.03;
-const GHANA_CENTER_LAT = 7.95;
-const GHANA_HALF_LON = 2.25;
-const GHANA_HALF_LAT = 3.25;
-export const HOME_REGION_BOX = { minX: -6300, maxX: 6300, minZ: -6500, maxZ: 5300 };
-const HOME_CX = (HOME_REGION_BOX.minX + HOME_REGION_BOX.maxX) * 0.5;
-const HOME_CZ = (HOME_REGION_BOX.minZ + HOME_REGION_BOX.maxZ) * 0.5;
-const HOME_WX = (HOME_REGION_BOX.maxX - HOME_REGION_BOX.minX) * 0.5;
-const HOME_WZ = (HOME_REGION_BOX.maxZ - HOME_REGION_BOX.minZ) * 0.5;
-/** Buffer ring between the home region and the rest of the world (meters). */
-const HOME_GAP = 600;
-/** World scale outside Ghana: meters of world per degree of latitude/longitude. */
-export const OUTER_METERS_PER_DEGREE = 1000;
+// One true-scale projection for the whole planet: an equirectangular map with Accra
+// Central at the world origin. Every degree of latitude or longitude is the same number of
+// meters everywhere, so Ghana is exactly as big (relative to the rest of the world) as it
+// is on a real map.
+export const WORLD_METERS_PER_DEGREE = 2000;
+/** Real position of the world origin (Accra Central). */
+export const WORLD_ORIGIN = { lat: 5.556, lon: -0.197 };
+/** @deprecated kept for older imports: the scale is now uniform everywhere. */
+export const OUTER_METERS_PER_DEGREE = WORLD_METERS_PER_DEGREE;
 
 /** Project real latitude/longitude (degrees) to world X/Z (meters). North is -Z, east is +X. */
 export function geoToWorld(lat: number, lon: number): { x: number; z: number } {
-  const dLon = lon - GHANA_CENTER_LON;
-  const dLat = lat - GHANA_CENTER_LAT;
-  const u = dLon / GHANA_HALF_LON;
-  const v = dLat / GHANA_HALF_LAT;
-  const r = Math.max(Math.abs(u), Math.abs(v));
-  if (r <= 1) {
-    return { x: HOME_CX + u * HOME_WX, z: HOME_CZ - v * HOME_WZ };
-  }
-  const ur = u / r;
-  const vr = v / r;
-  const stretch = 1 - 1 / r;
   return {
-    x: HOME_CX + ur * (HOME_WX + HOME_GAP) + dLon * stretch * OUTER_METERS_PER_DEGREE,
-    z: HOME_CZ - (vr * (HOME_WZ + HOME_GAP) + dLat * stretch * OUTER_METERS_PER_DEGREE),
+    x: (lon - WORLD_ORIGIN.lon) * WORLD_METERS_PER_DEGREE,
+    z: -(lat - WORLD_ORIGIN.lat) * WORLD_METERS_PER_DEGREE,
   };
 }
+
+/** Inverse of geoToWorld. */
+export function worldToGeo(x: number, z: number): { lat: number; lon: number } {
+  return { lat: WORLD_ORIGIN.lat - z / WORLD_METERS_PER_DEGREE, lon: WORLD_ORIGIN.lon + x / WORLD_METERS_PER_DEGREE };
+}
+
+// ---------------------------------------------------------------------------
+// The hand-built city cores
+// ---------------------------------------------------------------------------
+// The original hand-made map is authored around the origin. Greater Accra (with Tema,
+// Aburi, Kotoka airport and the spaceport) stays where it is, because that is where Accra
+// really is. The Kumasi, Tamale and Takoradi districts were authored next to it; they are
+// moved, as whole blocks, to their real latitude/longitude. Every hand-placed coordinate
+// passes through relocateCorePoint() so its content follows its district.
+
+export interface Box {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** Hand-built Greater Accra (authoring coordinates == world coordinates). */
+export const HOME_REGION_BOX: Box = { minX: -215, maxX: 660, minZ: -560, maxZ: 600 };
+
+export interface CoreDistrict {
+  id: 'kumasi' | 'tamale' | 'takoradi';
+  name: string;
+  lat: number;
+  lon: number;
+  /** Where the district was authored. */
+  src: Box;
+  /** Offset applied to everything authored inside `src`. */
+  dx: number;
+  dz: number;
+  /** Where it now stands in the world. */
+  box: Box;
+}
+
+function makeDistrict(id: CoreDistrict['id'], name: string, lat: number, lon: number, src: Box): CoreDistrict {
+  const p = geoToWorld(lat, lon);
+  const dx = Math.round(p.x - (src.minX + src.maxX) * 0.5);
+  const dz = Math.round(p.z - (src.minZ + src.maxZ) * 0.5);
+  return { id, name, lat, lon, src, dx, dz, box: { minX: src.minX + dx, maxX: src.maxX + dx, minZ: src.minZ + dz, maxZ: src.maxZ + dz } };
+}
+
+// Checked in this order (Tamale first: it owns the strip north of z = -290).
+export const CORE_DISTRICTS: CoreDistrict[] = [
+  makeDistrict('tamale', 'Tamale', 9.403, -0.839, { minX: -310, maxX: 230, minZ: -760, maxZ: -290 }),
+  makeDistrict('kumasi', 'Kumasi', 6.688, -1.624, { minX: -640, maxX: -215, minZ: -360, maxZ: 262 }),
+  makeDistrict('takoradi', 'Takoradi', 4.898, -1.76, { minX: -640, maxX: -215, minZ: 262, maxZ: 620 }),
+];
+
+function inBox(b: Box, x: number, z: number, pad = 0): boolean {
+  return x >= b.minX - pad && x < b.maxX + pad && z >= b.minZ - pad && z < b.maxZ + pad;
+}
+
+/** The district whose authoring area contains this authoring-space point. */
+export function coreDistrictAtSource(x: number, z: number): CoreDistrict | null {
+  for (const d of CORE_DISTRICTS) if (inBox(d.src, x, z)) return d;
+  return null;
+}
+
+/** Move a hand-authored point to where its district now stands (Accra points stay put). */
+export function relocateCorePoint(x: number, z: number): { x: number; z: number } {
+  const d = coreDistrictAtSource(x, z);
+  return d ? { x: x + d.dx, z: z + d.dz } : { x, z };
+}
+
+/**
+ * Map a world point back to authoring space when it lies in a hand-built core, so terrain
+ * rules written for the authored map still apply. Null in the rest of the world.
+ */
+export function toCoreSource(x: number, z: number): { x: number; z: number } | null {
+  for (const d of CORE_DISTRICTS) if (inBox(d.box, x, z)) return { x: x - d.dx, z: z - d.dz };
+  if (inBox(HOME_REGION_BOX, x, z) && !coreDistrictAtSource(x, z)) return { x, z };
+  return null;
+}
+
+/** Authoring area of every hand-built core: generated towns are kept out of it. */
+const CORE_SOURCE_EXTENT: Box = { minX: -640, maxX: 660, minZ: -760, maxZ: 620 };
+
+/** Areas that are always dry land and that generated cities and highways avoid. */
+export const CORE_WORLD_BOXES: Box[] = [HOME_REGION_BOX, ...CORE_DISTRICTS.map((d) => d.box)];
 
 // prettier-ignore
 export const GEO_CITIES: GeoCitySeed[] = [
@@ -271,6 +335,42 @@ export const GEO_CITIES: GeoCitySeed[] = [
   { id: 'wellington', name: 'Wellington', country: 'New Zealand', lat: -41.29, lon: 174.78, biome: 'coast', culture: 'oceania', tier: 1, color: '#0ea5e9', description: 'Windy harbour capital framed by green hills.' },
 ];
 
+// Ghana's regional towns at their real coordinates. Their gameplay metadata (region label,
+// description, colour) lives in worldLogic.ts; only the position is decided here.
+const GHANA_TOWNS: Array<[string, string, number, number, CityBiome]> = [
+  ['kasoa', 'Kasoa', 5.534, -0.417, 'coast'], ['winneba', 'Winneba', 5.351, -0.623, 'coast'],
+  ['cape-coast', 'Cape Coast', 5.105, -1.247, 'coast'], ['elmina', 'Elmina', 5.085, -1.35, 'coast'],
+  ['mankessim', 'Mankessim', 5.274, -1.016, 'coast'], ['saltpond', 'Saltpond', 5.209, -1.067, 'coast'],
+  ['axim', 'Axim', 4.869, -2.241, 'coast'], ['tarkwa', 'Tarkwa', 5.3, -1.995, 'coast'],
+  ['prestea', 'Prestea', 5.433, -2.143, 'coast'], ['madina', 'Madina', 5.668, -0.165, 'coast'],
+  ['east-legon', 'East Legon', 5.636, -0.161, 'coast'], ['dansoman', 'Dansoman', 5.548, -0.266, 'coast'],
+  ['spintex', 'Spintex', 5.636, -0.093, 'coast'], ['prampram', 'Prampram', 5.708, 0.112, 'coast'],
+  ['ada-foah', 'Ada Foah', 5.783, 0.63, 'volta'], ['sogakope', 'Sogakope', 6.007, 0.592, 'volta'],
+  ['keta', 'Keta', 5.918, 0.988, 'volta'], ['akatsi', 'Akatsi', 6.127, 0.8, 'volta'],
+  ['aflao', 'Aflao', 6.115, 1.193, 'volta'], ['ho', 'Ho', 6.601, 0.47, 'volta'],
+  ['hohoe', 'Hohoe', 7.151, 0.474, 'volta'], ['kpando', 'Kpando', 6.995, 0.293, 'volta'],
+  ['akosombo', 'Akosombo', 6.3, 0.05, 'volta'], ['koforidua', 'Koforidua', 6.094, -0.259, 'volta'],
+  ['nkawkaw', 'Nkawkaw', 6.551, -0.766, 'volta'], ['mpraeso', 'Mpraeso', 6.594, -0.734, 'volta'],
+  ['obuasi', 'Obuasi', 6.2, -1.666, 'forest'], ['ejisu', 'Ejisu', 6.723, -1.467, 'forest'],
+  ['konongo', 'Konongo', 6.617, -1.217, 'forest'], ['mampong', 'Mampong', 7.063, -1.401, 'forest'],
+  ['bekwai', 'Bekwai', 6.457, -1.578, 'forest'], ['dunkwa', 'Dunkwa-on-Offin', 5.962, -1.783, 'forest'],
+  ['sefwi-wiawso', 'Sefwi Wiawso', 6.206, -2.486, 'forest'], ['goaso', 'Goaso', 6.802, -2.517, 'forest'],
+  ['sunyani', 'Sunyani', 7.339, -2.327, 'forest'], ['berekum', 'Berekum', 7.454, -2.586, 'forest'],
+  ['techiman', 'Techiman', 7.587, -1.938, 'forest'], ['wenchi', 'Wenchi', 7.739, -2.103, 'forest'],
+  ['kintampo', 'Kintampo', 8.056, -1.731, 'savanna'], ['damongo', 'Damongo', 9.083, -1.818, 'savanna'],
+  ['bole', 'Bole', 9.03, -2.486, 'savanna'], ['salaga', 'Salaga', 8.551, -0.519, 'savanna'],
+  ['yendi', 'Yendi', 9.443, -0.01, 'savanna'], ['bimbilla', 'Bimbilla', 8.856, 0.059, 'savanna'],
+  ['dambai', 'Dambai', 8.067, 0.181, 'savanna'], ['wa', 'Wa', 10.06, -2.501, 'savanna'],
+  ['tumu', 'Tumu', 10.88, -1.983, 'savanna'], ['bolgatanga', 'Bolgatanga', 10.786, -0.851, 'savanna'],
+  ['navrongo', 'Navrongo', 10.895, -1.092, 'savanna'], ['bawku', 'Bawku', 11.061, -0.241, 'savanna'],
+];
+export const GHANA_TOWN_IDS = new Set(GHANA_TOWNS.map((t) => t[0]));
+GEO_CITIES.push(
+  ...GHANA_TOWNS.map(([id, name, lat, lon, biome]): GeoCitySeed => ({
+    id, name, country: 'Ghana', lat, lon, biome, culture: 'west-africa', tier: 1, color: '#f59e0b', description: '',
+  })),
+);
+
 export interface PlacedGeoCity extends GeoCitySeed {
   x: number;
   z: number;
@@ -280,44 +380,39 @@ export interface PlacedGeoCity extends GeoCitySeed {
 export const CITY_FOOTPRINT_HALF = 300;
 const MIN_CITY_GAP = 720;
 
-function inflatedHomeBox(pad: number) {
-  return {
-    minX: HOME_REGION_BOX.minX - pad,
-    maxX: HOME_REGION_BOX.maxX + pad,
-    minZ: HOME_REGION_BOX.minZ - pad,
-    maxZ: HOME_REGION_BOX.maxZ + pad,
-  };
+function inflate(b: Box, pad: number): Box {
+  return { minX: b.minX - pad, maxX: b.maxX + pad, minZ: b.minZ - pad, maxZ: b.maxZ + pad };
 }
 
 /**
- * Project every world city from its real coordinates, then nudge apart any that would
- * overlap (only matters for very close pairs such as Seattle & Vancouver), keeping each
- * clear of the Ghana home region. Movement is axis-aligned, so a pair keeps its real
- * relative direction.
+ * Project every city from its real coordinates, then nudge apart any that would overlap
+ * (very close pairs such as Accra's suburbs, or Seattle & Vancouver), keeping each clear of
+ * the hand-built city cores. Movement is axis-aligned, so a pair keeps its real direction.
  */
 function placeCities(seeds: GeoCitySeed[]): PlacedGeoCity[] {
   const placed: PlacedGeoCity[] = seeds.map((s) => {
     const p = geoToWorld(s.lat, s.lon);
     return { ...s, x: Math.round(p.x), z: Math.round(p.z) };
   });
-  const home = inflatedHomeBox(CITY_FOOTPRINT_HALF + 260);
+  const obstacles = [CORE_SOURCE_EXTENT, ...CORE_DISTRICTS.map((d) => d.box)].map((b) => inflate(b, CITY_FOOTPRINT_HALF + 260));
 
-  for (let iter = 0; iter < 80; iter++) {
+  for (let iter = 0; iter < 120; iter++) {
     let moved = false;
     for (let i = 0; i < placed.length; i++) {
       const a = placed[i];
-      // Keep clear of the Ghana home region
-      if (a.x > home.minX && a.x < home.maxX && a.z > home.minZ && a.z < home.maxZ) {
-        const pushL = a.x - home.minX;
-        const pushR = home.maxX - a.x;
-        const pushT = a.z - home.minZ;
-        const pushB = home.maxZ - a.z;
-        const m = Math.min(pushL, pushR, pushT, pushB);
-        if (m === pushL) a.x = home.minX;
-        else if (m === pushR) a.x = home.maxX;
-        else if (m === pushT) a.z = home.minZ;
-        else a.z = home.maxZ;
-        moved = true;
+      for (const home of obstacles) {
+        if (a.x > home.minX && a.x < home.maxX && a.z > home.minZ && a.z < home.maxZ) {
+          const pushL = a.x - home.minX;
+          const pushR = home.maxX - a.x;
+          const pushT = a.z - home.minZ;
+          const pushB = home.maxZ - a.z;
+          const m = Math.min(pushL, pushR, pushT, pushB);
+          if (m === pushL) a.x = home.minX;
+          else if (m === pushR) a.x = home.maxX;
+          else if (m === pushT) a.z = home.minZ;
+          else a.z = home.maxZ;
+          moved = true;
+        }
       }
       for (let j = i + 1; j < placed.length; j++) {
         const b = placed[j];
@@ -392,8 +487,10 @@ function legConflicts(
     if (!horizontal && Math.abs(x1 - c.x) <= 4) continue;
     n++;
   }
-  const hb = inflatedHomeBox(-40);
-  if (!(maxX < hb.minX || minX > hb.maxX || maxZ < hb.minZ || minZ > hb.maxZ)) n += 10;
+  for (const box of CORE_WORLD_BOXES) {
+    const hb = inflate(box, -40);
+    if (!(maxX < hb.minX || minX > hb.maxX || maxZ < hb.minZ || minZ > hb.maxZ)) n += 10;
+  }
   return n;
 }
 
@@ -426,16 +523,16 @@ function pushWithoutOverlap(roads: GeoRoad[], r: GeoRoad) {
 function buildNetwork(cities: PlacedGeoCity[]): GeoRoad[] {
   const roads: GeoRoad[] = [];
   const connected: Array<NetNode & { id?: string }> = [];
-  // Ghana's regional trunk highways end at ±5900: extend them out of the home region.
-  const trunkZ = [-5600, -4400, -3200, -2000, -1000, 0, 1000, 2000, 3200, 4400];
-  const trunkX = [-5600, -4500, -3400, -2300, -1200, 0, 1200, 2300, 3400, 4500, 5600];
-  for (const z of trunkZ) {
-    connected.push({ x: 5900, z, name: 'Ghana East Border', gateway: 'east' });
-    connected.push({ x: -5900, z, name: 'Ghana West Border', gateway: 'west' });
-  }
-  for (const x of trunkX) {
-    connected.push({ x, z: -5900, name: 'Ghana North Border', gateway: 'north' });
-    connected.push({ x, z: 5900, name: 'Ghana Coast', gateway: 'south' });
+  // Highway exits of the hand-built cores (authoring coordinates; districts are moved).
+  const exits: Array<[number, number, NonNullable<NetNode['gateway']>, CoreDistrict['id'] | null]> = [
+    [-215, 0, 'west', null], [0, -560, 'north', null], [360, -560, 'north', null],
+    [-640, 0, 'west', 'kumasi'], [-215, 0, 'east', 'kumasi'], [-320, -360, 'north', 'kumasi'],
+    [0, -760, 'north', 'tamale'], [0, -290, 'south', 'tamale'],
+    [-520, 440, 'west', 'takoradi'], [-215, 440, 'east', 'takoradi'], [-320, 262, 'north', 'takoradi'],
+  ];
+  for (const [ax, az, gateway, id] of exits) {
+    const d = id ? CORE_DISTRICTS.find((k) => k.id === id)! : null;
+    connected.push({ x: ax + (d ? d.dx : 0), z: az + (d ? d.dz : 0), name: d ? d.name : 'Accra', gateway });
   }
 
   const remaining = new Set(cities.map((c) => c.id));
@@ -485,7 +582,7 @@ function buildNetwork(cities: PlacedGeoCity[]): GeoRoad[] {
       continue;
     }
     const { city: c, from: n, pts } = best;
-    const label = `${n.name.replace(/ Border| Coast/, '')} – ${c.name} Highway`;
+    const label = `${n.name} – ${c.name} Highway`;
     for (let k = 0; k + 1 < pts.length; k++) {
       const [x1, z1] = pts[k];
       const [x2, z2] = pts[k + 1];
@@ -644,7 +741,7 @@ export function isOverLand(x: number, z: number): boolean {
 // sampled bilinearly so coastlines come out smooth rather than blocky.
 // ---------------------------------------------------------------------------
 
-const LAND_CELL = 125;
+const LAND_CELL = 160;
 // Raster covers every landmass (plus a sea margin)
 const LAND_EXTENT = EARTH_LANDMASSES.reduce(
   (b, l) => {
@@ -686,14 +783,13 @@ const LAND_GRID: Uint8Array = (() => {
       }
     }
   }
-  // The Ghana home region (and a margin) is always land
-  const pad = 700;
-  for (let row = 0; row < LAND_ROWS; row++) {
-    const z = LAND_MIN_Z + row * LAND_CELL;
-    if (z < HOME_REGION_BOX.minZ - pad || z > HOME_REGION_BOX.maxZ + pad) continue;
-    for (let c = 0; c < LAND_COLS; c++) {
-      const x = LAND_MIN_X + c * LAND_CELL;
-      if (x >= HOME_REGION_BOX.minX - pad && x <= HOME_REGION_BOX.maxX + pad) grid[row * LAND_COLS + c] = 1;
+  // The hand-built city cores (and a margin) are always land
+  for (const box of CORE_WORLD_BOXES) {
+    const b = inflate(box, 300);
+    for (let row = Math.max(0, Math.floor((b.minZ - LAND_MIN_Z) / LAND_CELL)); row <= Math.min(LAND_ROWS - 1, Math.ceil((b.maxZ - LAND_MIN_Z) / LAND_CELL)); row++) {
+      for (let c = Math.max(0, Math.floor((b.minX - LAND_MIN_X) / LAND_CELL)); c <= Math.min(LAND_COLS - 1, Math.ceil((b.maxX - LAND_MIN_X) / LAND_CELL)); c++) {
+        grid[row * LAND_COLS + c] = 1;
+      }
     }
   }
   // Every world city stands on land, even where the coarse coastline would put it offshore

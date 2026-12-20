@@ -118,25 +118,12 @@ const MinimapRadar: React.FC<{
         ctx.closePath();
         ctx.fill();
       }
-      const hb = HOME_REGION_BOX;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * scale, (hb.maxZ - hb.minZ + 1400) * scale);
-      ctx.clip();
-      ctx.fillStyle = '#4e2d1a';
-      ctx.fillRect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * scale, (-1800 - hb.minZ + 700) * scale);
-      ctx.fillStyle = '#1c4428';
-      ctx.fillRect(toMapX(hb.minX - 700), toMapY(-1800), (hb.maxX - hb.minX + 1400) * scale, 4800 * scale);
-      ctx.fillStyle = '#1f2b3a';
-      ctx.fillRect(toMapX(hb.minX - 700), toMapY(1400), (hb.maxX - hb.minX + 1400) * scale, (hb.maxZ + 700 - 1400) * scale);
-      ctx.restore();
-
       ctx.strokeStyle = '#0e7490';
       ctx.lineWidth = Math.max(4, 48 * scale);
       ctx.beginPath();
-      for (let wz = -6500; wz <= 6500; wz += 140) {
-        const wx = 245 + Math.sin(wz * 0.008) * 32;
-        if (wz === -6500) ctx.moveTo(toMapX(wx), toMapY(wz));
+      for (let wz = HOME_REGION_BOX.minZ; wz <= HOME_REGION_BOX.maxZ; wz += 20) {
+        const wx = 245 + Math.sin(wz * 0.012) * 16;
+        if (wz === HOME_REGION_BOX.minZ) ctx.moveTo(toMapX(wx), toMapY(wz));
         else ctx.lineTo(toMapX(wx), toMapY(wz));
       }
       ctx.stroke();

@@ -28,12 +28,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import openWorldLogo from '../assets/images/open_world_logo_1796998019595.jpg';
 import openWorldSplash from '../assets/images/open_world_splash_1796998020886.jpg';
 import cardCityHeist from '../assets/images/card_city_heist_1796998020445.jpg';
 import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.jpg';
 import type { GamepadMenuAction } from '../game/gamepad';
 import { CharacterPreview3D } from './CharacterPreview3D';
+import { GameLogo, GameEmblem } from './GameLogo';
 import type { TouchModePref } from './GameHud';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { GHANA_STATION_NAMES } from '../game/audio';
@@ -317,6 +317,9 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
     [],
   );
 
+  // Console-style front end shown on the title screen before the full hub.
+  const [frontEnd, setFrontEnd] = useState<boolean>(mode === 'title' && initialPage === 'play');
+  const [frontIdx, setFrontIdx] = useState<number>(0);
   const handleInspectCharacter = (id: CharacterId) => {
     setInspectedCharId(id);
     setPreviewWeapon(CHARACTER_PROFILES[id].starterWeapon);
@@ -381,6 +384,120 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         ? `Deploy as ${inspectedProfile.alias}`
         : 'Resume Game';
 
+  const showFrontEnd = mode === 'title' && frontEnd;
+  const cycleCharacter = (dir: 1 | -1) => {
+    const idx = CHARACTER_ORDER.indexOf(inspectedCharId);
+    handleInspectCharacter(CHARACTER_ORDER[(idx + dir + CHARACTER_ORDER.length) % CHARACTER_ORDER.length]);
+  };
+  const frontItems: Array<{ id: string; label: string; sub: string; run: () => void }> = [
+    { id: 'story', label: 'Story Mode', sub: `Chapter ${hud.story.levelNumber} · ${hud.story.rankTitle}`, run: handlePrimaryDeploy },
+    { id: 'missions', label: 'Missions', sub: `${TOTAL_POLICE_CAMPAIGN_LEVELS} operations worldwide`, run: () => { setFrontEnd(false); setActivePage('missions'); } },
+    { id: 'characters', label: 'Characters', sub: 'Choose your protagonist & loadout', run: () => { setFrontEnd(false); setActivePage('loadout'); setLoadoutTab('operators'); } },
+    { id: 'world', label: 'World Atlas', sub: `${GHANA_CITIES.length} real cities on one Earth`, run: () => { setFrontEnd(false); setActivePage('cities'); } },
+    { id: 'settings', label: 'Settings', sub: 'Controls, graphics, audio', run: () => { setFrontEnd(false); setActivePage('settings'); } },
+  ];
+
+  // Keyboard navigation for the front end (arrows / W-S, Enter, Q-E to change character).
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  useEffect(() => {
+    if (!showFrontEnd) return;
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key;
+      if (k === 'ArrowDown' || k === 's' || k === 'S') {
+        setFrontIdx((i) => (i + 1) % frontItems.length);
+      } else if (k === 'ArrowUp' || k === 'w' || k === 'W') {
+        setFrontIdx((i) => (i - 1 + frontItems.length) % frontItems.length);
+      } else if (k === 'ArrowLeft' || k === 'q' || k === 'Q') {
+        cycleCharacter(-1);
+      } else if (k === 'ArrowRight' || k === 'e' || k === 'E') {
+        cycleCharacter(1);
+      } else if (k === 'Enter' || k === ' ') {
+        frontItems[frontIdx]?.run();
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
+  if (showFrontEnd) {
+    return (
+      <div
+        data-testid="game-menu-hub"
+        className="absolute inset-0 z-30 overflow-hidden bg-[#05060a] pointer-events-auto select-none"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Open World main menu"
+      >
+        <img src={openWorldSplash} alt="" aria-hidden="true" className="menu-pan pointer-events-none absolute inset-0 w-full h-full object-cover opacity-80" />
+        <div aria-hidden="true" className="menu-backdrop-vignette pointer-events-none absolute inset-0" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/90 to-transparent" />
+
+        {/* Character stage (right) */}
+        <div className="absolute right-0 top-[6%] bottom-[30%] md:bottom-[26%] w-full md:w-[48%] lg:w-[40%] opacity-40 md:opacity-100 [&_.pointer-events-none]:hidden">
+          <CharacterPreview3D profile={inspectedProfile} weapon={previewWeapon} showArmor={showArmorPreview} />
+        </div>
+        <div className="hidden md:flex absolute right-6 lg:right-12 bottom-16 flex-col items-end text-right gap-1 pointer-events-auto">
+          <div className="font-game uppercase text-xs tracking-[0.35em] text-amber-300/90">{inspectedProfile.role}</div>
+          <div className="font-game font-extrabold uppercase text-4xl lg:text-5xl text-white leading-none drop-shadow-lg">{inspectedProfile.name}</div>
+          <div className="font-game uppercase text-sm tracking-widest text-stone-300">“{inspectedProfile.alias}” · {inspectedProfile.hometown}</div>
+          <div className="mt-2 flex items-center gap-2">
+            <button type="button" aria-label="Previous character" onClick={() => cycleCharacter(-1)} className="w-9 h-9 rounded-full border border-white/30 bg-black/40 hover:bg-amber-400 hover:text-black text-white font-bold cursor-pointer">‹</button>
+            <span className="font-mono-tabular text-xs text-stone-300 w-12 text-center">
+              {CHARACTER_ORDER.indexOf(inspectedCharId) + 1}/{CHARACTER_ORDER.length}
+            </span>
+            <button type="button" aria-label="Next character" onClick={() => cycleCharacter(1)} className="w-9 h-9 rounded-full border border-white/30 bg-black/40 hover:bg-amber-400 hover:text-black text-white font-bold cursor-pointer">›</button>
+          </div>
+        </div>
+
+        {/* Logo + menu (left) */}
+        <div className="relative z-10 h-full flex flex-col justify-between px-7 sm:px-14 lg:px-20 pt-[max(28px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))]">
+          <div className="flex items-start justify-between gap-4">
+            <GameLogo size="lg" />
+            <div className="flex items-center gap-2 shrink-0">
+              <OfflineIndicator />
+              <PWAInstallButton compact />
+            </div>
+          </div>
+
+          <nav aria-label="Main menu" className="flex flex-col gap-1 sm:gap-2 [@media(max-height:520px)]:gap-0 pl-5 max-w-md">
+            {frontItems.map((it, i) => {
+              const active = i === frontIdx;
+              return (
+                <button
+                  key={it.id}
+                  type="button"
+                  data-testid={`front-${it.id}`}
+                  data-active={active ? 'true' : 'false'}
+                  {...(i === 0 ? { 'data-start': 'true' } : {})}
+                  onMouseEnter={() => setFrontIdx(i)}
+                  onFocus={() => setFrontIdx(i)}
+                  onClick={it.run}
+                  className={`menu-item text-left cursor-pointer outline-none ${active ? 'text-white' : 'text-stone-400 hover:text-stone-200'}`}
+                >
+                  <div className={`font-game font-extrabold uppercase leading-none ${active ? 'text-4xl sm:text-5xl [@media(max-height:520px)]:text-3xl' : 'text-2xl sm:text-3xl [@media(max-height:520px)]:text-xl'} transition-all`}>
+                    {it.label}
+                  </div>
+                  {active && <div className="mt-1 font-game uppercase text-xs sm:text-sm tracking-[0.2em] text-amber-300/90">{it.sub}</div>}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 font-game uppercase text-xs sm:text-sm tracking-widest text-stone-300">
+            <div className="press-start text-amber-200">Press Enter to {frontIdx === 0 ? `play as ${inspectedProfile.alias}` : 'select'}</div>
+            <div className="hidden sm:flex items-center gap-4">
+              <span><kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono-tabular text-[11px]">↑↓</kbd> Navigate</span>
+              <span><kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono-tabular text-[11px]">Q E</kbd> Character</span>
+              <span><kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono-tabular text-[11px]">Enter</kbd> Select</span>
+              <span className="text-stone-500 normal-case tracking-normal">v3 · Whole-Earth build</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="game-menu-hub"
@@ -412,14 +529,21 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           {/* Zone 1: Brand Lockup */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src={openWorldLogo}
-              alt="Open World Crest"
-              className="w-9 h-9 sm:w-10 sm:h-10 landscape:w-8 landscape:h-8 rounded-lg object-cover shrink-0 border border-amber-400/60 shadow-md"
-            />
+            {mode === 'title' && (
+              <button
+                type="button"
+                data-testid="hub-back-to-front"
+                onClick={() => setFrontEnd(true)}
+                aria-label="Back to main menu"
+                className="px-2 py-1.5 rounded-md border border-white/15 text-stone-300 hover:text-white hover:border-amber-400 text-xs font-game uppercase tracking-widest cursor-pointer shrink-0"
+              >
+                ‹ Menu
+              </button>
+            )}
+            <GameEmblem className="w-9 h-9 sm:w-10 sm:h-10 landscape:w-8 landscape:h-8 shrink-0" />
             <div className="min-w-0">
-              <div className="font-display text-2xl sm:text-3xl landscape:text-xl tracking-wider text-white leading-none truncate">
-                OPEN WORLD
+              <div className="font-game font-extrabold italic uppercase text-2xl sm:text-3xl landscape:text-xl text-white leading-none truncate logo-wordmark">
+                Open World
               </div>
               <div className="text-[11px] landscape:hidden sm:landscape:block text-amber-300/90 font-medium truncate">
                 {mode === 'title'

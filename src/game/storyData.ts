@@ -1,3 +1,4 @@
+import { PLACED_GEO_CITIES, relocateCorePoint } from './earthGeo';
 import type {
   CharacterId,
   CharacterProfile,
@@ -720,6 +721,19 @@ export function applyStoryChoiceOutcome(
   };
 }
 
+// Life paths are authored in the compact core layout; move their spawns and chapter targets
+// to where Kumasi, Tamale and Takoradi now sit on the true-scale map.
+for (const cfg of Object.values(LIFE_PATHS)) {
+  const s = relocateCorePoint(cfg.spawnX, cfg.spawnZ);
+  cfg.spawnX = s.x;
+  cfg.spawnZ = s.z;
+  for (const ch of cfg.chapters) {
+    const t = relocateCorePoint(ch.targetX, ch.targetZ);
+    ch.targetX = t.x;
+    ch.targetZ = t.z;
+  }
+}
+
 export const TOTAL_POLICE_CAMPAIGN_LEVELS = 250;
 
 const POLICE_RANKS: Array<{ minLevel: number; title: string }> = [
@@ -742,7 +756,7 @@ export function getPoliceRank(level: number): string {
   return rank;
 }
 
-const CRIME_HOTSPOTS: Array<{
+const AUTHORED_CRIME_HOTSPOTS: Array<{
   cityId: string;
   locationName: string;
   x: number;
@@ -781,6 +795,13 @@ const CRIME_HOTSPOTS: Array<{
   { cityId: 'aflao', locationName: 'Aflao Border Terminal', x: 5600, z: 1000, preferredTypes: ['heist-stop', 'highway-chase'] },
   { cityId: 'tarkwa', locationName: 'Tarkwa Mining Depot', x: -4500, z: 2000, preferredTypes: ['heist-stop', 'gang-bust'] },
 ];
+
+// Hand-built districts follow relocateCorePoint; regional towns sit at their real position.
+const PLACED_TOWNS = new Map(PLACED_GEO_CITIES.map((c) => [c.id, c]));
+const CRIME_HOTSPOTS = AUTHORED_CRIME_HOTSPOTS.map((h) => {
+  const town = PLACED_TOWNS.get(h.cityId);
+  return town ? { ...h, x: town.x, z: town.z } : { ...h, ...relocateCorePoint(h.x, h.z) };
+});
 
 const CRIME_LORD_NAMES = [
   'Don Kofi Mensah',

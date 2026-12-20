@@ -48,6 +48,7 @@ import {
   TOTAL_POLICE_CAMPAIGN_LEVELS,
 } from './storyData';
 import { getTutorialConfig, TUTORIAL_MODES } from './tutorialData';
+import { relocateCorePoint } from './earthGeo';
 
 test('computeJoystickVector applies deadzone, clamps radius, and inverts screen Y', () => {
   const inside = computeJoystickVector(3, -3, 44, 0.14);
@@ -78,22 +79,35 @@ test('Accra spawn roads, Volta River, Adomi Arch Bridge, Aburi Highlands, and st
 
 test('districts, Manhyia, regional road parity, and 56+ cities map accurately across the 100x expanded open world', () => {
   assert.ok(GHANA_CITIES.length >= 57);
-  assert.ok(WORLD_BOUNDS.maxX >= 6500 && WORLD_BOUNDS.minX <= -6500);
+  assert.ok(WORLD_BOUNDS.maxX >= 300000 && WORLD_BOUNDS.minX <= -150000);
   assert.equal(getDistrictName(0, 10), 'Osu Oxford St · Accra');
   assert.equal(getDistrictName(-60, 80), 'Makola Market · Accra');
   assert.equal(getDistrictName(110, 0), 'Independence Sq · Accra');
   assert.equal(getDistrictName(-155, 0), 'Circle Central · Accra');
-  assert.equal(getDistrictName(-320, 0), 'Adum · Kumasi');
-  assert.equal(getDistrictName(-410, 0), 'Kejetia · Kumasi');
-  assert.equal(getDistrictName(-460, -130), 'Manhyia · Kumasi');
-  assert.equal(getDistrictName(0, -450), 'Tamale Central');
-  assert.equal(getDistrictName(-420, 350), 'Takoradi Market Circle');
+  // Kumasi, Tamale & Takoradi districts stand at their real coordinates
+  const at = (x: number, z: number) => relocateCorePoint(x, z);
+  let p = at(-320, 0);
+  assert.equal(getDistrictName(p.x, p.z), 'Adum · Kumasi');
+  p = at(-410, 0);
+  assert.equal(getDistrictName(p.x, p.z), 'Kejetia · Kumasi');
+  p = at(-460, -130);
+  assert.equal(getDistrictName(p.x, p.z), 'Manhyia · Kumasi');
+  p = at(0, -450);
+  assert.equal(getDistrictName(p.x, p.z), 'Tamale Central');
+  p = at(-420, 350);
+  assert.equal(getDistrictName(p.x, p.z), 'Takoradi Market Circle');
   assert.equal(getDistrictName(400, 290), 'Tema Industrial City');
   assert.equal(getDistrictName(400, -260), 'Aburi Highlands');
   assert.equal(getDistrictName(245, -80), 'Adomi Bridge · Volta');
-  assert.ok(getDistrictName(-5600, -4400).includes('Wa'));
-  assert.ok(getDistrictName(-3400, 3200).includes('Cape Coast'));
-  assert.ok(getDistrictName(3400, -1000).includes('Ho'));
+  for (const id of ['wa', 'cape-coast', 'ho', 'london', 'tokyo']) {
+    const c = GHANA_CITIES.find((k) => k.id === id)!;
+    assert.ok(getDistrictName(c.x, c.z).includes(c.name), `${id} district name`);
+  }
+  // True scale: Kumasi is ~250 km (≈2.3°) north-west of Accra, London ~46° north
+  const kumasi = GHANA_CITIES.find((c) => c.id === 'kumasi')!;
+  assert.ok(Math.abs(kumasi.x - -2850) < 400 && Math.abs(kumasi.z - -2260) < 400);
+  const london = GHANA_CITIES.find((c) => c.id === 'london')!;
+  assert.ok(Math.abs(london.z - -(51.5 - 5.556) * 2000) < 800);
 
   for (const id of ['manhyia', 'wa', 'cape-coast', 'tamale']) {
     const city = GHANA_CITIES.find((c) => c.id === id);

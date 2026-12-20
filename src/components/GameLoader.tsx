@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import openWorldLogo from '../assets/images/open_world_logo_1796998019595.jpg';
+import { GameEmblem } from './GameLogo';
 import openWorldSplash from '../assets/images/open_world_splash_1796998020886.jpg';
 import cardCityHeist from '../assets/images/card_city_heist_1796998020445.jpg';
 import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.jpg';
@@ -89,11 +89,7 @@ export const GameLoader: React.FC<GameLoaderProps> = ({
       {/* Top Emblem Bar */}
       <div className="relative z-10 flex items-center justify-between px-5 sm:px-8 pt-[max(16px,env(safe-area-inset-top))]">
         <div className="flex items-center gap-3">
-          <img
-            src={openWorldLogo}
-            alt="Open World emblem"
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-amber-400/70 shadow-lg"
-          />
+          <GameEmblem className="w-11 h-11 sm:w-12 sm:h-12" />
           <div>
             <div className="font-display text-2xl sm:text-3xl tracking-widest text-white leading-none">
               OPEN WORLD
@@ -112,14 +108,8 @@ export const GameLoader: React.FC<GameLoaderProps> = ({
       {/* Center Crested Focal Lockup on Boot */}
       {variant === 'boot' && (
         <div className="relative z-10 flex flex-col items-center text-center px-6 my-auto">
-          <div className="relative p-1.5 rounded-2xl bg-[#12141b]/90 border-2 border-amber-400/65 shadow-2xl mb-4">
-            <img
-              src={openWorldLogo}
-              alt="Open World"
-              className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl object-cover"
-            />
-          </div>
-          <h1 className="font-display text-5xl sm:text-6xl tracking-[0.14em] text-white leading-none drop-shadow-lg">
+          <GameEmblem className="w-28 h-28 sm:w-32 sm:h-32 mb-4 drop-shadow-[0_10px_30px_rgba(245,179,1,0.35)]" />
+          <h1 className="font-game font-extrabold italic uppercase text-6xl sm:text-7xl text-white leading-none logo-wordmark">
             OPEN WORLD
           </h1>
           <p className="mt-1.5 text-xs sm:text-sm font-medium tracking-wide text-amber-200/90 max-w-md">

@@ -110,7 +110,7 @@ import {
   WORLD_BOUNDS,
   WORLD_CITIES,
 } from './worldLogic';
-import { EARTH_LANDMASSES, GEO_CITIES, HOME_REGION_BOX, landFactorAt } from './earthGeo';
+import { CORE_WORLD_BOXES, EARTH_LANDMASSES, GEO_CITIES, HOME_REGION_BOX, landFactorAt, relocateCorePoint, toCoreSource, worldToGeo } from './earthGeo';
 import {
   createSpaceScene,
   EARTH_LANDING_LATLON,
@@ -305,7 +305,7 @@ const TIME_PRESETS: Record<
 };
 
 // Multi-city highway traffic routes linking Accra, Kumasi, Tamale, Takoradi, Tema, Aburi & Adomi Bridge
-const TRAFFIC_ROUTES: Array<Array<[number, number]>> = [
+const AUTHORED_TRAFFIC_ROUTES: Array<Array<[number, number]>> = [
   // 0: Accra Ring Loop
   [[3.5, -145], [3.5, 145], [-76.5, 145], [-76.5, -145]],
   // 1: Accra Osu - Circle Loop
@@ -314,24 +314,24 @@ const TRAFFIC_ROUTES: Array<Array<[number, number]>> = [
   [[3.5, -76], [86, -76], [86, 156], [-3.5, 156]],
   // 3: Accra - Circle - Independence Loop
   [[-151.5, -76], [-3.5, -76], [-3.5, 76], [-151.5, 76]],
-  // 4: Accra <-> Kumasi Trans-Highway East-West
-  [[-3.5, 3.5], [-495, 3.5], [-495, -3.5], [-3.5, -3.5]],
-  // 5: Kumasi <-> Accra Return
-  [[-495, -3.5], [-3.5, -3.5], [-3.5, 3.5], [-495, 3.5]],
+  // 4: Kumasi Trans-Highway East-West shuttle
+  [[-225, 3.5], [-495, 3.5], [-495, -3.5], [-225, -3.5]],
+  // 5: Kumasi East-West return
+  [[-495, -3.5], [-225, -3.5], [-225, 3.5], [-495, 3.5]],
   // 6: Kumasi Adum - Kejetia Grid
   [[-316.5, -145], [-316.5, 165], [-406.5, 165], [-406.5, -145]],
   // 7: Kumasi Kejetia - Manhyia Loop
   [[-406.5, -86], [-496.5, -86], [-496.5, 86], [-406.5, 86]],
-  // 8: Kumasi - Takoradi Western Express
-  [[-323.5, -80], [-323.5, 435], [-316.5, 435], [-316.5, -80]],
+  // 8: Kumasi Adum Express
+  [[-323.5, -230], [-323.5, 250], [-316.5, 250], [-316.5, -230]],
   // 9: Tamale Northern Savanna Loop
   [[3.5, -340], [106, -340], [106, -516], [-106, -516], [-106, -340]],
-  // 10: Tamale Central - Independence Hwy
-  [[3.5, -515], [3.5, -160], [-3.5, -160], [-3.5, -515]],
+  // 10: Tamale Central spine
+  [[3.5, -515], [3.5, -300], [-3.5, -300], [-3.5, -515]],
   // 11: Takoradi Market Circle - Southern Corridor
   [[-426, 344], [-244, 344], [-244, 436], [-426, 436]],
-  // 12: Takoradi - Tema Southern Highway
-  [[-420, 443.5], [475, 443.5], [475, 436.5], [-420, 436.5]],
+  // 12: Accra - Tema Southern Corridor
+  [[-195, 443.5], [475, 443.5], [475, 436.5], [-195, 436.5]],
   // 13: Tema Industrial - Motorway Loop
   [[363.5, 163.5], [476.5, 163.5], [476.5, 436.5], [363.5, 436.5]],
   // 14: Accra - Tema Motorway Shuttle
@@ -339,6 +339,13 @@ const TRAFFIC_ROUTES: Array<Array<[number, number]>> = [
   // 15: Adomi Bridge - Aburi Highlands Loop
   [[86, -83.5], [420, -83.5], [420, -246], [363.5, -246], [363.5, -76.5], [86, -76.5]],
 ];
+// Hand-built district routes follow their district to its real position.
+const TRAFFIC_ROUTES: Array<Array<[number, number]>> = AUTHORED_TRAFFIC_ROUTES.map((route) => {
+  const mx = route.reduce((t, p) => t + p[0], 0) / route.length;
+  const mz = route.reduce((t, p) => t + p[1], 0) / route.length;
+  const m = relocateCorePoint(mx, mz);
+  return route.map(([x, z]) => [x + m.x - mx, z + m.z - mz] as [number, number]);
+});
 
 const RESPRAY_COLORS = [0xf59e0b, 0x10b981, 0xe11d48, 0x06b6d4, 0xf8fafc, 0x8b5cf6];
 
@@ -358,6 +365,61 @@ const _projEnemyColor = new THREE.Color(0xff2244);
 const FIXED_DT = 1 / 60;
 
 /** Earth as seen from the lunar surface: ~2.3° wide, 48° above the horizon. */
+// Ground colour of the real climate zone at a latitude/longitude (coarse Köppen-style map).
+const CLIMATE_COLORS = {
+  ice: new THREE.Color(0xe8eef2),
+  tundra: new THREE.Color(0x8a8f74),
+  boreal: new THREE.Color(0x3d5a3a),
+  temperate: new THREE.Color(0x5f8a45),
+  mediterranean: new THREE.Color(0x9a9a5c),
+  steppe: new THREE.Color(0xa99a62),
+  savanna: new THREE.Color(0xb0904f),
+  desert: new THREE.Color(0xd8b77c),
+  redDesert: new THREE.Color(0xc4733f),
+  rainforest: new THREE.Color(0x2c6a2e),
+};
+const inGeo = (lat: number, lon: number, la0: number, la1: number, lo0: number, lo1: number) =>
+  lat >= la0 && lat <= la1 && lon >= lo0 && lon <= lo1;
+function climateGroundColor(lat: number, lon: number, out: THREE.Color): THREE.Color {
+  const a = Math.abs(lat);
+  const C = CLIMATE_COLORS;
+  if (inGeo(lat, lon, 60, 84, -73, -12) || a > 72) return out.copy(C.ice);
+  if (a > 64) return out.copy(C.tundra);
+  // Hot deserts
+  if (
+    inGeo(lat, lon, 16, 31, -17, 34) || // Sahara
+    inGeo(lat, lon, 13, 32, 34, 60) || // Arabia
+    inGeo(lat, lon, 25, 38, 50, 70) || // Iran & Afghanistan
+    inGeo(lat, lon, 24, 30, 68, 76) || // Thar
+    inGeo(lat, lon, 36, 46, 75, 112) || // Taklamakan & Gobi
+    inGeo(lat, lon, -28, -17, 12, 25) || // Namib & Kalahari
+    inGeo(lat, lon, -28, -14, -73, -68) || // Atacama
+    inGeo(lat, lon, 27, 37, -118, -103) // Mojave & Sonora
+  ) {
+    return out.copy(C.desert);
+  }
+  if (inGeo(lat, lon, -32, -18, 117, 143)) return out.copy(C.redDesert); // Australian outback
+  // Wet tropics
+  if (
+    inGeo(lat, lon, -6, 6, 9, 31) || // Congo basin
+    inGeo(lat, lon, -12, 5, -76, -46) || // Amazon
+    inGeo(lat, lon, -10, 10, 95, 152) || // Indonesia, Malaysia, New Guinea
+    inGeo(lat, lon, 4, 8, -12, 1) // Upper Guinea forest (incl. southern Ghana)
+  ) {
+    return out.copy(C.rainforest);
+  }
+  if (a < 16) return out.copy(C.savanna);
+  if (a < 23) return out.copy(lon > -20 && lon < 60 && lat > 0 ? C.steppe : C.savanna);
+  if (inGeo(lat, lon, 30, 45, -10, 40) || inGeo(lat, lon, -38, -30, 15, 30) || inGeo(lat, lon, 32, 42, -124, -116)) {
+    return out.copy(C.mediterranean);
+  }
+  if (inGeo(lat, lon, 40, 55, 45, 90) || inGeo(lat, lon, 35, 50, -110, -97) || inGeo(lat, lon, -40, -30, -70, -62)) {
+    return out.copy(C.steppe);
+  }
+  if (a > 52) return out.copy(C.boreal);
+  return out.copy(C.temperate);
+}
+
 const MOON_SKY_EARTH_DIR = new THREE.Vector3(0.4, 0.92, 0.7).normalize();
 const MOON_SKY_EARTH_DIST = 1150;
 const MOON_SKY_EARTH_RADIUS = 23;
@@ -462,6 +524,40 @@ export class GhanaWorldEngine {
   private inSpaceView = false;
   /** Dev-only: speeds up the simulation clock for automated checks. */
   public debugTimeScale = 1;
+  // Traffic routes made on the fly for towns that have no hand-authored route (index >= 1000).
+  private dynamicTrafficRoutes: Array<Array<[number, number]>> = [];
+
+  private trafficRouteOf(idx: number): Array<[number, number]> {
+    if (idx >= 1000) return this.dynamicTrafficRoutes[idx - 1000] ?? TRAFFIC_ROUTES[0];
+    return TRAFFIC_ROUTES[idx % TRAFFIC_ROUTES.length];
+  }
+
+  /** A traffic loop near (x, z): an authored route when one is close, else the nearest town's ring. */
+  private pickTrafficRoute(x: number, z: number, seed: number): number {
+    const near: number[] = [];
+    TRAFFIC_ROUTES.forEach((route, idx) => {
+      if (route.some(([rx, rz]) => Math.abs(rx - x) + Math.abs(rz - z) < 700)) near.push(idx);
+    });
+    if (near.length) return near[seed % near.length];
+    let best: { x: number; z: number } | null = null;
+    let bestD = Infinity;
+    for (const c of ALL_SATELLITE_CITIES) {
+      const d = Math.abs(c.x - x) + Math.abs(c.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    const cx = best && bestD < 1500 ? best.x : Math.round(x);
+    const cz = best && bestD < 1500 ? best.z : Math.round(z);
+    const r = 118.5;
+    const ring: Array<[number, number]> = [[cx + r, cz - r], [cx + r, cz + r], [cx - r, cz + r], [cx - r, cz - r]];
+    if (seed % 2) ring.reverse();
+    this.dynamicTrafficRoutes.push(ring);
+    if (this.dynamicTrafficRoutes.length > 400) this.dynamicTrafficRoutes.splice(0, 200);
+    return 1000 + this.dynamicTrafficRoutes.length - 1;
+  }
+
   public debugSpaceTrip() {
     const t = this.spaceTrip;
     return t ? { stage: t.stage, seg: t.segIndex, label: t.label, alt: t.altitudeKm, progress: t.elapsed / t.total } : null;
@@ -883,14 +979,16 @@ export class GhanaWorldEngine {
     });
     const landShapes: THREE.Shape[] = [];
     const homePad = 700;
-    landShapes.push(
-      new THREE.Shape([
-        new THREE.Vector2(HOME_REGION_BOX.minX - homePad, -(HOME_REGION_BOX.minZ - homePad)),
-        new THREE.Vector2(HOME_REGION_BOX.maxX + homePad, -(HOME_REGION_BOX.minZ - homePad)),
-        new THREE.Vector2(HOME_REGION_BOX.maxX + homePad, -(HOME_REGION_BOX.maxZ + homePad)),
-        new THREE.Vector2(HOME_REGION_BOX.minX - homePad, -(HOME_REGION_BOX.maxZ + homePad)),
-      ]),
-    );
+    for (const box of CORE_WORLD_BOXES) {
+      landShapes.push(
+        new THREE.Shape([
+          new THREE.Vector2(box.minX - homePad, -(box.minZ - homePad)),
+          new THREE.Vector2(box.maxX + homePad, -(box.minZ - homePad)),
+          new THREE.Vector2(box.maxX + homePad, -(box.maxZ + homePad)),
+          new THREE.Vector2(box.minX - homePad, -(box.maxZ + homePad)),
+        ]),
+      );
+    }
     for (const land of EARTH_LANDMASSES) {
       landShapes.push(new THREE.Shape(land.ring.map(([x, z]) => new THREE.Vector2(x, -z))));
     }
@@ -1000,12 +1098,14 @@ export class GhanaWorldEngine {
     // Drifting multi-layer 3D sky clouds
     this.buildSkyClouds();
 
-    // 2. Extended Winding Volta River Water Surface (X ~ 245, Z: -6700..+6700)
-    const riverGeo = new THREE.PlaneGeometry(88, 13400, 8, 180);
+    // 2. Winding Volta River channel through Greater Accra (X ~ 245)
+    const riverLen = HOME_REGION_BOX.maxZ - HOME_REGION_BOX.minZ;
+    const riverMidZ = (HOME_REGION_BOX.maxZ + HOME_REGION_BOX.minZ) * 0.5;
+    const riverGeo = new THREE.PlaneGeometry(88, riverLen, 8, 60);
     riverGeo.rotateX(-Math.PI / 2);
     const rPos = riverGeo.attributes.position;
     for (let i = 0; i < rPos.count; i++) {
-      const rz = rPos.getZ(i);
+      const rz = rPos.getZ(i) + riverMidZ;
       const centerShift = Math.sin(rz * 0.012) * 16;
       rPos.setX(i, rPos.getX(i) + centerShift);
     }
@@ -1036,7 +1136,7 @@ export class GhanaWorldEngine {
         );
     };
     const riverMesh = new THREE.Mesh(riverGeo, this.riverMat);
-    riverMesh.position.set(245, -0.38, 0);
+    riverMesh.position.set(245, -0.38, riverMidZ);
     this.worldGroup.add(riverMesh);
 
     // 3. Terrain-Conforming Multi-City Asphalt Road Network + Airport Runways & Aprons
@@ -1245,6 +1345,8 @@ export class GhanaWorldEngine {
     const colIndustrial = new THREE.Color(0x5b6978);
     const colRiverbank = new THREE.Color(0xc8ad79);
     const colSeabed = new THREE.Color(0x2f4f4f);
+    const colRock = new THREE.Color(0x77736b);
+    const colSnow = new THREE.Color(0xf4f7fa);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -1275,55 +1377,48 @@ export class GhanaWorldEngine {
           onRoadBed = true;
         }
       }
-      if (!onRoadBed && Math.abs(wx - 245) < 42 && (Math.abs(wz + 80) < 10 || Math.abs(wz - 160) < 10 || Math.abs(wz - 440) < 10)) {
+      const core = toCoreSource(wx, wz);
+      if (core && !onRoadBed && Math.abs(core.x - 245) < 42 && (Math.abs(core.z + 80) < 10 || Math.abs(core.z - 160) < 10 || Math.abs(core.z - 440) < 10)) {
         wy -= 0.26;
       }
 
       posAttr.setY(i, wy);
 
       tmpCol.copy(colCity);
-      if (wz < -210) {
-        const savMix = Math.min(1, (-210 - wz) / 70);
-        tmpCol.lerp(colSavanna, savMix);
-      }
-      if (wx > 275 && wz < 100) {
-        const highMix = Math.min(1, (wx - 275) / 55) * Math.min(1, (100 - wz) / 70);
-        tmpCol.lerp(colHighland, highMix);
-      }
-      if ((wx > 280 && wz >= 140) || (wx < -200 && wz > 230)) {
-        tmpCol.lerp(colIndustrial, 0.72);
-      }
-      if (wx < -185 && wx > -245 && wz > -220 && wz < 250) {
-        tmpCol.lerp(colHighland, 0.55);
-      }
-      if (Math.abs(wx) > 750 || Math.abs(wz) > 750) {
-        // Tint towns & cities by their real-world climate
+      if (core) {
+        // Hand-built cores keep their authored ground colours (in authoring coordinates)
+        const cx = core.x;
+        const cz = core.z;
+        if (cz < -210) tmpCol.lerp(colSavanna, Math.min(1, (-210 - cz) / 70));
+        if (cx > 275 && cz < 100) {
+          tmpCol.lerp(colHighland, Math.min(1, (cx - 275) / 55) * Math.min(1, (100 - cz) / 70));
+        }
+        if ((cx > 280 && cz >= 140) || (cx < -200 && cz > 230)) tmpCol.lerp(colIndustrial, 0.72);
+        if (cx < -185 && cx > -245 && cz > -220 && cz < 250) tmpCol.lerp(colHighland, 0.55);
+        const distRiver = Math.abs(cx - (245 + Math.sin(cz * 0.012) * 16));
+        if (distRiver < 38) tmpCol.lerp(colRiverbank, Math.min(1, (38 - distRiver) / 14));
+      } else {
+        // The rest of the planet: ground colour from the real climate at this latitude/longitude
+        const geo = worldToGeo(wx, wz);
+        climateGroundColor(geo.lat, geo.lon, tmpCol);
         const sc = cityBlockAt(wx, wz, 340);
         if (sc) {
           const d = Math.max(Math.abs(wx - sc.x), Math.abs(wz - sc.z));
           const w = Math.min(1, (340 - d) / 140);
-          const targetTint =
-            sc.biome === 'savanna'
-              ? colSavanna
-              : sc.biome === 'forest' || sc.biome === 'volta'
-                ? colHighland
-                : colIndustrial;
-          tmpCol.lerp(targetTint, w * 0.72);
-        } else if (!onRoadBed) {
-          // Open countryside between cities: greener towards the tropics and temperate belts
-          tmpCol.lerp(colHighland, 0.35);
+          tmpCol.lerp(colCity, w * 0.55);
+        }
+        // Rock on steep high ground, snow on the highest peaks (lower snowline near the poles)
+        if (!onRoadBed && wy > 7) {
+          tmpCol.lerp(colRock, Math.min(1, (wy - 7) / 8) * 0.8);
+          const snowLine = 18 - Math.min(10, Math.max(0, Math.abs(geo.lat) - 35) * 0.4);
+          if (wy > snowLine) tmpCol.lerp(colSnow, Math.min(1, (wy - snowLine) / 3));
         }
         // Beaches and the seabed along real coastlines
         const land = landFactorAt(wx, wz);
         if (land < 0.9 && !onRoadBed) {
-          tmpCol.lerp(colRiverbank, Math.min(1, (0.9 - land) / 0.3));
+          tmpCol.lerp(Math.abs(geo.lat) > 55 ? colRock : colRiverbank, Math.min(1, (0.9 - land) / 0.3));
           if (wy < -0.5) tmpCol.lerp(colSeabed, Math.min(1, (-0.5 - wy) / 2.5));
         }
-      }
-      const riverCenterX = 245 + Math.sin(wz * 0.012) * 16;
-      const distRiver = Math.abs(wx - riverCenterX);
-      if (distRiver < 38) {
-        tmpCol.lerp(colRiverbank, Math.min(1, (38 - distRiver) / 14));
       }
 
       const microTone = 1 + Math.sin(wx * 0.08) * Math.cos(wz * 0.08) * 0.038;
@@ -1892,6 +1987,11 @@ export class GhanaWorldEngine {
     ]) {
       spots.push([x, z]);
     }
+    for (const sp of spots) {
+      const m = relocateCorePoint(sp[0], sp[1]);
+      sp[0] = m.x;
+      sp[1] = m.z;
+    }
     for (const city of GHANA_CITIES.slice(6)) {
       if (city.id === 'manhyia' || city.id.includes('airport') || city.id === 'volta-marina') continue;
       spots.push(
@@ -1957,6 +2057,11 @@ export class GhanaWorldEngine {
       }
     }
     cwSpots.push([0, -430, 0], [0, -350, 0], [-320, 330, 0], [-320, 430, 0]);
+    for (const sp of cwSpots) {
+      const m = relocateCorePoint(sp[0], sp[1]);
+      sp[0] = m.x;
+      sp[1] = m.z;
+    }
 
     const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, cwSpots.length);
     cwInst.renderOrder = 4;
@@ -1975,7 +2080,10 @@ export class GhanaWorldEngine {
     const sigSpots: Array<[number, number]> = [
       [8.5, -9.5], [-8.5, 9.5], [-71.5, -9.5], [-88.5, 9.5],
       [-311.5, -9.5], [-328.5, 9.5], [8.5, -431], [-311.5, 331], [351.5, 169],
-    ];
+    ].map(([x, z]) => {
+      const m = relocateCorePoint(x, z);
+      return [m.x, m.z] as [number, number];
+    });
     const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.8, 7);
     poleGeo.translate(0, 2.9, 0);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.75, roughness: 0.35 });
@@ -3312,6 +3420,16 @@ export class GhanaWorldEngine {
       { x: 210, z: -29, shirt: 0x06b6d4, pants: 0x0f172a, personality: 'civilian', weapon: 'fists', route: [[204, -31], [222, -31], [222, -22]] },
       { x: 218, z: -32, shirt: 0xfacc15, pants: 0x1e293b, personality: 'civilian', weapon: 'fists', route: [[222, -38], [222, -20], [206, -28]] },
     ];
+    // Hand-placed district pedestrians follow their district to its real position
+    for (const cfg of pedConfigs) {
+      const m = relocateCorePoint(cfg.x, cfg.z);
+      const dx = m.x - cfg.x;
+      const dz = m.z - cfg.z;
+      if (dx === 0 && dz === 0) continue;
+      cfg.x = m.x;
+      cfg.z = m.z;
+      cfg.route = cfg.route.map(([x, z]) => [x + dx, z + dz] as [number, number]);
+    }
 
     pedConfigs.forEach((cfg, idx) => {
       const person = randomPerson(idx + 1, 'west-africa');
@@ -3459,7 +3577,7 @@ export class GhanaWorldEngine {
         isPlayerDriven: false,
         isNpcTraffic: true,
         isPoliceChaser: false,
-        npcTargetIdx: i % TRAFFIC_ROUTES.length,
+        npcTargetIdx: this.pickTrafficRoute(vCol.x, vCol.z, i),
         headlightsOn: TIME_PRESETS[this.timeOfDay].nightLights,
         sirenPhase: 0,
         health: 130,
@@ -5067,6 +5185,8 @@ export class GhanaWorldEngine {
     }
 
     if (this.phase === 'title') {
+      // The main menu handles its own keys (and marks them handled) while it is open.
+      if (e.defaultPrevented) return;
       if (code === 'Enter' || code === 'Space') {
         e.preventDefault();
         this.startLifePath(this.story.lifePathId, this.characterId);
@@ -6121,8 +6241,9 @@ export class GhanaWorldEngine {
         if (v.isNpcTraffic && v.hasDriver && !v.driverEliminated) {
           if (v.spec.isAircraft) {
             // Real Scheduled Airliner & Propeller Flight Cycle: Runway Roll -> Climb -> Sky Cruise -> Touchdown
+            const kumasiAir = relocateCorePoint(-560, 190);
             const baseAirport = v.id.startsWith('kumasi-')
-              ? { cx: -560, cz: 190, rx: 145, rz: 210 }
+              ? { cx: kumasiAir.x, cz: kumasiAir.z, rx: 145, rz: 210 }
               : { cx: 480, cz: -40, rx: 220, rz: 265 };
             const cycleLen = 40;
             const phaseT = (this.elapsedSec + (v.npcTargetIdx ?? 0) * 14) % cycleLen;
@@ -6198,7 +6319,7 @@ export class GhanaWorldEngine {
               );
             }
           } else {
-            const route = TRAFFIC_ROUTES[(v.npcTargetIdx ?? 0) % TRAFFIC_ROUTES.length];
+            const route = this.trafficRouteOf(v.npcTargetIdx ?? 0);
             const wpKey = `_wp_${v.id}`;
             const wpIdx = (v as unknown as Record<string, number>)[wpKey] ?? 0;
             const target = route[wpIdx % route.length];

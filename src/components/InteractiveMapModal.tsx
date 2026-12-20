@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Anchor, Crosshair, Globe, MapPin, Minus, Navigation, Orbit, Plane, Plus, Rocket, Search, X } from 'lucide-react';
-import openWorldLogo from '../assets/images/open_world_logo_1796998019595.jpg';
+import { GameEmblem } from './GameLogo';
 import type { HudSnapshot, WorldRealm } from '../game/types';
 import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, ROAD_SEGMENTS, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
-import { EARTH_LANDMASSES, HOME_REGION_BOX } from '../game/earthGeo';
+import { EARTH_LANDMASSES, HOME_REGION_BOX, relocateCorePoint } from '../game/earthGeo';
 
 interface InteractiveMapModalProps {
   hud: HudSnapshot;
@@ -17,22 +17,22 @@ type MapFilterTab = 'all' | 'countries' | 'spaceports' | 'airports' | 'marinas' 
 
 const MAP_WIDTH = 920;
 const MAP_HEIGHT = 520;
-const MIN_ZOOM_EARTH = 0.0021; // Fits the whole real-geography Earth (~380 km across) on screen
+const MIN_ZOOM_EARTH = 0.00105; // Fits the whole true-scale Earth (~720 km across) on screen
 const MIN_ZOOM_MOON = 0.16;   // Fits full 2,800m Moon colony expanse
 const MAX_ZOOM = 1.45;  // City block runway & pier zoom
 
+const at = <T extends { x: number; z: number }>(o: T): T => ({ ...o, ...relocateCorePoint(o.x, o.z) });
 const AIRPORT_RUNWAYS = [
   { id: 'kotoka-airport', label: 'KOTOKA INT. (ACCRA)', x: 480, z: -30, length: 300, width: 30 },
   { id: 'kumasi-airport', label: 'KUMASI AIRPORT', x: -560, z: 140, length: 240, width: 26 },
   { id: 'tamale-airport', label: 'TAMALE AIRPORT', x: -260, z: -560, length: 240, width: 26 },
-];
+].map(at);
 
 const MARINA_DOCKS = [
   { id: 'volta-marina', label: 'VOLTA BOAT MARINA', x: 215, z: -30 },
   { id: 'tema', label: 'TEMA HARBOR', x: 430, z: 330 },
   { id: 'takoradi', label: 'TAKORADI PORT', x: -340, z: 420 },
-  { id: 'cape-coast', label: 'CAPE COAST LANDING', x: -3400, z: 3200 },
-];
+].map(at);
 
 const HARBOR_CITY_IDS = new Set(['volta-marina', 'tema', 'takoradi', 'cape-coast', 'elmina', 'winneba', 'keta', 'ada-foah']);
 
@@ -143,25 +143,6 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         ctx.stroke();
       }
 
-      // 2. Ghana home region biome belts (clipped to the home region)
-      const hb = HOME_REGION_BOX;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * zoom, (hb.maxZ - hb.minZ + 1400) * zoom);
-      ctx.clip();
-      ctx.fillStyle = '#53301c'; // Northern Savanna
-      ctx.fillRect(toMapX(hb.minX - 700), toMapY(hb.minZ - 700), (hb.maxX - hb.minX + 1400) * zoom, (-1800 - hb.minZ + 700) * zoom);
-      ctx.fillStyle = '#1b432a'; // Central Forest Belt
-      ctx.fillRect(toMapX(hb.minX - 700), toMapY(-1800), (265 - hb.minX + 700) * zoom, (hb.maxZ + 700 + 1800) * zoom);
-      ctx.fillStyle = '#205032'; // Eastern / Aburi Highlands
-      ctx.fillRect(toMapX(265), toMapY(-1800), (hb.maxX + 700 - 265) * zoom, (hb.maxZ + 700 + 1800) * zoom);
-      ctx.fillStyle = '#213042'; // Southern Coastal Belt
-      ctx.fillRect(toMapX(hb.minX - 700), toMapY(1400), (hb.maxX - hb.minX + 1400) * zoom, (hb.maxZ + 700 - 1400) * zoom);
-      ctx.restore();
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(toMapX(hb.minX), toMapY(hb.minZ), (hb.maxX - hb.minX) * zoom, (hb.maxZ - hb.minZ) * zoom);
-      ctx.setLineDash([]);
     } else {
       // Lunar Regolith Plains & Major Craters
       ctx.fillStyle = '#1c2130';
@@ -189,7 +170,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     }
 
     // 2. Tactical Sector Grid (GPS Coordinates A-F / 1-6)
-    const gridStep = zoom > 0.35 ? 250 : zoom > 0.12 ? 500 : zoom > 0.03 ? 1500 : zoom > 0.008 ? 10000 : 30000;
+    const gridStep = zoom > 0.35 ? 250 : zoom > 0.12 ? 500 : zoom > 0.03 ? 1500 : zoom > 0.008 ? 10000 : zoom > 0.003 ? 30000 : 60000;
     const minVisibleX = Math.floor((viewCenter.x - halfX / zoom) / gridStep) * gridStep;
     const maxVisibleX = Math.ceil((viewCenter.x + halfX / zoom) / gridStep) * gridStep;
     const minVisibleZ = Math.floor((viewCenter.z - halfY / zoom) / gridStep) * gridStep;
@@ -217,9 +198,9 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.strokeStyle = '#155e75';
       ctx.lineWidth = Math.max(4.5, 58 * zoom);
       ctx.beginPath();
-      for (let wz = -6500; wz <= 6500; wz += 140) {
-        const wx = 245 + Math.sin(wz * 0.008) * 32;
-        if (wz === -6500) ctx.moveTo(toMapX(wx), toMapY(wz));
+      for (let wz = HOME_REGION_BOX.minZ; wz <= HOME_REGION_BOX.maxZ; wz += 20) {
+        const wx = 245 + Math.sin(wz * 0.012) * 16;
+        if (wz === HOME_REGION_BOX.minZ) ctx.moveTo(toMapX(wx), toMapY(wz));
         else ctx.lineTo(toMapX(wx), toMapY(wz));
       }
       ctx.stroke();
@@ -227,9 +208,9 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.strokeStyle = '#0891b2';
       ctx.lineWidth = Math.max(2.2, 34 * zoom);
       ctx.beginPath();
-      for (let wz = -6500; wz <= 6500; wz += 140) {
-        const wx = 245 + Math.sin(wz * 0.008) * 32;
-        if (wz === -6500) ctx.moveTo(toMapX(wx), toMapY(wz));
+      for (let wz = HOME_REGION_BOX.minZ; wz <= HOME_REGION_BOX.maxZ; wz += 20) {
+        const wx = 245 + Math.sin(wz * 0.012) * 16;
+        if (wz === HOME_REGION_BOX.minZ) ctx.moveTo(toMapX(wx), toMapY(wz));
         else ctx.lineTo(toMapX(wx), toMapY(wz));
       }
       ctx.stroke();
@@ -501,7 +482,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         isAirport ||
         isSpaceport ||
         isMarina ||
-        (isIntl && (zoom >= 0.0065 || (zoom >= 0.0035 && (city as { tier?: number }).tier === 3))) ||
+        (isIntl && (zoom >= 0.0045 || (zoom >= 0.0018 && (city as { tier?: number }).tier === 3))) ||
         (isCore && !isIntl && zoom >= 0.14) ||
         (!isCore && zoom >= 0.065);
       if (showLabel) {
@@ -596,7 +577,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.textAlign = 'center';
     ctx.fillText('N', 30, 41);
 
-    const scaleMeters = zoom > 0.45 ? 100 : zoom > 0.14 ? 500 : zoom > 0.03 ? 2000 : zoom > 0.008 ? 10000 : 50000;
+    const scaleMeters = zoom > 0.45 ? 100 : zoom > 0.14 ? 500 : zoom > 0.03 ? 2000 : zoom > 0.008 ? 10000 : zoom > 0.003 ? 50000 : 100000;
     const scalePx = scaleMeters * zoom;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 2;
@@ -695,11 +676,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       <div className="w-full max-w-4xl p-4 sm:p-5 rounded-2xl bg-[#12141b] border border-amber-400/25 shadow-2xl flex flex-col gap-3 max-h-[94dvh] overflow-y-auto touch-pan-y overscroll-contain">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src={openWorldLogo}
-              alt="Open World crest"
-              className="w-10 h-10 rounded-lg object-cover border border-amber-400/50 shrink-0 hidden sm:block"
-            />
+            <GameEmblem className="w-10 h-10 shrink-0 hidden sm:block" />
             <div className="min-w-0">
               <h2 className="font-display text-2xl md:text-3xl tracking-wider text-white truncate">
                 GALACTIC &amp; GLOBAL ATLAS

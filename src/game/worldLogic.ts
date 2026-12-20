@@ -13,13 +13,28 @@ import type {
   WeaponSpec,
   WorldRealm,
 } from './types';
-import { CITY_FOOTPRINT_HALF, GEO_HIGHWAYS, HOME_REGION_BOX, PLACED_GEO_CITIES, isOverLand, landFactorAt } from './earthGeo';
+import {
+  CITY_FOOTPRINT_HALF,
+  CORE_DISTRICTS,
+  CORE_WORLD_BOXES,
+  GEO_HIGHWAYS,
+  GHANA_TOWN_IDS,
+  HOME_REGION_BOX,
+  PLACED_GEO_CITIES,
+  coreDistrictAtSource,
+  isOverLand,
+  landFactorAt,
+  relocateCorePoint,
+  toCoreSource,
+} from './earthGeo';
 import type { CityCulture } from './earthGeo';
 
 // Open World Coordinate System (meters)
 //   X: West (-) to East (+), Z: North (-) to South (+)
-//   Ghana is the hand-built home region (|x| <= ~6300). Every other city sits where it is on
-//   the real globe (see earthGeo.ts), joined by a generated highway network.
+//   One true-scale map of the whole planet (earthGeo.ts): Accra Central is the origin and
+//   every city, in Ghana or abroad, sits at its real latitude/longitude, joined by a
+//   generated highway network. Hand-authored content for the Kumasi, Tamale and Takoradi
+//   districts is written in authoring coordinates and moved there by relocateCorePoint().
 
 interface SatelliteCitySeed {
   id: string;
@@ -36,7 +51,7 @@ interface SatelliteCitySeed {
   tier?: 1 | 2 | 3;
 }
 
-const SATELLITE_CITIES: SatelliteCitySeed[] = [
+const SATELLITE_CITY_SEEDS: SatelliteCitySeed[] = [
   // Southern Coast & Greater Accra Metro (14)
   { id: 'kasoa', name: 'Kasoa', region: 'Central · Metro', biome: 'coast', color: '#38bdf8', x: -1200, z: 1000, description: 'Bustling western gateway markets, estates & community churches.' },
   { id: 'winneba', name: 'Winneba', region: 'Central · Coast', biome: 'coast', color: '#0ea5e9', x: -2300, z: 2000, description: 'Coastal fishing quarters, university hills & parish chapels.' },
@@ -96,6 +111,13 @@ const SATELLITE_CITIES: SatelliteCitySeed[] = [
   { id: 'bawku', name: 'Bawku', region: 'Upper East · Frontier', biome: 'savanna', color: '#e11d48', x: 4500, z: -5600, description: 'Northeastern border trade town bustling with markets & patrols.' },
 ];
 
+// Ghana's towns take their real position from earthGeo.ts (the x/z above are ignored).
+const PLACED_BY_ID = new Map(PLACED_GEO_CITIES.map((c) => [c.id, c]));
+const SATELLITE_CITIES: SatelliteCitySeed[] = SATELLITE_CITY_SEEDS.map((c) => {
+  const placed = PLACED_BY_ID.get(c.id);
+  return placed ? { ...c, x: placed.x, z: placed.z, culture: 'west-africa', tier: 1 } : c;
+});
+
 // International cities placed from their real latitude/longitude (earthGeo.ts)
 const CULTURE_LABEL: Record<CityCulture, string> = {
   'west-africa': 'West Africa',
@@ -112,7 +134,7 @@ const CULTURE_LABEL: Record<CityCulture, string> = {
   oceania: 'Oceania',
 };
 
-const INTERNATIONAL_CITIES: SatelliteCitySeed[] = PLACED_GEO_CITIES.map((c) => ({
+const INTERNATIONAL_CITIES: SatelliteCitySeed[] = PLACED_GEO_CITIES.filter((c) => !GHANA_TOWN_IDS.has(c.id)).map((c) => ({
   id: c.id,
   name: c.name,
   country: c.country,
@@ -170,12 +192,10 @@ for (const c of ALL_SATELLITE_CITIES) {
 
 /** Architecture / population culture of the closest city (Ghana's home region is West African). */
 export function nearestCityCulture(x: number, z: number): CityCulture {
-  if (x >= HOME_REGION_BOX.minX && x <= HOME_REGION_BOX.maxX && z >= HOME_REGION_BOX.minZ && z <= HOME_REGION_BOX.maxZ) {
-    return 'west-africa';
-  }
+  if (toCoreSource(x, z)) return 'west-africa';
   let best: SatelliteCitySeed | null = null;
   let bestD = Infinity;
-  for (const c of INTERNATIONAL_CITIES) {
+  for (const c of ALL_SATELLITE_CITIES) {
     const d = (c.x - x) ** 2 + (c.z - z) ** 2;
     if (d < bestD) {
       bestD = d;
@@ -195,7 +215,7 @@ export function cityBlockAt(x: number, z: number, halfSize = CITY_FOOTPRINT_HALF
   return null;
 }
 
-export const WORLD_CITIES: CityTeleportTarget[] = [
+const AUTHORED_WORLD_CITIES: CityTeleportTarget[] = [
   { id: 'accra', name: 'Accra Central', country: 'Ghana', region: 'Greater Accra · Capital', biome: 'coast', color: '#f59e0b', x: 8, z: 8, heading: -0.4, description: 'Osu Oxford St, Makola Market, Black Star Sq & residential suburbs' },
   { id: 'kumasi', name: 'Kumasi', country: 'Ghana', region: 'Ashanti · Capital', biome: 'forest', color: '#eab308', x: -320, z: 16, heading: 0, description: 'Adum, Kejetia Mega-Market, Manhyia & leafy suburbs' },
   { id: 'tamale', name: 'Tamale', country: 'Ghana', region: 'Northern · Capital', biome: 'savanna', color: '#f97316', x: 12, z: -428, heading: Math.PI, description: 'Northern Savanna Metropolis, Central Mosque & Jubilee Park' },
@@ -289,6 +309,9 @@ export const WORLD_CITIES: CityTeleportTarget[] = [
     description: 'Volta River Pier, Docked Speedboats, Black Star Ferries & Open Water Swimming',
   },
 ];
+
+/** Every travel destination on Earth; hand-built districts are moved to their real place. */
+export const WORLD_CITIES: CityTeleportTarget[] = AUTHORED_WORLD_CITIES.map((c) => ({ ...c, ...relocateCorePoint(c.x, c.z) }));
 
 export const GHANA_CITIES: CityTeleportTarget[] = WORLD_CITIES;
 
@@ -604,7 +627,8 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
 };
 
-export const ROAD_SEGMENTS: RoadSegment[] = [
+// Hand-authored core roads (authoring coordinates; see splitAuthoredCoreRoads).
+const AUTHORED_CORE_ROADS: RoadSegment[] = [
   // 1. North-South Ghana Spine & Accra Metro Grid
   { x1: 0, z1: -5900, x2: 0, z2: 5900, width: 15, lanes: 2, name: 'Trans-Ghana North-South Spine' },
   { x1: -80, z1: -220, x2: -80, z2: 240, width: 14, lanes: 2, name: 'Osu Oxford Street' },
@@ -627,29 +651,6 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
   { x1: -560, z1: 120, x2: -520, z2: 120, width: 24, lanes: 2, name: 'Kumasi Airport Apron' },
   { x1: -260, z1: -700, x2: -260, z2: -320, width: 38, lanes: 2, name: 'Tamale Int. Runway' },
   { x1: -260, z1: -560, x2: -215, z2: -560, width: 24, lanes: 2, name: 'Tamale Airport Apron' },
-
-  // Regional E-W Trunk Corridors linking all 56 cities
-  { x1: -5900, z1: -5600, x2: 5900, z2: -5600, width: 16, lanes: 2, name: 'Upper Frontier Trans-Highway' },
-  { x1: -5900, z1: -4400, x2: 5900, z2: -4400, width: 16, lanes: 2, name: 'Bolga-Wa-Navrongo Express' },
-  { x1: -5900, z1: -3200, x2: 5900, z2: -3200, width: 16, lanes: 2, name: 'Savanna-Oti Corridor' },
-  { x1: -5900, z1: -2000, x2: 5900, z2: -2000, width: 16, lanes: 2, name: 'Volta-Bono Ridge Highway' },
-  { x1: -5900, z1: -1000, x2: 5900, z2: -1000, width: 16, lanes: 2, name: 'Eastern-Ashanti Trunk' },
-  { x1: -5900, z1: 1000, x2: 5900, z2: 1000, width: 16, lanes: 2, name: 'Southern Commerce Motorway' },
-  { x1: -5900, z1: 2000, x2: 5900, z2: 2000, width: 16, lanes: 2, name: 'Coastal Express Boulevard' },
-  { x1: -5900, z1: 3200, x2: 5900, z2: 3200, width: 15, lanes: 2, name: 'Cape Coast-Elmina Marine Pkwy' },
-  { x1: -5900, z1: 4400, x2: 5900, z2: 4400, width: 15, lanes: 2, name: 'Deep Atlantic Coastal Drive' },
-
-  // Regional N-S Trunk Corridors linking all 56 cities
-  { x1: -5600, z1: -5900, x2: -5600, z2: 5900, width: 16, lanes: 2, name: 'Western Frontier Highway' },
-  { x1: -4500, z1: -5900, x2: -4500, z2: 5900, width: 16, lanes: 2, name: 'Sunyani-Elmina Spine' },
-  { x1: -3400, z1: -5900, x2: -3400, z2: 5900, width: 16, lanes: 2, name: 'Cape Coast-Obuasi-Damongo Hwy' },
-  { x1: -2300, z1: -5900, x2: -2300, z2: 5900, width: 16, lanes: 2, name: 'Winneba-Kintampo Highway' },
-  { x1: -1200, z1: -5900, x2: -1200, z2: 5900, width: 16, lanes: 2, name: 'Kasoa-Koforidua-Navrongo Hwy' },
-  { x1: 1200, z1: -5900, x2: 1200, z2: 5900, width: 16, lanes: 2, name: 'East Legon-Akosombo-Bolga Hwy' },
-  { x1: 2300, z1: -5900, x2: 2300, z2: 5900, width: 16, lanes: 2, name: 'Spintex-Kpando-Dambai Express' },
-  { x1: 3400, z1: -5900, x2: 3400, z2: 5900, width: 16, lanes: 2, name: 'Ho-Sogakope-Yendi Spine' },
-  { x1: 4500, z1: -5900, x2: 4500, z2: 5900, width: 16, lanes: 2, name: 'Eastern Volta-Bawku Express' },
-  { x1: 5600, z1: -5900, x2: 5600, z2: 5900, width: 16, lanes: 2, name: 'Aflao-Keta Coastal Border Hwy' },
 
   // 3. Kumasi Mega-City Grid (West: X in -540..-240, Z in -240..+240)
   { x1: -320, z1: -240, x2: -320, z2: 520, width: 15, lanes: 2, name: 'Adum-Takoradi Express' },
@@ -680,6 +681,80 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
   { x1: 320, z1: -250, x2: 440, z2: -250, width: 13, lanes: 2, name: 'Aburi Botanical Ridge' },
   { x1: 320, z1: -390, x2: 500, z2: -390, width: 12, lanes: 2, name: 'Akuapem Crest Drive' },
 
+  // 8. Kotoka Spaceport Pad Road
+  { x1: 480, z1: -245, x2: 590, z2: -245, width: 24, lanes: 2, name: 'Black Star Spaceport Launch Apron' },
+
+];
+
+/**
+ * Cut every authored road at the district edges: pieces inside a district move with it,
+ * pieces inside Greater Accra stay, and anything else (old regional corridors that ran
+ * between the districts) is dropped: the real-geography network replaces it. Runways are
+ * moved whole with the district their midpoint is in.
+ */
+function splitAuthoredCoreRoads(roads: RoadSegment[]): RoadSegment[] {
+  const out: RoadSegment[] = [];
+  const inHome = (x: number, z: number) =>
+    x >= HOME_REGION_BOX.minX && x <= HOME_REGION_BOX.maxX && z >= HOME_REGION_BOX.minZ && z <= HOME_REGION_BOX.maxZ;
+  for (const r of roads) {
+    if (r.width > 30) {
+      const p = relocateCorePoint((r.x1 + r.x2) * 0.5, (r.z1 + r.z2) * 0.5);
+      const dx = p.x - (r.x1 + r.x2) * 0.5;
+      const dz = p.z - (r.z1 + r.z2) * 0.5;
+      out.push({ ...r, x1: r.x1 + dx, x2: r.x2 + dx, z1: r.z1 + dz, z2: r.z2 + dz });
+      continue;
+    }
+    const horizontal = r.z1 === r.z2;
+    const lo = horizontal ? Math.min(r.x1, r.x2) : Math.min(r.z1, r.z2);
+    const hi = horizontal ? Math.max(r.x1, r.x2) : Math.max(r.z1, r.z2);
+    const cuts = new Set<number>([lo, hi]);
+    const edges = [HOME_REGION_BOX, ...CORE_DISTRICTS.map((d) => d.src)];
+    for (const b of edges) {
+      for (const v of horizontal ? [b.minX, b.maxX] : [b.minZ, b.maxZ]) if (v > lo && v < hi) cuts.add(v);
+    }
+    const sorted = [...cuts].sort((m, n) => m - n);
+    let cur: { from: number; to: number; key: string } | null = null;
+    const flush = () => {
+      if (!cur || cur.to - cur.from < 4) return;
+      const d = CORE_DISTRICTS.find((k) => k.id === cur!.key);
+      const ox = d ? d.dx : 0;
+      const oz = d ? d.dz : 0;
+      out.push(
+        horizontal
+          ? { ...r, x1: cur.from + ox, x2: cur.to + ox, z1: r.z1 + oz, z2: r.z2 + oz }
+          : { ...r, x1: r.x1 + ox, x2: r.x2 + ox, z1: cur.from + oz, z2: cur.to + oz },
+      );
+    };
+    for (let i = 0; i + 1 < sorted.length; i++) {
+      const m = (sorted[i] + sorted[i + 1]) * 0.5;
+      const mx = horizontal ? m : r.x1;
+      const mz = horizontal ? r.z1 : m;
+      const d = coreDistrictAtSource(mx, mz);
+      const key = d ? d.id : inHome(mx, mz) ? 'home' : 'drop';
+      if (cur && cur.key === key) cur.to = sorted[i + 1];
+      else {
+        if (cur && cur.key !== 'drop') flush();
+        cur = { from: sorted[i], to: sorted[i + 1], key };
+      }
+    }
+    if (cur && cur.key !== 'drop') flush();
+  }
+  return out;
+}
+
+// Short links from the hand-built cores to their highway exits (see earthGeo buildNetwork).
+const CORE_EXIT_LINKS: RoadSegment[] = [
+  { x1: 0, z1: -560, x2: 0, z2: -290, width: 15, lanes: 2, name: 'Accra North Road' },
+  { x1: 360, z1: -560, x2: 360, z2: -480, width: 15, lanes: 2, name: 'Akuapem Highway' },
+  (() => {
+    const k = CORE_DISTRICTS.find((d) => d.id === 'kumasi')!;
+    return { x1: -320 + k.dx, z1: -360 + k.dz, x2: -320 + k.dx, z2: -240 + k.dz, width: 15, lanes: 2, name: 'Kumasi North Road' };
+  })(),
+];
+
+export const ROAD_SEGMENTS: RoadSegment[] = [
+  ...splitAuthoredCoreRoads(AUTHORED_CORE_ROADS),
+  ...CORE_EXIT_LINKS,
   // 7. Local Neighborhood Loops across all Ghana + International Cities
   ...ALL_SATELLITE_CITIES.flatMap((c) => [
     { x1: c.x - 210, z1: c.z - 115, x2: c.x + 210, z2: c.z - 115, width: 12, lanes: 2, name: `${c.name} North Ave` },
@@ -687,9 +762,6 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
     { x1: c.x - 115, z1: c.z - 210, x2: c.x - 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} West St` },
     { x1: c.x + 115, z1: c.z - 210, x2: c.x + 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} East St` },
   ]),
-
-  // 8. Kotoka Spaceport Pad Road
-  { x1: 480, z1: -245, x2: 590, z2: -245, width: 24, lanes: 2, name: 'Black Star Spaceport Launch Apron' },
 
   // 9. Real-geography international highway network & city main streets (earthGeo.ts)
   ...GEO_HIGHWAYS.map((r) => ({
@@ -747,7 +819,8 @@ const SEABED_Y = -4.2;
 const OCEAN_SURFACE_Y = -0.36;
 
 function isInHomeRegion(x: number, z: number): boolean {
-  return x >= HOME_REGION_BOX.minX && x <= HOME_REGION_BOX.maxX && z >= HOME_REGION_BOX.minZ && z <= HOME_REGION_BOX.maxZ;
+  for (const b of CORE_WORLD_BOXES) if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
+  return false;
 }
 
 /**
@@ -777,7 +850,7 @@ export function isInWaterAt(x: number, z: number): boolean {
   return g !== null && g < OCEAN_SURFACE_Y - 0.25;
 }
 
-export const STUNT_RAMPS: StuntRamp[] = [
+const AUTHORED_STUNT_RAMPS: StuntRamp[] = [
   { id: 'ramp-accra', x: 45, z: -40, heading: 0, width: 5.5, length: 9, height: 2.4 },
   { id: 'ramp-kumasi', x: -365, z: -45, heading: Math.PI / 2, width: 5.5, length: 9, height: 2.5 },
   { id: 'ramp-tamale', x: 55, z: -390, heading: 0, width: 6.0, length: 10, height: 2.6 },
@@ -785,7 +858,7 @@ export const STUNT_RAMPS: StuntRamp[] = [
   { id: 'ramp-tema', x: 420, z: 225, heading: Math.PI, width: 5.8, length: 9, height: 2.4 },
 ];
 
-export function createInitialCollectibles(): CollectibleItem[] {
+function authored_createInitialCollectibles(): CollectibleItem[] {
   const items: Array<{ id: string; x: number; z: number; label: string; value: number; yOffset?: number }> = [
     { id: 'gc-1', x: 118, z: 0, label: 'Black Star Arch Plaza', value: 750 },
     { id: 'gc-2', x: -80, z: 45, label: 'Osu Nightlife Strip', value: 600 },
@@ -811,7 +884,103 @@ export function createInitialCollectibles(): CollectibleItem[] {
   }));
 }
 
-export function createWorldBuildings(): BuildingCollider[] {
+
+// ---------------------------------------------------------------------------
+// City character: every city gets a skyline and street look from its real counterpart
+// ---------------------------------------------------------------------------
+
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function rand01(n: number): number {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+export interface CityLook {
+  /** Share of lots that are built on (0..1). */
+  density: number;
+  /** Chance that a central lot holds a tower. */
+  towerChance: number;
+  tower: [number, number];
+  mid: [number, number];
+  midStyles: BuildingCollider['style'][];
+  lotHalf: [number, number];
+  glass: number[];
+  glassTrim: number;
+  walls?: number[];
+  roofs?: number[];
+}
+
+const BASE_LOOKS: Record<CityCulture, CityLook> = {
+  'west-africa': { density: 0.62, towerChance: 0.12, tower: [34, 70], mid: [6, 18], midStyles: ['house', 'shops', 'apartment', 'house'], lotHalf: [12, 17], glass: [0x3b4d63, 0x1e3a5f], glassTrim: 0x38bdf8 },
+  'north-africa': { density: 0.85, towerChance: 0.06, tower: [30, 60], mid: [10, 22], midStyles: ['apartment', 'shops', 'apartment', 'villa'], lotHalf: [14, 18], glass: [0x4b5563, 0x6b7280], glassTrim: 0xfbbf24 },
+  'east-africa': { density: 0.66, towerChance: 0.14, tower: [36, 80], mid: [6, 20], midStyles: ['house', 'apartment', 'shops', 'house'], lotHalf: [12, 17], glass: [0x1e3a5f, 0x334155], glassTrim: 0x7dd3fc },
+  'southern-africa': { density: 0.6, towerChance: 0.16, tower: [40, 95], mid: [6, 16], midStyles: ['house', 'villa', 'shops', 'apartment'], lotHalf: [13, 18], glass: [0x334155, 0x475569], glassTrim: 0x93c5fd },
+  europe: { density: 0.95, towerChance: 0.03, tower: [40, 90], mid: [14, 24], midStyles: ['apartment', 'townhouse', 'shops', 'apartment'], lotHalf: [16, 19], glass: [0x52606d, 0x3f4a55], glassTrim: 0xcbd5e1 },
+  'north-america': { density: 0.8, towerChance: 0.4, tower: [60, 150], mid: [10, 30], midStyles: ['apartment', 'shops', 'modern', 'house'], lotHalf: [14, 19], glass: [0x1e3a5f, 0x334155, 0x0f2a44], glassTrim: 0x60a5fa },
+  'latin-america': { density: 0.92, towerChance: 0.1, tower: [36, 80], mid: [6, 15], midStyles: ['townhouse', 'house', 'shops', 'apartment'], lotHalf: [11, 16], glass: [0x334155, 0x475569], glassTrim: 0x5eead4 },
+  'middle-east': { density: 0.7, towerChance: 0.22, tower: [60, 160], mid: [7, 16], midStyles: ['villa', 'apartment', 'shops', 'villa'], lotHalf: [14, 19], glass: [0x6b5b3e, 0x3f4f5f, 0x8a7350], glassTrim: 0xfcd34d },
+  'south-asia': { density: 0.95, towerChance: 0.1, tower: [40, 90], mid: [10, 26], midStyles: ['apartment', 'shops', 'apartment', 'townhouse'], lotHalf: [12, 16], glass: [0x334155, 0x1f2937], glassTrim: 0x34d399 },
+  'east-asia': { density: 0.95, towerChance: 0.45, tower: [55, 140], mid: [18, 40], midStyles: ['apartment', 'modern', 'shops', 'apartment'], lotHalf: [13, 18], glass: [0x23394d, 0x2f4858, 0x1f3b4d], glassTrim: 0x67e8f9 },
+  'southeast-asia': { density: 0.9, towerChance: 0.32, tower: [50, 130], mid: [12, 30], midStyles: ['apartment', 'shops', 'modern', 'townhouse'], lotHalf: [13, 17], glass: [0x1f3b4d, 0x22424f], glassTrim: 0x5eead4 },
+  oceania: { density: 0.7, towerChance: 0.28, tower: [50, 120], mid: [7, 18], midStyles: ['house', 'apartment', 'shops', 'house'], lotHalf: [14, 19], glass: [0x1e3a5f, 0x334155], glassTrim: 0x7dd3fc },
+};
+
+// Cities with a skyline everyone knows
+const CITY_LOOK_OVERRIDES: Record<string, Partial<CityLook>> = {
+  'new-york': { density: 1, towerChance: 0.9, tower: [90, 220], mid: [24, 50], midStyles: ['apartment', 'artdeco', 'modern'], glass: [0x23344a, 0x3a4a5c, 0x4a5568] },
+  chicago: { density: 0.95, towerChance: 0.7, tower: [80, 190], mid: [18, 40] },
+  toronto: { towerChance: 0.6, tower: [70, 150] },
+  'hong-kong': { density: 1, towerChance: 0.9, tower: [90, 200], mid: [40, 70], lotHalf: [10, 14] },
+  shanghai: { density: 1, towerChance: 0.75, tower: [80, 210] },
+  tokyo: { density: 1, towerChance: 0.6, tower: [60, 160], mid: [20, 45], lotHalf: [10, 15] },
+  seoul: { towerChance: 0.6, mid: [28, 50] },
+  singapore: { towerChance: 0.7, tower: [70, 180] },
+  dubai: { density: 0.8, towerChance: 0.6, tower: [100, 260], glass: [0x3d4f63, 0x6b5b3e, 0x2f4f5f] },
+  doha: { towerChance: 0.5, tower: [80, 180] },
+  london: { density: 1, towerChance: 0.12, tower: [60, 140], mid: [12, 20], midStyles: ['townhouse', 'apartment', 'shops'], walls: [0x8b4a3a, 0x9a5a44, 0xb98c6e, 0xd8cbb4, 0x7a4636], roofs: [0x3f3f46, 0x4b5563] },
+  paris: { density: 1, towerChance: 0, mid: [18, 22], midStyles: ['apartment', 'apartment', 'shops'], lotHalf: [17, 19], walls: [0xefe5cf, 0xe8dcc0, 0xf2ead8, 0xe0d4b8], roofs: [0x5b6470, 0x4b5563] },
+  rome: { towerChance: 0, mid: [12, 20], walls: [0xd99a5b, 0xe0b07a, 0xc8743c, 0xeac48f], roofs: [0xa3482c] },
+  barcelona: { towerChance: 0.02, mid: [18, 24], walls: [0xe9dcc4, 0xd9c3a5, 0xf1e5d1] },
+  amsterdam: { towerChance: 0, mid: [12, 16], midStyles: ['townhouse', 'townhouse', 'shops'], lotHalf: [9, 13], walls: [0x6b3a2a, 0x8b4a3a, 0x2f2f2f, 0xe8e2d4] },
+  moscow: { towerChance: 0.12, mid: [20, 36], walls: [0xe8d8c0, 0xd4c4a8, 0xbfa58a, 0xf0e6d6] },
+  'los-angeles': { density: 0.7, towerChance: 0.18, tower: [60, 120], mid: [6, 14], midStyles: ['house', 'villa', 'shops', 'house'] },
+  'rio': { density: 1, towerChance: 0.15, mid: [6, 30], midStyles: ['house', 'townhouse', 'apartment'], walls: [0xf4a261, 0xe76f51, 0x2a9d8f, 0xe9c46a, 0xf1faee, 0xffb703] },
+  'sao-paulo': { density: 1, towerChance: 0.45, tower: [50, 120], mid: [24, 50] },
+  'mexico-city': { towerChance: 0.12, mid: [8, 20] },
+  mumbai: { density: 1, towerChance: 0.3, tower: [50, 130], mid: [14, 30] },
+  lagos: { density: 0.85, towerChance: 0.22, tower: [40, 90] },
+  nairobi: { towerChance: 0.25, tower: [40, 100] },
+  johannesburg: { towerChance: 0.35, tower: [50, 120] },
+  cairo: { density: 1, towerChance: 0.05, mid: [14, 30], walls: [0xc9a978, 0xd9bf8f, 0xb8956a, 0xe8d4b0] },
+  sydney: { towerChance: 0.5, tower: [60, 140] },
+  'kuala-lumpur': { towerChance: 0.6, tower: [70, 170] },
+  bangkok: { towerChance: 0.45, tower: [60, 140] },
+};
+
+/** How a city's blocks look: its culture's architecture, plus its own famous skyline. */
+export function cityLookFor(city: { id: string; culture?: CityCulture; tier?: 1 | 2 | 3; country?: string }): CityLook {
+  const base = BASE_LOOKS[city.culture ?? 'west-africa'];
+  const tier = city.tier ?? 1;
+  // Smaller towns are less dense and lower than the regional capitals
+  const scaled: CityLook = {
+    ...base,
+    density: base.density * (tier === 1 ? 0.7 : tier === 2 ? 0.9 : 1),
+    towerChance: base.towerChance * (tier === 1 ? 0.15 : tier === 2 ? 0.6 : 1),
+    tower: [base.tower[0] * (tier === 3 ? 1 : 0.75), base.tower[1] * (tier === 3 ? 1 : tier === 2 ? 0.7 : 0.5)],
+    mid: [base.mid[0], base.mid[1] * (tier === 1 ? 0.7 : 1)],
+  };
+  return { ...scaled, ...(CITY_LOOK_OVERRIDES[city.id] ?? {}) };
+}
+
+function authored_createWorldBuildings(): BuildingCollider[] {
   const buildings: BuildingCollider[] = [];
 
   const addB = (b: BuildingCollider) => {
@@ -1627,21 +1796,25 @@ export function createWorldBuildings(): BuildingCollider[] {
       const h = (idx * 131 + si * 977) % 1000; // deterministic 0..999
       const bx = city.x + slot.ox;
       const bz = city.z + slot.oz;
-      const wall = pal.walls[(idx + si) % pal.walls.length];
-      const accent = pal.accents[(idx + si) % pal.accents.length];
+      const ringLook = cityLookFor(city);
+      const wall = (ringLook.walls ?? pal.walls)[(idx + si) % (ringLook.walls ?? pal.walls).length];
+      const accent = (ringLook.roofs ?? pal.accents)[(idx + si) % (ringLook.roofs ?? pal.accents).length];
       let style: BuildingCollider['style'] = 'house';
       let height = 8;
       let half = 26;
       let label = `${city.name} Residence`;
 
-      const highRiseCulture =
-        culture === 'north-america' || culture === 'east-asia' || culture === 'middle-east' || culture === 'oceania' || culture === 'southeast-asia';
-      if (slot.inner && tier >= 2 && (highRiseCulture || tier === 3)) {
+      const look = cityLookFor(city);
+      if (slot.inner && tier >= 2 && (h % 100) / 100 < look.towerChance) {
         style = 'skyscraper';
         half = 24;
-        const base = tier === 3 ? (culture === 'middle-east' || culture === 'east-asia' ? 95 : 70) : 42;
-        height = base + (h % 60);
+        height = look.tower[0] + ((h % 97) / 97) * (look.tower[1] - look.tower[0]) * 0.8;
         label = `${city.name} Financial Tower`;
+      } else if (look.walls && !slot.corner) {
+        // Cities with a signature street look (Paris, London, Rome, ...) keep it out to the edge
+        style = look.midStyles[si % look.midStyles.length];
+        height = look.mid[0] + ((h % 89) / 89) * (look.mid[1] - look.mid[0]);
+        label = `${city.name} ${style === 'shops' ? 'Shops' : 'Apartments'}`;
       } else if (culture === 'europe') {
         if (slot.inner) {
           style = 'shops';
@@ -1692,8 +1865,65 @@ export function createWorldBuildings(): BuildingCollider[] {
         baseY: baseTerrainHeightAt(bx, bz),
         height,
         style,
-        color: style === 'skyscraper' ? (h % 2 === 0 ? 0x334155 : 0x475569) : wall,
-        accentColor: style === 'skyscraper' ? 0x38bdf8 : accent,
+        color: style === 'skyscraper' ? ringLook.glass[si % ringLook.glass.length] : wall,
+        accentColor: style === 'skyscraper' ? ringLook.glassTrim : accent,
+        label,
+      });
+    });
+  };
+
+  // Lots between the central avenues (x = cx, z = cz) and the loop roads (±115).
+  const INFILL_LOTS: Array<{ ox: number; oz: number; core: boolean }> = [];
+  for (const ox of [-185, -140, 140, 185]) for (const oz of [-190, -150, -80, -40, 40, 80, 150, 190]) INFILL_LOTS.push({ ox, oz, core: false });
+  for (const ox of [-80, -40, 40, 80]) for (const oz of [-185, -140, 140, 185]) INFILL_LOTS.push({ ox, oz, core: Math.abs(ox) === 40 });
+
+  const addCityInfill = (city: SatelliteCitySeed, idx: number) => {
+    const look = cityLookFor(city);
+    const pal = CULTURE_PALETTES[city.culture ?? 'west-africa'];
+    const seed = hashString(city.id);
+    INFILL_LOTS.forEach((lot, li) => {
+      const r = rand01(seed + li * 7919);
+      const r2 = rand01(seed * 3 + li * 104729);
+      if (r > look.density) return;
+      // Distance from the centre in "lots": towers cluster in the middle
+      const centrality = 1 - Math.min(1, (Math.abs(lot.ox) + Math.abs(lot.oz)) / 380);
+      const towerOdds = look.towerChance * (0.35 + centrality * 1.3);
+      const jitterX = (rand01(seed + li * 31) - 0.5) * 4;
+      const jitterZ = (rand01(seed + li * 37) - 0.5) * 4;
+      // Lots sit between roads: never wider than 17 m from their centre
+      const half = Math.min(17, look.lotHalf[0] + rand01(seed + li * 41) * (look.lotHalf[1] - look.lotHalf[0]));
+      const bx = city.x + lot.ox + jitterX;
+      const bz = city.z + lot.oz + jitterZ;
+      let style: BuildingCollider['style'];
+      let height: number;
+      let color: number;
+      let accent: number;
+      let label: string;
+      if (r2 < towerOdds) {
+        style = 'skyscraper';
+        height = look.tower[0] + rand01(seed + li * 53) * (look.tower[1] - look.tower[0]) * (0.5 + centrality * 0.7);
+        color = look.glass[li % look.glass.length];
+        accent = look.glassTrim;
+        label = `${city.name} Tower`;
+      } else {
+        style = look.midStyles[li % look.midStyles.length];
+        height = look.mid[0] + rand01(seed + li * 59) * (look.mid[1] - look.mid[0]);
+        if (style === 'house' || style === 'villa') height = Math.min(height, 9);
+        color = look.walls ? look.walls[(li + idx) % look.walls.length] : pal.walls[(li + idx) % pal.walls.length];
+        accent = look.roofs ? look.roofs[li % look.roofs.length] : pal.accents[li % pal.accents.length];
+        label = style === 'shops' ? `${city.name} Shops` : style === 'house' || style === 'villa' ? `${city.name} Residence` : `${city.name} Apartments`;
+      }
+      addB({
+        id: `${city.id}-blk-${li}`,
+        minX: bx - half,
+        maxX: bx + half,
+        minZ: bz - half,
+        maxZ: bz + half,
+        baseY: baseTerrainHeightAt(bx, bz),
+        height: Math.round(height * 10) / 10,
+        style,
+        color,
+        accentColor: accent,
         label,
       });
     });
@@ -1768,6 +1998,7 @@ export function createWorldBuildings(): BuildingCollider[] {
     }
 
     // 2. Enterable Regional Restaurant OR Commercial Bank / Armory
+    const lowRiseCity = cityLookFor(city).towerChance < 0.08;
     const useBank = idx % 3 === 1;
     const useArmory = idx % 4 === 2;
     addB({
@@ -1795,8 +2026,8 @@ export function createWorldBuildings(): BuildingCollider[] {
       minZ: cz - 82,
       maxZ: cz - 26,
       baseY: bY,
-      height: useBank ? 36 : city.country && city.country !== 'Ghana' ? 32 : 26,
-      style: useBank || (city.country && city.country !== 'Ghana') ? 'skyscraper' : city.biome === 'savanna' ? 'mosque' : 'artdeco',
+      height: lowRiseCity ? 22 : useBank ? 36 : city.country && city.country !== 'Ghana' ? 32 : 26,
+      style: lowRiseCity ? 'artdeco' : useBank || (city.country && city.country !== 'Ghana') ? 'skyscraper' : city.biome === 'savanna' ? 'mosque' : 'artdeco',
       color: useBank ? 0x3b4d63 : 0xfde68a,
       accentColor: useBank ? 0xf59e0b : 0xef4444,
       label: useBank ? `${city.name} Commercial Bank` : useArmory ? `${city.name} Tactical Post` : `${city.name} Civic Plaza`,
@@ -1830,40 +2061,15 @@ export function createWorldBuildings(): BuildingCollider[] {
       minZ: cz + 24,
       maxZ: cz + 78,
       baseY: bY,
-      height: idx % 2 === 0 && !city.country ? 12 : 34,
-      style: idx % 2 === 0 && !city.country ? 'market' : 'skyscraper',
+      height: idx % 2 === 0 && !city.country ? 12 : lowRiseCity ? 20 : 34,
+      style: idx % 2 === 0 && !city.country ? 'market' : lowRiseCity ? 'shops' : 'skyscraper',
       color: idx % 2 === 0 && !city.country ? 0xc2410c : 0x475569,
       accentColor: 0xfacc15,
       label: `${city.name} Central Plaza`,
     });
 
-    // 4. Eight Residential Neighborhood Houses flanking the town loop roads (cx±115, cz±115)
-    const houseSlots: Array<[number, number, number, number]> = [
-      [cx - 178, cx - 134, cz - 82, cz - 38],
-      [cx - 178, cx - 134, cz + 38, cz + 82],
-      [cx + 134, cx + 178, cz - 82, cz - 38],
-      [cx + 134, cx + 178, cz + 38, cz + 82],
-      [cx - 78, cx - 28, cz - 178, cz - 134],
-      [cx + 28, cx + 78, cz - 178, cz - 134],
-      [cx - 78, cx - 28, cz + 134, cz + 178],
-      [cx + 28, cx + 78, cz + 134, cz + 178],
-    ];
-    houseSlots.forEach(([hx1, hx2, hz1, hz2], hi) => {
-      const [col, acc] = housePalette[(idx + hi) % housePalette.length];
-      addB({
-        id: `${city.id}-house-${hi}`,
-        minX: hx1,
-        maxX: hx2,
-        minZ: hz1,
-        maxZ: hz2,
-        baseY: baseTerrainHeightAt((hx1 + hx2) * 0.5, (hz1 + hz2) * 0.5),
-        height: 6.5 + ((idx + hi) % 3) * 0.7,
-        style: hi === 7 && idx % 2 === 1 ? 'church' : 'house',
-        color: hi === 7 && idx % 2 === 1 ? 0xf8fafc : col,
-        accentColor: acc,
-        label: hi === 7 && idx % 2 === 1 ? `${city.name} Chapel` : `${city.name} Residence`,
-      });
-    });
+    // 4. Dense blocks between the avenues, shaped by the city's real skyline (see cityLookFor)
+    addCityInfill(city, idx);
 
     // 5. Outer ring of town blocks (20 per city), styled by the city's real-world architecture
     addTownRing(city, idx);
@@ -1887,7 +2093,7 @@ export function createWorldBuildings(): BuildingCollider[] {
   return buildings;
 }
 
-export function createWorldProps(): PropCollider[] {
+function authored_createWorldProps(): PropCollider[] {
   const props: PropCollider[] = [];
   let pid = 0;
 
@@ -2014,7 +2220,7 @@ export function createWorldProps(): PropCollider[] {
   return props;
 }
 
-export function createInitialVehicles(): VehicleState[] {
+function authored_createInitialVehicles(): VehicleState[] {
   const make = (
     id: string,
     kind: VehicleKind,
@@ -2097,8 +2303,8 @@ export function createInitialVehicles(): VehicleState[] {
     make('volta-boat-south-1', 'boat', 246, 105, Math.PI),
     make('volta-ship-cruise-1', 'ship', 245, 40, 0, true, false, 0, true, 'civilian'),
     make('volta-boat-cruise-2', 'boat', 242, -160, Math.PI, true, false, 1, true, 'civilian'),
-    make('volta-ship-north', 'ship', 245, -1040, 0),
-    make('volta-boat-south-lake', 'boat', 245, 960, Math.PI),
+    make('volta-ship-north', 'ship', 245, -500, 0),
+    make('volta-boat-south-lake', 'boat', 245, 540, Math.PI),
 
     // Live Moving Ghanaian Traffic (Taxis, Trotros, Sedans, SUVs, Okadas, Sports, GPS Police)
     make('traf-accra-taxi-1', 'taxi', 3.5, -90, 0, true, false, 0, true, 'civilian'),
@@ -2106,7 +2312,7 @@ export function createInitialVehicles(): VehicleState[] {
     make('traf-accra-trotro-1', 'trotro', -3.5, 90, Math.PI, true, false, 2, true, 'civilian'),
     make('traf-accra-sedan-1', 'sedan', -76.5, -60, 0, true, false, 1, true, 'civilian'),
     make('traf-accra-gps-1', 'interceptor', -151.5, 50, 0, true, false, 3, true, 'police'),
-    make('traf-hwy-kumasi-1', 'trotro', -140, 3.5, -Math.PI / 2, true, false, 4, true, 'civilian'),
+    make('traf-hwy-kumasi-1', 'trotro', -140, 3.5, -Math.PI / 2, true, false, 3, true, 'civilian'),
     make('traf-hwy-kumasi-2', 'taxi', -260, -3.5, Math.PI / 2, true, false, 5, true, 'civilian'),
     make('traf-kumasi-1', 'taxi', -316.5, -70, 0, true, false, 6, true, 'civilian'),
     make('traf-kumasi-okada', 'okada', -316.5, 30, 0, true, false, 6, true, 'civilian'),
@@ -2115,7 +2321,7 @@ export function createInitialVehicles(): VehicleState[] {
     make('traf-tamale-1', 'trotro', 3.5, -340, Math.PI, true, false, 9, true, 'civilian'),
     make('traf-tamale-2', 'cruiser', 60, -440, -Math.PI / 2, true, false, 10, true, 'civilian'),
     make('traf-takoradi-1', 'taxi', -320, 440, Math.PI / 2, true, false, 11, true, 'civilian'),
-    make('traf-takoradi-2', 'trotro', -426, 360, 0, true, false, 12, true, 'civilian'),
+    make('traf-takoradi-2', 'trotro', -426, 360, 0, true, false, 11, true, 'civilian'),
     make('traf-tema-1', 'cruiser', 363.5, 220, 0, true, false, 13, true, 'civilian'),
     make('traf-tema-gps', 'interceptor', 120, 160, Math.PI / 2, true, false, 14, true, 'police'),
     make('traf-aburi-1', 'banshee', 356.5, -180, Math.PI, true, false, 15, true, 'civilian'),
@@ -2167,7 +2373,7 @@ const TRUNK_X_CORRIDORS = [-5600, -4500, -3400, -2300, -1200, 0, 1200, 2300, 340
 const TRUNK_Z_CORRIDORS = [-5600, -4400, -3200, -2000, -1000, 0, 1000, 2000, 3200, 4400];
 
 // Smooth landscape elevation across Savanna, Urban Plains, Volta River, Airports & Aburi Highlands
-export function baseTerrainHeightAt(x: number, z: number): number {
+function authoredBaseTerrainHeightAt(x: number, z: number): number {
   // Keep Kotoka, Kumasi, and Tamale International Airport runways & aprons completely level!
   if (
     (x >= 452 && x <= 515 && z >= -305 && z <= 215) ||
@@ -2231,7 +2437,7 @@ export function baseTerrainHeightAt(x: number, z: number): number {
   return h;
 }
 
-export function isVoltaBridgeDeck(x: number, z: number): boolean {
+function authoredIsVoltaBridgeDeck(x: number, z: number): boolean {
   if (x >= 205 && x <= 285) {
     if (Math.abs(z - -80) <= 8.0) return true; // Adomi Arch Bridge
     if (Math.abs(z - 160) <= 8.5) return true; // Lower Volta Bridge
@@ -2244,16 +2450,16 @@ export function isVoltaBridgeDeck(x: number, z: number): boolean {
   return false;
 }
 
-export function isInVoltaWater(x: number, z: number): boolean {
+function authoredIsInVoltaWater(x: number, z: number): boolean {
   // Winding Volta River channel around X=245 +/- 28 (keep pier clear)
   if (x <= 224 && Math.abs(z - -30) <= 5.5) return false;
   const riverCenterX = 245 + Math.sin(z * 0.012) * 16;
-  return Math.abs(x - riverCenterX) < 28 && !isVoltaBridgeDeck(x, z);
+  return Math.abs(x - riverCenterX) < 28 && !authoredIsVoltaBridgeDeck(x, z);
 }
 
-export function groundHeightAt(x: number, z: number): number {
+function authoredGroundHeightAt(x: number, z: number, wx: number, wz: number): number {
   // 1. Stunt Ramps
-  for (const ramp of STUNT_RAMPS) {
+  for (const ramp of AUTHORED_STUNT_RAMPS) {
     const dx = x - ramp.x;
     const dz = z - ramp.z;
     const cos = Math.cos(-ramp.heading);
@@ -2261,7 +2467,7 @@ export function groundHeightAt(x: number, z: number): number {
     const localX = dx * cos - dz * sin;
     const localZ = dx * sin + dz * cos;
     if (Math.abs(localX) <= ramp.width * 0.5 && Math.abs(localZ) <= ramp.length * 0.5) {
-      const base = baseTerrainHeightAt(ramp.x, ramp.z);
+      const base = authoredBaseTerrainHeightAt(ramp.x, ramp.z);
       const t = (localZ + ramp.length * 0.5) / ramp.length;
       return Math.max(base, base + t * ramp.height);
     }
@@ -2288,7 +2494,7 @@ export function groundHeightAt(x: number, z: number): number {
     for (const bz of [-5600, -4400, -3200, -2000, -1000, 1000, 2000, 3200, 4400]) {
       if (Math.abs(z - bz) <= 9.5) {
         const t = (x - 205) / 80;
-        return baseTerrainHeightAt(x, z) + Math.sin(t * Math.PI) * 2.4;
+        return authoredBaseTerrainHeightAt(x, z) + Math.sin(t * Math.PI) * 2.4;
       }
     }
   }
@@ -2302,20 +2508,20 @@ export function groundHeightAt(x: number, z: number): number {
 
   // 4. Flat paved road surface in major flat city centers
   if (x >= -190 && x <= 190 && z >= -190 && z <= 190) {
-    return isOnRoad(x, z) ? 0.0 : 0.14;
+    return isOnRoad(wx, wz) ? 0.0 : 0.14;
   }
   if (x <= -210 && x >= -600 && z >= -190 && z <= 520) {
-    return isOnRoad(x, z) ? 0.0 : 0.14;
+    return isOnRoad(wx, wz) ? 0.0 : 0.14;
   }
   if (x >= 285 && x <= 580 && z >= 140 && z <= 560) {
-    return isOnRoad(x, z) ? 0.0 : 0.2;
+    return isOnRoad(wx, wz) ? 0.0 : 0.2;
   }
 
   // 5. Real-world coastlines: beaches slope into the open ocean outside the home region
-  const sea = oceanGroundAt(x, z);
-  if (sea !== null) return Math.min(sea, baseTerrainHeightAt(x, z));
+  const sea = oceanGroundAt(wx, wz);
+  if (sea !== null) return Math.min(sea, authoredBaseTerrainHeightAt(x, z));
 
-  return baseTerrainHeightAt(x, z);
+  return authoredBaseTerrainHeightAt(x, z);
 }
 
 export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: number; roll: number } {
@@ -2334,7 +2540,10 @@ export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: 
 
 export function getDistrictDetails(x: number, z: number): { district: string; country: string } {
   // Core 6 metropolitan areas (exact district precision)
-  if (x >= -620 && x <= 620 && z >= -720 && z <= 570) {
+  const coreSrc = toCoreSource(x, z);
+  if (coreSrc) {
+    const { x, z } = coreSrc;
+    if (x >= -620 && x <= 620 && z >= -720 && z <= 570) {
     if (x >= 530 && x <= 610 && z >= -285 && z <= -205) return { district: 'Black Star Spaceport · Accra', country: 'Ghana' };
     if (x >= 200 && x <= 285 && Math.abs(z - -30) < 18) return { district: 'Volta Boat Marina · Adomi', country: 'Ghana' };
     if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return { district: 'Adomi Bridge · Volta', country: 'Ghana' };
@@ -2367,6 +2576,7 @@ export function getDistrictDetails(x: number, z: number): { district: string; co
     if (x >= -190 && x < -115) return { district: 'Circle Central · Accra', country: 'Ghana' };
     return { district: 'Greater Accra Metro', country: 'Ghana' };
   }
+  }
 
   // Nearest of all Ghana + International cities
   let nearest: CityTeleportTarget = WORLD_CITIES[0];
@@ -2396,7 +2606,10 @@ export function getDistrictDetails(x: number, z: number): { district: string; co
 
 export function getDistrictName(x: number, z: number): string {
   // Keep exact historical return strings inside core Ghana
-  if (x >= -620 && x <= 580 && z >= -720 && z <= 570) {
+  const coreSrc = toCoreSource(x, z);
+  if (coreSrc) {
+    const { x, z } = coreSrc;
+    if (x >= -620 && x <= 580 && z >= -720 && z <= 570) {
     if (x >= 530 && x <= 610 && z >= -285 && z <= -205) return 'Black Star Spaceport · Accra';
     if (x >= 200 && x <= 285 && Math.abs(z - -30) < 18) return 'Volta Boat Marina · Adomi';
     if (x >= 205 && x <= 285 && Math.abs(z - -80) < 20) return 'Adomi Bridge · Volta';
@@ -2428,6 +2641,7 @@ export function getDistrictName(x: number, z: number): string {
     if (x >= -115 && x <= 30) return 'Osu Oxford St · Accra';
     if (x >= -190 && x < -115) return 'Circle Central · Accra';
     return 'Greater Accra Metro';
+  }
   }
 
   return getDistrictDetails(x, z).district;
@@ -3707,3 +3921,125 @@ export function getRealmLocationDetails(realm: WorldRealm, x: number, z: number)
 }
 
 
+
+// ---------------------------------------------------------------------------
+// Public world content: hand-authored district content moved to its real place
+// ---------------------------------------------------------------------------
+
+export const STUNT_RAMPS: StuntRamp[] = AUTHORED_STUNT_RAMPS.map((r) => ({ ...r, ...relocateCorePoint(r.x, r.z) }));
+
+export function createWorldBuildings(): BuildingCollider[] {
+  return authored_createWorldBuildings().map((b) => {
+    const cx = (b.minX + b.maxX) * 0.5;
+    const cz = (b.minZ + b.maxZ) * 0.5;
+    const p = relocateCorePoint(cx, cz);
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    if (dx === 0 && dz === 0) return b;
+    const moved: BuildingCollider = { ...b, minX: b.minX + dx, maxX: b.maxX + dx, minZ: b.minZ + dz, maxZ: b.maxZ + dz };
+    if (b.doorX !== undefined) moved.doorX = b.doorX + dx;
+    if (b.doorZ !== undefined) moved.doorZ = b.doorZ + dz;
+    return moved;
+  });
+}
+
+export function createWorldProps(): PropCollider[] {
+  return authored_createWorldProps().map((p) => ({ ...p, ...relocateCorePoint(p.x, p.z) }));
+}
+
+export function createInitialVehicles(): VehicleState[] {
+  return authored_createInitialVehicles().map((v) => ({ ...v, ...relocateCorePoint(v.x, v.z) }));
+}
+
+export function createInitialCollectibles(): CollectibleItem[] {
+  return authored_createInitialCollectibles().map((c) => ({ ...c, ...relocateCorePoint(c.x, c.z) }));
+}
+
+// ---------------------------------------------------------------------------
+// Terrain: authored rules inside the hand-built cores, generated land everywhere else
+// ---------------------------------------------------------------------------
+
+// Real mountain ranges: [latMin, latMax, lonMin, lonMax, peak height in world meters].
+// Heights follow the map's horizontal scale (1 m here ≈ 55 m in reality), capped for play.
+const MOUNTAIN_RANGES: Array<[number, number, number, number, number]> = [
+  [27, 36, 72, 97, 70], // Himalaya & Karakoram
+  [32, 40, 80, 100, 34], // Tibetan plateau rim
+  [36, 43, 68, 80, 40], // Pamir, Hindu Kush & Tian Shan
+  [44.2, 47.8, 5.5, 15.5, 38], // Alps
+  [42, 43.5, -2, 3, 24], // Pyrenees
+  [30.5, 35.5, -9, 1, 26], // Atlas
+  [38, 44, 40, 50, 30], // Caucasus & Armenian highlands
+  [27, 38, 45, 60, 20], // Zagros
+  [35, 60, -125, -104, 40], // Rockies & Coast Ranges
+  [16, 30, -108, -96, 22], // Sierra Madre
+  [-55, 10, -79, -64, 50], // Andes
+  [5, 15, 35, 42, 24], // Ethiopian highlands
+  [-4, 1, 34, 38, 30], // Kilimanjaro & Kenya highlands
+  [-31, -27, 27, 31, 18], // Drakensberg
+  [59, 70, 5, 18, 18], // Scandinavian mountains
+  [50, 65, 57, 62, 12], // Urals
+  [-38, -28, 146, 152, 14], // Great Dividing Range
+  [-46, -41, 168, 174, 28], // Southern Alps (NZ)
+  [33, 41, 135, 141, 22], // Japanese Alps
+  [6, 9, -1.5, 1, 8], // Akuapem-Togo ranges (Ghana)
+];
+
+function mountainHeightAt(x: number, z: number): number {
+  const lat = 5.556 - z / 2000;
+  const lon = -0.197 + x / 2000;
+  let peak = 0;
+  for (const [la0, la1, lo0, lo1, h] of MOUNTAIN_RANGES) {
+    if (lat < la0 - 1 || lat > la1 + 1 || lon < lo0 - 1 || lon > lo1 + 1) continue;
+    const edge = Math.min(lat - la0, la1 - lat, lon - lo0, lo1 - lon);
+    const m = smoothstep(-1, 1.2, edge) * h;
+    if (m > peak) peak = m;
+  }
+  if (peak <= 0) return 0;
+  // Ridged noise: sharp crests and valleys
+  const a = Math.sin(x * 0.0023 + Math.sin(z * 0.0017) * 2.1) * Math.cos(z * 0.0021 + Math.sin(x * 0.0013) * 1.9);
+  const b = Math.sin(x * 0.0061 - z * 0.0043) * Math.cos(z * 0.0057 + x * 0.0029);
+  const ridge = 1 - Math.abs(a);
+  const fine = 1 - Math.abs(b);
+  return peak * (0.62 * ridge * ridge + 0.28 * fine * fine * ridge + 0.1);
+}
+
+/** Rolling countryside and real mountain ranges; flat under roads, towns and along coasts. */
+function worldTerrainHeightAt(x: number, z: number): number {
+  if (cityBlockAt(x, z, CITY_FOOTPRINT_HALF + 40)) return 0.14;
+  const gap = distanceToNearestRoadEdge(x, z);
+  const flat = smoothstep(5, 42, gap);
+  if (flat <= 0) return 0.14;
+  const land = landFactorAt(x, z);
+  const inland = smoothstep(0.72, 1, land);
+  if (inland <= 0) return 0.14;
+  const rolling =
+    Math.sin(x * 0.0061 + Math.cos(z * 0.0047) * 1.7) * Math.cos(z * 0.0053 + Math.sin(x * 0.0039) * 1.3) * 0.5 + 0.5;
+  const detail = Math.sin(x * 0.031) * Math.cos(z * 0.027) * 0.3;
+  // Keep the first stretch next to a road gentle so embankments look natural
+  const shoulder = smoothstep(5, 160, gap);
+  const mountains = mountainHeightAt(x, z) * smoothstep(20, 260, gap);
+  return 0.14 + flat * inland * Math.max(0, rolling * 2.2 * (0.35 + 0.65 * shoulder) + detail + mountains);
+}
+
+export function baseTerrainHeightAt(x: number, z: number): number {
+  const src = toCoreSource(x, z);
+  return src ? authoredBaseTerrainHeightAt(src.x, src.z) : worldTerrainHeightAt(x, z);
+}
+
+export function isVoltaBridgeDeck(x: number, z: number): boolean {
+  const src = toCoreSource(x, z);
+  return src ? authoredIsVoltaBridgeDeck(src.x, src.z) : false;
+}
+
+export function isInVoltaWater(x: number, z: number): boolean {
+  const src = toCoreSource(x, z);
+  return src ? authoredIsInVoltaWater(src.x, src.z) : false;
+}
+
+export function groundHeightAt(x: number, z: number): number {
+  const src = toCoreSource(x, z);
+  if (src) return authoredGroundHeightAt(src.x, src.z, x, z);
+  const land = worldTerrainHeightAt(x, z);
+  const sea = oceanGroundAt(x, z);
+  return sea !== null ? Math.min(sea, land) : land;
+}
