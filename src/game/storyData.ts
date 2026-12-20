@@ -49,6 +49,8 @@ export const CHARACTER_PROFILES: Record<CharacterId, CharacterProfile> = {
   },
   abena: {
     id: 'abena',
+    female: true,
+    hairStyle: 'braids',
     name: 'Abena "Gold" Boateng',
     alias: 'Gold',
     role: 'Kumasi Trade Mogul',
@@ -136,6 +138,8 @@ export const CHARACTER_PROFILES: Record<CharacterId, CharacterProfile> = {
   },
   esi: {
     id: 'esi',
+    female: true,
+    hairStyle: 'long',
     name: 'Esi "Star" Osei',
     alias: 'Star',
     role: 'Ghana Free Explorer',
@@ -223,6 +227,8 @@ export const CHARACTER_PROFILES: Record<CharacterId, CharacterProfile> = {
   },
   ama: {
     id: 'ama',
+    female: true,
+    hairStyle: 'ponytail',
     name: 'Ama "Viper" Darko',
     alias: 'Viper',
     role: 'Takoradi Night Ops',

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createLandmarkMesh } from './landmarks';
+import type { LandmarkKind } from './landmarks';
 import type { BuildingCollider, ShopType, VehicleSpec, WeaponId } from './types';
 import type { WorldTextureSet } from './textures';
 
@@ -1469,6 +1471,16 @@ export interface CharacterLook {
   eyeColor?: number;
 }
 
+/** Body look for a playable character profile (female shape & hairstyle). */
+export function lookForProfile(p: { female?: boolean; hairStyle?: HairStyle; outfitStyle?: string }): CharacterLook {
+  return {
+    female: Boolean(p.female),
+    hairStyle: p.hairStyle ?? (p.female ? 'long' : 'short'),
+    height: p.female ? 0.95 : 1,
+    longSleeves: p.outfitStyle !== 'tunic' && p.outfitStyle !== 'kente-robe',
+  };
+}
+
 export function createCharacterMesh(
   shadowTex: THREE.CanvasTexture,
   shirtColor: number,
@@ -1488,9 +1500,13 @@ export function createCharacterMesh(
   const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.82 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: look.shoeColor ?? 0x2b211b, roughness: 0.5 });
   const beltMat = new THREE.MeshStandardMaterial({ color: look.beltColor ?? 0x2a1d14, roughness: 0.55, metalness: 0.1 });
-  const lipMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(skinColor).lerp(new THREE.Color(0x7f1d1d), 0.35), roughness: 0.6 });
+  const lipMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(skinColor).lerp(new THREE.Color(female ? 0x9f1239 : 0x7f1d1d), female ? 0.5 : 0.35),
+    roughness: female ? 0.35 : 0.6,
+  });
   const scleraMat = new THREE.MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.3 });
   const irisMat = new THREE.MeshStandardMaterial({ color: look.eyeColor ?? 0x2b1a10, roughness: 0.2 });
+  const lashMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.6 });
   const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.78 });
   const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.45, metalness: 0.25 });
   const headgearMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55, metalness: 0.2 });
@@ -1502,16 +1518,24 @@ export function createCharacterMesh(
   hips.position.y = 0.92;
   root.add(hips);
 
-  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(female ? 0.39 : 0.35, 0.18, 0.22), look.skirt ? shirtMat : pantsMat);
+  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(female ? 0.32 : 0.35, 0.18, female ? 0.19 : 0.22), look.skirt ? shirtMat : pantsMat);
   pelvis.position.y = -0.04;
   hips.add(pelvis);
+  if (female) {
+    // Rounded hips & seat give a feminine hourglass silhouette
+    const hipShape = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 12), look.skirt ? shirtMat : pantsMat);
+    hipShape.scale.set(1.0 * build, 0.66, 0.6);
+    hipShape.position.set(0, -0.04, -0.03);
+    hipShape.castShadow = true;
+    hips.add(hipShape);
+  }
 
   const torso = new THREE.Group();
   hips.add(torso);
 
   // Tapered torso: broad shoulders narrowing to the waist (narrower shoulders for women)
   const chest = new THREE.Mesh(
-    new THREE.CylinderGeometry(female ? 0.2 : 0.235, female ? 0.165 : 0.18, 0.52, 14),
+    new THREE.CylinderGeometry(female ? 0.185 : 0.235, female ? 0.142 : 0.18, 0.52, 14),
     shirtMat,
   );
   chest.scale.set(build, 1, 0.64 * (0.85 + build * 0.15));
@@ -1519,14 +1543,32 @@ export function createCharacterMesh(
   chest.castShadow = true;
   torso.add(chest);
 
+  if (female) {
+    // Bust, shaped under the shirt
+    for (const side of [-1, 1]) {
+      const breast = new THREE.Mesh(new THREE.SphereGeometry(0.078, 14, 10), shirtMat);
+      breast.scale.set(1.0, 0.86, 0.78);
+      breast.position.set(side * 0.068 * build, 0.335, 0.088);
+      breast.castShadow = true;
+      torso.add(breast);
+    }
+  }
   // Leather belt with a metal buckle at the waistline
-  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.37 * build, 0.045, 0.245 * (0.85 + build * 0.15)), beltMat);
+  const sash = new THREE.Mesh(new THREE.BoxGeometry((female ? 0.31 : 0.37) * build, 0.045, (female ? 0.21 : 0.245) * (0.85 + build * 0.15)), beltMat);
   sash.position.y = 0.02;
   const buckle = new THREE.Mesh(
     new THREE.BoxGeometry(0.05, 0.035, 0.01),
     new THREE.MeshStandardMaterial({ color: 0xb8b8b8, metalness: 0.85, roughness: 0.25 }),
   );
-  buckle.position.set(0, 0.02, 0.125 * (0.85 + build * 0.15));
+  buckle.position.set(0, 0.02, (female ? 0.107 : 0.125) * (0.85 + build * 0.15));
+  // Shirt button placket & hem so the top reads as clothing
+  const placket = new THREE.Mesh(
+    new THREE.BoxGeometry(0.028, 0.36, 0.006),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(shirtColor).multiplyScalar(0.78), roughness: 0.8 }),
+  );
+  placket.position.set(0, 0.24, 0.137 * (0.85 + build * 0.15));
+  placket.visible = !female;
+  torso.add(placket);
   sash.visible = !look.skirt;
   buckle.visible = !look.skirt;
   torso.add(sash, buckle);
@@ -1550,11 +1592,14 @@ export function createCharacterMesh(
 
   // Royal Kente / Tunic lower drape skirt
   const robeSkirtMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2, 0.25, 0.34, 12),
+    female
+      ? new THREE.CylinderGeometry(0.19, 0.3, 0.62, 16, 1, true)
+      : new THREE.CylinderGeometry(0.2, 0.25, 0.34, 12),
     accentMat,
   );
-  robeSkirtMesh.scale.set(1.05, 1, 0.68);
-  robeSkirtMesh.position.y = -0.08;
+  robeSkirtMesh.scale.set(1.05, 1, female ? 0.78 : 0.68);
+  robeSkirtMesh.position.y = female ? -0.22 : -0.08;
+  if (female) (robeSkirtMesh.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
   robeSkirtMesh.visible = false;
   torso.add(robeSkirtMesh);
 
@@ -1580,8 +1625,24 @@ export function createCharacterMesh(
   backpackMesh.visible = false;
   torso.add(backpackMesh);
 
-  const armorVest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.28), vestMat);
+  // Fitted plate carrier that follows the torso taper (and the bust on women)
+  const armorVest = new THREE.Mesh(
+    new THREE.CylinderGeometry(female ? 0.2 : 0.25, female ? 0.16 : 0.2, 0.4, 14),
+    vestMat,
+  );
+  armorVest.scale.set(build, 1, 0.7 * (0.85 + build * 0.15));
   armorVest.position.y = 0.27;
+  if (female) {
+    for (const side of [-1, 1]) {
+      const cup = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 9), vestMat);
+      cup.scale.set(1.0 / build, 0.86, 0.8 / (0.7 * (0.85 + build * 0.15)));
+      cup.position.set((side * 0.068 * build) / build, 0.065, 0.1 / (0.7 * (0.85 + build * 0.15)));
+      armorVest.add(cup);
+    }
+  }
+  const vestStrap = new THREE.Mesh(new THREE.BoxGeometry(female ? 0.27 : 0.34, 0.035, 0.02), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }));
+  vestStrap.position.set(0, -0.08, 0.135 / (0.7 * (0.85 + build * 0.15)));
+  armorVest.add(vestStrap);
   armorVest.visible = false;
   torso.add(armorVest);
 
@@ -1589,7 +1650,7 @@ export function createCharacterMesh(
   headGroup.position.y = 0.52;
   torso.add(headGroup);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 8), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(female ? 0.048 : 0.06, female ? 0.056 : 0.07, female ? 0.12 : 0.1, 10), skinMat);
   neck.position.y = 0.03;
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 18, 14), skinMat);
   head.scale.set(female ? 0.9 : 0.94, 1.1, 1.02);
@@ -1602,7 +1663,7 @@ export function createCharacterMesh(
   // Face: eyes (sclera + iris), brows, nose, lips and ears
   const face = new THREE.Group();
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.019, 10, 8), scleraMat);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(female ? 0.021 : 0.019, 10, 8), scleraMat);
     eye.scale.set(1.25, 0.8, 0.6);
     eye.position.set(side * 0.047, 0.168, 0.118);
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 8, 8), irisMat);
@@ -1614,17 +1675,50 @@ export function createCharacterMesh(
     ear.scale.set(0.42, 1.0, 0.72);
     ear.position.set(side * 0.128, 0.155, 0.0);
     face.add(eye, iris, brow, ear);
+    if (female) {
+      // Eyelashes, arched brows and earrings
+      const lash = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.007, 0.012), lashMat);
+      lash.position.set(side * 0.049, 0.182, 0.125);
+      lash.rotation.z = side * -0.12;
+      const lashFlick = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.006, 0.01), lashMat);
+      lashFlick.position.set(side * 0.077, 0.186, 0.118);
+      lashFlick.rotation.z = side * -0.6;
+      brow.position.y = 0.203;
+      brow.rotation.z = side * -0.18;
+      const earring = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.004, 6, 12), goldMat);
+      earring.position.set(side * 0.13, 0.112, 0.004);
+      earring.rotation.y = Math.PI / 2;
+      face.add(lash, lashFlick, earring);
+    }
   }
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.06, 6), skinMat);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(female ? 0.016 : 0.02, female ? 0.05 : 0.06, 6), skinMat);
   nose.rotation.x = -Math.PI * 0.42;
   nose.position.set(0, 0.142, 0.138);
   const nostrils = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), skinMat);
   nostrils.scale.set(1.1, 0.6, 0.7);
   nostrils.position.set(0, 0.124, 0.135);
-  const lips = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.014, 0.012), lipMat);
+  const lips = new THREE.Mesh(
+    female ? new THREE.CapsuleGeometry(0.0085, 0.036, 3, 8) : new THREE.BoxGeometry(0.052, 0.014, 0.012),
+    lipMat,
+  );
+  if (female) {
+    lips.rotation.z = Math.PI / 2;
+    lips.scale.set(1, 1, 0.75);
+  }
   lips.position.set(0, 0.093, 0.122);
   lips.name = 'lips';
   face.add(nose, nostrils, lips);
+  // Cheekbones and chin for a more sculpted face
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), skinMat);
+    cheek.scale.set(1, 0.7, 0.6);
+    cheek.position.set(side * 0.072, 0.135, 0.095);
+    face.add(cheek);
+  }
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(female ? 0.032 : 0.04, 10, 8), skinMat);
+  chin.scale.set(1.1, 0.8, 0.8);
+  chin.position.set(0, 0.06, 0.1);
+  face.add(chin);
   const hairMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
     hairMat,
@@ -1847,6 +1941,16 @@ export function createCharacterMesh(
     shoe.scale.set(1, 1, 0.85);
     shoe.position.set(0, -0.425, 0.05);
     shinPivot.add(knee, shin, sole, shoe);
+    if (female) {
+      // Slim ankle and a low block heel
+      shoe.scale.set(0.82, 0.9, 0.78);
+      sole.scale.set(0.82, 1, 0.9);
+      const heel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), sole.material);
+      heel.position.set(0, -0.455, -0.055);
+      shinPivot.add(heel);
+      sole.position.y = -0.455;
+      sole.rotation.x = -0.12;
+    }
 
     legPivot.add(shinPivot);
     hips.add(legPivot);
@@ -1959,7 +2063,8 @@ export function createCharacterMesh(
     robeSkirtMesh.visible = p.outfitStyle === 'kente-robe' || p.outfitStyle === 'tunic';
     collarMesh.visible = p.outfitStyle === 'jacket' || p.outfitStyle === 'hoodie' || p.outfitStyle === 'racing-suit';
     hairMesh.visible = !alien && p.headgear !== 'helmet' && p.headgear !== 'hood';
-    hairExtras.visible = hairMesh.visible && p.headgear !== 'cap' && p.headgear !== 'beret';
+    const longHair = hairStyle === 'ponytail' || hairStyle === 'long' || hairStyle === 'braids';
+    hairExtras.visible = hairMesh.visible && ((p.headgear !== 'cap' && p.headgear !== 'beret') || longHair);
     face.visible = !alien;
     Object.entries(headgearMeshes).forEach(([k, mesh]) => {
       mesh.visible = !alien && k === p.headgear;
@@ -2068,6 +2173,11 @@ export function createBuildingGroup(
   const cz = (b.minZ + b.maxZ) * 0.5;
   const baseY = b.baseY ?? 0;
   group.position.set(cx, baseY, cz);
+
+  if (b.style === 'landmark' && b.landmark) {
+    group.add(createLandmarkMesh(b.landmark as LandmarkKind, w, d, b.height, isSoftwareGl));
+    return group;
+  }
 
   // Helper: attach glowing green entry portal or Respray Garage bay if interactive
   const addDoorMarker = () => {

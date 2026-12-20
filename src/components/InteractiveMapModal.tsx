@@ -17,7 +17,7 @@ type MapFilterTab = 'all' | 'countries' | 'spaceports' | 'airports' | 'marinas' 
 
 const MAP_WIDTH = 920;
 const MAP_HEIGHT = 520;
-const MIN_ZOOM_EARTH = 0.0068; // Fits the whole real-geography Earth (~125 km across) on screen
+const MIN_ZOOM_EARTH = 0.0021; // Fits the whole real-geography Earth (~380 km across) on screen
 const MIN_ZOOM_MOON = 0.16;   // Fits full 2,800m Moon colony expanse
 const MAX_ZOOM = 1.45;  // City block runway & pier zoom
 
@@ -189,7 +189,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     }
 
     // 2. Tactical Sector Grid (GPS Coordinates A-F / 1-6)
-    const gridStep = zoom > 0.35 ? 250 : zoom > 0.12 ? 500 : zoom > 0.03 ? 1500 : 10000;
+    const gridStep = zoom > 0.35 ? 250 : zoom > 0.12 ? 500 : zoom > 0.03 ? 1500 : zoom > 0.008 ? 10000 : 30000;
     const minVisibleX = Math.floor((viewCenter.x - halfX / zoom) / gridStep) * gridStep;
     const maxVisibleX = Math.ceil((viewCenter.x + halfX / zoom) / gridStep) * gridStep;
     const minVisibleZ = Math.floor((viewCenter.z - halfY / zoom) / gridStep) * gridStep;
@@ -501,7 +501,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         isAirport ||
         isSpaceport ||
         isMarina ||
-        (isIntl && zoom >= 0.014) ||
+        (isIntl && (zoom >= 0.0065 || (zoom >= 0.0035 && (city as { tier?: number }).tier === 3))) ||
         (isCore && !isIntl && zoom >= 0.14) ||
         (!isCore && zoom >= 0.065);
       if (showLabel) {
@@ -596,7 +596,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.textAlign = 'center';
     ctx.fillText('N', 30, 41);
 
-    const scaleMeters = zoom > 0.45 ? 100 : zoom > 0.14 ? 500 : zoom > 0.03 ? 2000 : 10000;
+    const scaleMeters = zoom > 0.45 ? 100 : zoom > 0.14 ? 500 : zoom > 0.03 ? 2000 : zoom > 0.008 ? 10000 : 50000;
     const scalePx = scaleMeters * zoom;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 2;

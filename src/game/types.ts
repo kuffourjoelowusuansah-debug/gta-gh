@@ -87,6 +87,22 @@ export type CharacterOutfitStyle =
   | 'hoodie'
   | 'racing-suit';
 
+export interface SpaceFlightHud {
+  from: 'earth' | 'iss' | 'moon';
+  to: 'earth' | 'iss' | 'moon';
+  label: string;
+  altitudeKm: number;
+  speedKms: number;
+  progress: number;
+  remainingSec: number;
+  /** 0..1 full-screen fade (cloud deck / hatch) */
+  fade: number;
+  fadeColor: string;
+  warp: number;
+  canWarp: boolean;
+  nearBody: 'Earth' | 'Moon';
+}
+
 export interface CharacterProfile {
   id: CharacterId;
   name: string;
@@ -115,6 +131,10 @@ export interface CharacterProfile {
   startingArmor: number;
   startingCash: number;
   starterWeapon: WeaponId;
+  /** Female body shape (narrow waist, hips, bust, softer face, lashes). */
+  female?: boolean;
+  /** Hairstyle shown when no full-cover headgear is worn. */
+  hairStyle?: 'short' | 'buzz' | 'afro' | 'long' | 'ponytail' | 'bun' | 'bald' | 'braids';
 }
 
 export interface StoryChoiceOption {
@@ -318,7 +338,10 @@ export interface BuildingCollider {
     | 'alien-spire'
     | 'apartment'
     | 'townhouse'
-    | 'shops';
+    | 'shops'
+    | 'landmark';
+  /** Real-world landmark model for style 'landmark' (see landmarks.ts). */
+  landmark?: string;
   color: number;
   accentColor: number;
   label?: string;
@@ -413,6 +436,8 @@ export interface HudSnapshot {
   vehicleAutoHold: boolean;
   vehicleLandingMode: boolean;
   rocketLaunching: boolean;
+  /** Live telemetry while a rocket trip is in progress. */
+  spaceFlight: SpaceFlightHud | null;
   isSwimming: boolean;
   vehicleSirenOn: boolean;
   vehicleHeadlightsOn: boolean;

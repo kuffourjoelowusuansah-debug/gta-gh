@@ -54,7 +54,7 @@ const HOME_WZ = (HOME_REGION_BOX.maxZ - HOME_REGION_BOX.minZ) * 0.5;
 /** Buffer ring between the home region and the rest of the world (meters). */
 const HOME_GAP = 600;
 /** World scale outside Ghana: meters of world per degree of latitude/longitude. */
-export const OUTER_METERS_PER_DEGREE = 320;
+export const OUTER_METERS_PER_DEGREE = 1000;
 
 /** Project real latitude/longitude (degrees) to world X/Z (meters). North is -Z, east is +X. */
 export function geoToWorld(lat: number, lon: number): { x: number; z: number } {
@@ -234,6 +234,41 @@ export const GEO_CITIES: GeoCitySeed[] = [
   { id: 'auckland', name: 'Auckland', country: 'New Zealand', lat: -36.85, lon: 174.76, biome: 'coast', culture: 'oceania', tier: 2, color: '#14b8a6', description: 'City of sails on volcanic hills between two harbours.' },
   { id: 'port-moresby', name: 'Port Moresby', country: 'Papua New Guinea', lat: -9.44, lon: 147.18, biome: 'forest', culture: 'oceania', tier: 1, color: '#16a34a', description: 'Hilly Coral Sea capital fringed by stilt villages.' },
   { id: 'suva', name: 'Suva', country: 'Fiji', lat: -18.14, lon: 178.44, biome: 'coast', culture: 'oceania', tier: 1, color: '#22d3ee', description: 'Rainy South Pacific harbour of colonial buildings & markets.' },
+  // ---------------- More capitals & landmark cities ----------------
+  { id: 'conakry', name: 'Conakry', country: 'Guinea', lat: 9.64, lon: -13.58, biome: 'coast', culture: 'west-africa', tier: 1, color: '#16a34a', description: 'Atlantic peninsula capital of markets & palm-lined corniches.' },
+  { id: 'nouakchott', name: 'Nouakchott', country: 'Mauritania', lat: 18.08, lon: -15.98, biome: 'savanna', culture: 'north-africa', tier: 1, color: '#d97706', description: 'Saharan coastal capital where dunes meet the ocean.' },
+  { id: 'libreville', name: 'Libreville', country: 'Gabon', lat: 0.42, lon: 9.47, biome: 'forest', culture: 'west-africa', tier: 1, color: '#059669', description: 'Equatorial rainforest capital on the Gabon estuary.' },
+  { id: 'mogadishu', name: 'Mogadishu', country: 'Somalia', lat: 2.05, lon: 45.32, biome: 'coast', culture: 'east-africa', tier: 1, color: '#0ea5e9', description: 'Indian Ocean port of white-washed old town lanes.' },
+  { id: 'tripoli', name: 'Tripoli', country: 'Libya', lat: 32.89, lon: 13.19, biome: 'coast', culture: 'north-africa', tier: 1, color: '#f59e0b', description: 'Mediterranean medina beneath the Red Castle.' },
+  { id: 'agra', name: 'Agra', country: 'India', lat: 27.18, lon: 78.01, biome: 'savanna', culture: 'south-asia', tier: 2, color: '#f8fafc', description: 'Home of the white marble Taj Mahal on the Yamuna river.' },
+  { id: 'giza', name: 'Giza', country: 'Egypt', lat: 29.98, lon: 31.13, biome: 'savanna', culture: 'north-africa', tier: 2, color: '#eab308', description: 'The Great Pyramids & the Sphinx on the desert plateau.' },
+  { id: 'baghdad', name: 'Baghdad', country: 'Iraq', lat: 33.31, lon: 44.37, biome: 'savanna', culture: 'middle-east', tier: 2, color: '#ca8a04', description: 'Ancient Tigris river capital of domes and souks.' },
+  { id: 'amman', name: 'Amman', country: 'Jordan', lat: 31.95, lon: 35.93, biome: 'savanna', culture: 'middle-east', tier: 1, color: '#d6d3d1', description: 'Hillside limestone city with a Roman amphitheatre.' },
+  { id: 'ankara', name: 'Ankara', country: 'Turkey', lat: 39.93, lon: 32.86, biome: 'savanna', culture: 'middle-east', tier: 2, color: '#ef4444', description: 'Anatolian capital crowned by its old citadel.' },
+  { id: 'budapest', name: 'Budapest', country: 'Hungary', lat: 47.5, lon: 19.04, biome: 'volta', culture: 'europe', tier: 2, color: '#16a34a', description: 'Twin cities of Buda & Pest joined by Danube bridges.' },
+  { id: 'bucharest', name: 'Bucharest', country: 'Romania', lat: 44.43, lon: 26.1, biome: 'forest', culture: 'europe', tier: 2, color: '#facc15', description: 'Grand boulevards & the colossal Palace of Parliament.' },
+  { id: 'belgrade', name: 'Belgrade', country: 'Serbia', lat: 44.79, lon: 20.45, biome: 'volta', culture: 'europe', tier: 1, color: '#dc2626', description: 'Fortress city where the Sava meets the Danube.' },
+  { id: 'saint-petersburg', name: 'Saint Petersburg', country: 'Russia', lat: 59.94, lon: 30.31, biome: 'volta', culture: 'europe', tier: 2, color: '#60a5fa', description: 'Canals, palaces & white nights on the Neva.' },
+  { id: 'islamabad', name: 'Islamabad', country: 'Pakistan', lat: 33.68, lon: 73.05, biome: 'forest', culture: 'south-asia', tier: 2, color: '#16a34a', description: 'Green planned capital beneath the Margalla Hills.' },
+  { id: 'yangon', name: 'Yangon', country: 'Myanmar', lat: 16.84, lon: 96.17, biome: 'forest', culture: 'southeast-asia', tier: 2, color: '#eab308', description: 'Golden stupas & colonial streets by the river.' },
+  { id: 'phnom-penh', name: 'Phnom Penh', country: 'Cambodia', lat: 11.56, lon: 104.92, biome: 'volta', culture: 'southeast-asia', tier: 1, color: '#f59e0b', description: 'Royal palace riverfront where the Mekong meets the Tonlé Sap.' },
+  { id: 'xian', name: "Xi'an", country: 'China', lat: 34.34, lon: 108.94, biome: 'savanna', culture: 'east-asia', tier: 2, color: '#b91c1c', description: 'Ancient walled capital & gateway to the Silk Road.' },
+  { id: 'vladivostok', name: 'Vladivostok', country: 'Russia', lat: 43.12, lon: 131.89, biome: 'coast', culture: 'europe', tier: 1, color: '#38bdf8', description: 'Pacific terminus of the Trans-Siberian railway.' },
+  { id: 'novosibirsk', name: 'Novosibirsk', country: 'Russia', lat: 55.03, lon: 82.92, biome: 'forest', culture: 'europe', tier: 1, color: '#22c55e', description: 'Siberian city on the Ob river amid the taiga.' },
+  { id: 'atlanta', name: 'Atlanta', country: 'United States', lat: 33.75, lon: -84.39, biome: 'forest', culture: 'north-america', tier: 2, color: '#ef4444', description: 'Leafy southern metropolis & the world\'s busiest airport.' },
+  { id: 'dallas', name: 'Dallas', country: 'United States', lat: 32.78, lon: -96.8, biome: 'savanna', culture: 'north-america', tier: 2, color: '#3b82f6', description: 'Glass towers & freeways across the Texas plains.' },
+  { id: 'phoenix', name: 'Phoenix', country: 'United States', lat: 33.45, lon: -112.07, biome: 'savanna', culture: 'north-america', tier: 2, color: '#f97316', description: 'Sonoran desert city of saguaros & sunsets.' },
+  { id: 'new-orleans', name: 'New Orleans', country: 'United States', lat: 29.95, lon: -90.07, biome: 'volta', culture: 'north-america', tier: 1, color: '#a855f7', description: 'Jazz, balconies & the Mississippi delta.' },
+  { id: 'calgary', name: 'Calgary', country: 'Canada', lat: 51.05, lon: -114.07, biome: 'savanna', culture: 'north-america', tier: 1, color: '#dc2626', description: 'Prairie city at the foot of the Rocky Mountains.' },
+  { id: 'guatemala-city', name: 'Guatemala City', country: 'Guatemala', lat: 14.63, lon: -90.51, biome: 'forest', culture: 'latin-america', tier: 1, color: '#22c55e', description: 'Highland capital ringed by volcanoes.' },
+  { id: 'san-jose', name: 'San José', country: 'Costa Rica', lat: 9.93, lon: -84.08, biome: 'forest', culture: 'latin-america', tier: 1, color: '#16a34a', description: 'Central valley capital between cloud forests.' },
+  { id: 'santo-domingo', name: 'Santo Domingo', country: 'Dominican Republic', lat: 18.49, lon: -69.93, biome: 'coast', culture: 'latin-america', tier: 1, color: '#2563eb', description: 'Oldest colonial city of the Americas on the Caribbean.' },
+  { id: 'quito', name: 'Quito', country: 'Ecuador', lat: -0.18, lon: -78.47, biome: 'forest', culture: 'latin-america', tier: 1, color: '#eab308', description: 'Andean capital right on the equator.' },
+  { id: 'la-paz', name: 'La Paz', country: 'Bolivia', lat: -16.5, lon: -68.15, biome: 'savanna', culture: 'latin-america', tier: 1, color: '#dc2626', description: 'The world\'s highest capital, with cable-car commutes.' },
+  { id: 'asuncion', name: 'Asunción', country: 'Paraguay', lat: -25.26, lon: -57.58, biome: 'forest', culture: 'latin-america', tier: 1, color: '#2563eb', description: 'Riverside capital of colonial plazas.' },
+  { id: 'brasilia', name: 'Brasília', country: 'Brazil', lat: -15.79, lon: -47.88, biome: 'savanna', culture: 'latin-america', tier: 2, color: '#22c55e', description: 'Modernist planned capital on the cerrado plateau.' },
+  { id: 'adelaide', name: 'Adelaide', country: 'Australia', lat: -34.93, lon: 138.6, biome: 'coast', culture: 'oceania', tier: 1, color: '#ef4444', description: 'Wine-country city of parklands & beaches.' },
+  { id: 'wellington', name: 'Wellington', country: 'New Zealand', lat: -41.29, lon: 174.78, biome: 'coast', culture: 'oceania', tier: 1, color: '#0ea5e9', description: 'Windy harbour capital framed by green hills.' },
 ];
 
 export interface PlacedGeoCity extends GeoCitySeed {
@@ -502,7 +537,7 @@ export const GEO_HIGHWAYS: GeoRoad[] = buildNetwork(PLACED_GEO_CITIES);
 // ---------------------------------------------------------------------------
 
 // prettier-ignore
-const LANDMASSES_LONLAT: Array<{ name: string; pts: Array<[number, number]> }> = [
+export const LANDMASSES_LONLAT: Array<{ name: string; pts: Array<[number, number]> }> = [
   { name: 'Africa', pts: [
     [-5.8,35.8],[-7.6,33.6],[-9.6,30.4],[-12.9,27.9],[-15.9,23.7],[-17.0,20.9],[-16.0,18.1],[-17.4,14.7],[-16.7,12.5],[-13.7,9.5],[-13.2,8.5],[-10.8,6.3],[-7.5,4.4],[-4.0,5.2],
     [-3.3,4.6],[1.3,4.6],
@@ -610,10 +645,23 @@ export function isOverLand(x: number, z: number): boolean {
 // ---------------------------------------------------------------------------
 
 const LAND_CELL = 125;
-const LAND_MIN_X = -80000;
-const LAND_MAX_X = 80000;
-const LAND_MIN_Z = -40000;
-const LAND_MAX_Z = 32000;
+// Raster covers every landmass (plus a sea margin)
+const LAND_EXTENT = EARTH_LANDMASSES.reduce(
+  (b, l) => {
+    for (const [x, z] of l.ring) {
+      b.minX = Math.min(b.minX, x);
+      b.maxX = Math.max(b.maxX, x);
+      b.minZ = Math.min(b.minZ, z);
+      b.maxZ = Math.max(b.maxZ, z);
+    }
+    return b;
+  },
+  { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity },
+);
+const LAND_MIN_X = Math.floor(LAND_EXTENT.minX) - 4000;
+const LAND_MAX_X = Math.ceil(LAND_EXTENT.maxX) + 4000;
+const LAND_MIN_Z = Math.floor(LAND_EXTENT.minZ) - 4000;
+const LAND_MAX_Z = Math.ceil(LAND_EXTENT.maxZ) + 4000;
 const LAND_COLS = Math.ceil((LAND_MAX_X - LAND_MIN_X) / LAND_CELL) + 1;
 const LAND_ROWS = Math.ceil((LAND_MAX_Z - LAND_MIN_Z) / LAND_CELL) + 1;
 

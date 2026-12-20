@@ -22,6 +22,7 @@ import {
   CharacterRig,
   createBuildingGroup,
   createCharacterMesh,
+  lookForProfile,
   createCollectibleMesh,
   createInteriorStage,
   createIssStage,
@@ -109,7 +110,24 @@ import {
   WORLD_BOUNDS,
   WORLD_CITIES,
 } from './worldLogic';
-import { EARTH_LANDMASSES, HOME_REGION_BOX, landFactorAt } from './earthGeo';
+import { EARTH_LANDMASSES, GEO_CITIES, HOME_REGION_BOX, landFactorAt } from './earthGeo';
+import {
+  createSpaceScene,
+  EARTH_LANDING_LATLON,
+  flightGeometry,
+  HANDOVER_ALT_EARTH,
+  HANDOVER_ALT_MOON,
+  ISS_ALT,
+  MOON_CENTER,
+  planFlight,
+  pushTrail,
+  R_EARTH,
+  R_MOON,
+  renderSpaceScene,
+  resetTrail,
+  updateSpaceScene,
+} from './spaceFlight';
+import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './spaceFlight';
 import type { CityCulture } from './earthGeo';
 import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
 
@@ -339,6 +357,11 @@ const _projEnemyColor = new THREE.Color(0xff2244);
 
 const FIXED_DT = 1 / 60;
 
+/** Earth as seen from the lunar surface: ~2.3° wide, 48° above the horizon. */
+const MOON_SKY_EARTH_DIR = new THREE.Vector3(0.4, 0.92, 0.7).normalize();
+const MOON_SKY_EARTH_DIST = 1150;
+const MOON_SKY_EARTH_RADIUS = 23;
+
 export class GhanaWorldEngine {
   private container: HTMLElement;
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -434,6 +457,42 @@ export class GhanaWorldEngine {
   private moonEnterableMinimapCache: Array<{ x: number; z: number; shopType: ShopType; label: string }> = [];
   private spaceStars!: THREE.Points;
   private moonEarthGlobe!: THREE.Mesh;
+  private moonEarthAtmo: THREE.Mesh | null = null;
+  private spaceScene: SpaceScene | null = null;
+  private inSpaceView = false;
+  /** Dev-only: speeds up the simulation clock for automated checks. */
+  public debugTimeScale = 1;
+  public debugSpaceTrip() {
+    const t = this.spaceTrip;
+    return t ? { stage: t.stage, seg: t.segIndex, label: t.label, alt: t.altitudeKm, progress: t.elapsed / t.total } : null;
+  }
+  private spaceGeometry: FlightGeometry | null = null;
+  private spaceCraftRig: VehicleRig | null = null;
+  private spaceTrip: {
+    from: FlightBody;
+    to: FlightBody;
+    cityId?: string;
+    stage: 'local-ascent' | 'transit' | 'local-landing';
+    stageTime: number;
+    segIndex: number;
+    segTime: number;
+    segments: FlightSegment[];
+    rocketId: string | null;
+    padY: number;
+    localAscent: number;
+    localLanding: number;
+    total: number;
+    elapsed: number;
+    camYaw0: number;
+    camDist?: number;
+    fade: number;
+    fadeColor: string;
+    warp: number;
+    label: string;
+    altitudeKm: number;
+    speedKms: number;
+    prevFar: number;
+  } | null = null;
   private rocketLaunchState: {
     active: boolean;
     dest: WorldRealm;
@@ -1311,12 +1370,15 @@ export class GhanaWorldEngine {
     const mountDistSq = 440 * 440;
     const unmountDistSq = 540 * 540;
 
+    // Landmarks are visible from much further away than ordinary blocks
+    const landmarkMountSq = 1800 * 1800;
+    const landmarkUnmountSq = 2000 * 2000;
     for (const [id, group] of this.activeBuildingGroups.entries()) {
       const b = this.buildings.find((item) => item.id === id);
       if (!b) continue;
       const cx = (b.minX + b.maxX) * 0.5;
       const cz = (b.minZ + b.maxZ) * 0.5;
-      if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > unmountDistSq) {
+      if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > (b.style === 'landmark' ? landmarkUnmountSq : unmountDistSq)) {
         this.worldGroup.remove(group);
         this.activeBuildingGroups.delete(id);
       }
@@ -1326,7 +1388,7 @@ export class GhanaWorldEngine {
       if (this.activeBuildingGroups.has(b.id)) continue;
       const cx = (b.minX + b.maxX) * 0.5;
       const cz = (b.minZ + b.maxZ) * 0.5;
-      if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 <= mountDistSq) {
+      if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 <= (b.style === 'landmark' ? landmarkMountSq : mountDistSq)) {
         const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
         this.worldGroup.add(group);
         this.activeBuildingGroups.set(b.id, group);
@@ -1999,7 +2061,8 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
-  public travelToSpaceRealm(targetRealm: WorldRealm, cityId?: string) {
+  /** Instant realm switch (used internally once a flight has physically arrived). */
+  private arriveInRealmInstant(targetRealm: WorldRealm, cityId?: string) {
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
     }
@@ -2023,7 +2086,20 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  /** Menu / map / station travel: always a real rocket flight, never a teleport. */
+  public travelToSpaceRealm(targetRealm: WorldRealm, cityId?: string) {
+    this.beginSpaceTrip(targetRealm, cityId);
+  }
+
   public launchRocketTo(dest: WorldRealm) {
+    if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
+    const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+    if (!v || v.spec.spacecraftRole !== 'rocket') return;
+    if (this.spaceTrip) return;
+    this.beginSpaceTrip(dest);
+  }
+
+  private legacyLaunchRocketTo(dest: WorldRealm) {
     if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
     const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
     if (!v || v.spec.spacecraftRole !== 'rocket') return;
@@ -2042,6 +2118,357 @@ export class GhanaWorldEngine {
     const destName = dest === 'iss' ? 'ISS ORBITAL STATION' : dest === 'moon' ? 'THE MOON COLONY' : 'PLANET EARTH';
     this.stuntBanner = `IGNITION! LAUNCHING TO ${destName}...`;
     this.stuntBannerTimer = 2.8;
+    this.emitHud();
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Continuous space trips: pad → sky → space → pad, with no teleports
+  // ---------------------------------------------------------------------------
+
+  private rocketPads = new Map<string, { x: number; z: number; heading: number; realm: WorldRealm }>();
+
+  private ensureSpaceScene(): SpaceScene {
+    if (!this.spaceScene) {
+      const craft = createVehicleMesh(VEHICLE_SPECS.rocket, this.textures.contactShadowMap, this.isSoftwareGl);
+      craft.group.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.geometry instanceof THREE.PlaneGeometry) o.visible = false;
+      });
+      craft.driverHead.visible = false;
+      this.spaceCraftRig = craft;
+      this.spaceScene = createSpaceScene(this.textures, craft.group, this.isSoftwareGl);
+      this.spaceGeometry = flightGeometry();
+      // Orient the ISS: docking port (+Z) faces the incoming craft, solar truss across the orbit
+      const g = this.spaceGeometry;
+      const zAxis = g.issPrograde.clone().negate();
+      const yAxis = g.issUp.clone();
+      const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+      this.spaceScene.iss.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
+      this.spaceScene.iss.position.copy(g.issPos);
+    }
+    return this.spaceScene;
+  }
+
+  private rocketLatLon(rocketId: string | null): [number, number] {
+    const byRocket: Record<string, string> = { 'rocket-usa': 'cape-canaveral', 'rocket-paris': 'paris', 'rocket-tokyo': 'tokyo' };
+    const cityId = rocketId ? byRocket[rocketId] : undefined;
+    const geo = cityId ? GEO_CITIES.find((c) => c.id === cityId) : undefined;
+    return geo ? [geo.lat, geo.lon] : EARTH_LANDING_LATLON;
+  }
+
+  /** Put the player in the driver's seat of a rocket standing on its pad. */
+  private boardRocketOnPad(rocketId: string, altitude = 0): VehicleState | null {
+    const v = this.vehicles.find((veh) => veh.id === rocketId);
+    if (!v) return null;
+    const pad = this.rocketPads.get(rocketId);
+    if (pad) {
+      v.x = pad.x;
+      v.z = pad.z;
+      v.heading = pad.heading;
+    }
+    if (this.player.drivenVehicleId && this.player.drivenVehicleId !== v.id) {
+      const cur = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
+      if (cur) cur.isPlayerDriven = false;
+    }
+    v.destroyed = false;
+    v.health = Math.max(v.health, 100);
+    v.speed = 0;
+    v.lateralVel = 0;
+    v.y = this.activeGroundY(v.x, v.z) + altitude;
+    v.isPlayerDriven = true;
+    v.hasDriver = false;
+    this.player.drivenVehicleId = v.id;
+    this.player.x = v.x;
+    this.player.z = v.z;
+    this.player.y = v.y;
+    this.player.heading = v.heading;
+    this.playerRig.group.visible = false;
+    return v;
+  }
+
+  /** Start a real flight to `dest`. From Earth or the Moon the player boards a rocket at a spaceport. */
+  public beginSpaceTrip(dest: WorldRealm, cityId?: string) {
+    if (this.spaceTrip) return;
+    if (this.activeInterior) this.exitCurrentInterior(false);
+    this.mapOpen = false;
+    if (this.phase !== 'playing') {
+      this.phase = 'playing';
+      this.onPhaseChange('playing');
+    }
+    this.audio.unlock();
+    if (dest === this.realm) {
+      if (dest === 'moon' && cityId) this.fastTravelToCity(cityId);
+      return;
+    }
+
+    let rocket: VehicleState | null = null;
+    if (this.realm === 'earth' || this.realm === 'moon') {
+      const driven = this.player.drivenVehicleId ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) : null;
+      if (driven && driven.spec.spacecraftRole === 'rocket') {
+        rocket = driven;
+      } else {
+        // Walk-on boarding at the nearest spaceport (a ride across the same planet, not to space)
+        let best: VehicleState | null = null;
+        let bestD = Infinity;
+        for (const v of this.vehicles) {
+          if (v.spec.spacecraftRole !== 'rocket') continue;
+          const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+          if (d < bestD) {
+            bestD = d;
+            best = v;
+          }
+        }
+        if (best) {
+          rocket = this.boardRocketOnPad(best.id);
+          if (rocket) this.streamWorldAround(rocket.x, rocket.z, true);
+        }
+      }
+      if (!rocket) return;
+      rocket.y = this.activeGroundY(rocket.x, rocket.z);
+      rocket.speed = 0;
+    }
+
+    const from = this.realm as FlightBody;
+    const geo = (this.ensureSpaceScene(), this.spaceGeometry!);
+    const launchLatLon = this.rocketLatLon(rocket?.id ?? null);
+    const segments = planFlight(from, dest as FlightBody, launchLatLon, geo);
+    const localAscent = from === 'iss' ? 0 : from === 'earth' ? 12 : 9;
+    const localLanding = dest === 'iss' ? 0 : dest === 'earth' ? 14 : 11;
+    const total = localAscent + segments.reduce((a, sgm) => a + sgm.duration, 0) + localLanding;
+    this.spaceTrip = {
+      from,
+      to: dest as FlightBody,
+      cityId,
+      stage: from === 'iss' ? 'transit' : 'local-ascent',
+      stageTime: 0,
+      segIndex: 0,
+      segTime: 0,
+      segments,
+      rocketId: rocket?.id ?? null,
+      padY: rocket ? rocket.y : 0,
+      localAscent,
+      localLanding,
+      total,
+      elapsed: 0,
+      camYaw0: this.camState.yaw,
+      fade: from === 'iss' ? 1 : 0,
+      fadeColor: from === 'iss' ? '#000000' : '#ffffff',
+      warp: 1,
+      label: from === 'iss' ? 'BOARDING CREW CAPSULE' : 'IGNITION SEQUENCE',
+      altitudeKm: from === 'iss' ? ISS_ALT : 0,
+      speedKms: 0,
+      prevFar: this.camera.far,
+    };
+    this.camera.far = Math.max(this.camera.far, 9000);
+    this.camera.updateProjectionMatrix();
+    if (this.spaceTrip.stage === 'transit') this.enterTransit();
+    this.camState.trauma = 0.7;
+    this.audio.playMassiveExplosion();
+    const destName = dest === 'iss' ? 'THE INTERNATIONAL SPACE STATION' : dest === 'moon' ? 'THE MOON' : 'EARTH';
+    this.stuntBanner = from === 'iss' ? `UNDOCKING · COURSE SET FOR ${destName}` : `LIFTOFF! COURSE SET FOR ${destName}`;
+    this.stuntBannerTimer = 3;
+    this.emitHud();
+  }
+
+  private enterTransit() {
+    const trip = this.spaceTrip!;
+    const sc = this.ensureSpaceScene();
+    trip.stage = 'transit';
+    trip.segIndex = 0;
+    trip.segTime = 0;
+    resetTrail(sc);
+    this.spaceScene!.iss.visible = true;
+  }
+
+  private spaceNose = new THREE.Vector3(0, 1, 0);
+  private spacePos = new THREE.Vector3();
+
+  /** Advance the active trip. Returns true while the space scene should be rendered instead of the world. */
+  private updateSpaceTrip(dt: number): boolean {
+    const trip = this.spaceTrip;
+    if (!trip) return false;
+    const warpHeld = this.keysHeld.has('Space') || this.touchInput.gas || this.touchInput.jump;
+
+    if (trip.stage === 'local-ascent' || trip.stage === 'local-landing') {
+      const v = trip.rocketId ? this.vehicles.find((veh) => veh.id === trip.rocketId) : null;
+      if (!v) {
+        this.finishSpaceTrip(false);
+        return false;
+      }
+      trip.stageTime += dt;
+      trip.elapsed += dt;
+      const earth = this.realm === 'earth';
+      const dur = trip.stage === 'local-ascent' ? trip.localAscent : trip.localLanding;
+      const height = earth ? 1500 : 700;
+      const k = Math.min(1, trip.stageTime / dur);
+      const handoverKm = earth ? HANDOVER_ALT_EARTH : HANDOVER_ALT_MOON;
+      if (trip.stage === 'local-ascent') {
+        v.y = trip.padY + height * k * k;
+        trip.altitudeKm = handoverKm * k * k;
+        trip.speedKms = (2 * handoverKm * k) / dur;
+        trip.label = k < 0.12 ? 'LIFTOFF' : k < 0.6 ? 'CLEARING THE TOWER · PITCH PROGRAM' : earth ? 'CLIMBING THROUGH THE CLOUDS' : 'LUNAR ASCENT';
+        // Fade through the cloud deck (Earth) or a short dip (Moon) into the space view
+        trip.fade = earth ? Math.max(0, (k - 0.82) / 0.18) : Math.max(0, (k - 0.9) / 0.1);
+        trip.fadeColor = earth ? '#eef2f7' : '#000000';
+      } else {
+        const u = 1 - k;
+        v.y = trip.padY + height * u * u;
+        trip.altitudeKm = handoverKm * u * u;
+        trip.speedKms = (2 * handoverKm * u) / dur;
+        trip.label = k < 0.55 ? (earth ? 'DESCENT THROUGH THE CLOUDS' : 'TERMINAL DESCENT') : k < 0.92 ? 'LANDING BURN · LEGS DEPLOYED' : 'TOUCHDOWN';
+        trip.fade = Math.max(0, 1 - trip.stageTime / 1.1);
+      }
+      this.player.x = v.x;
+      this.player.y = v.y;
+      this.player.z = v.z;
+      this.camState.trauma = Math.min(0.55, this.camState.trauma + dt * (k < 0.25 || k > 0.75 ? 1.2 : 0.4));
+      // Exhaust plume and ground dust
+      const nearGround = v.y - trip.padY < 60;
+      for (let ex = 0; ex < (nearGround ? 6 : 3); ex++) {
+        this.spawnParticle(
+          v.x + (Math.random() - 0.5) * 1.6,
+          v.y + 0.3,
+          v.z + (Math.random() - 0.5) * 1.6,
+          (Math.random() - 0.5) * (nearGround ? 14 : 4),
+          -10 - Math.random() * 8,
+          (Math.random() - 0.5) * (nearGround ? 14 : 4),
+          ex % 3 === 0 ? 0xfef08a : ex % 3 === 1 ? 0xf97316 : earth ? 0xe2e8f0 : 0x9ca3af,
+          nearGround ? 1.6 : 1.1,
+          0.7,
+        );
+      }
+      if (k >= 1) {
+        if (trip.stage === 'local-ascent') {
+          this.enterTransit();
+          trip.fade = 1;
+        } else {
+          v.y = trip.padY;
+          this.player.y = v.y;
+          this.finishSpaceTrip(true);
+          return false;
+        }
+      }
+      return false;
+    }
+
+    // ----- Transit through space -----
+    const seg = trip.segments[trip.segIndex];
+    trip.warp = seg.warp && warpHeld ? 5 : 1;
+    trip.segTime += dt * trip.warp;
+    trip.elapsed += dt * trip.warp;
+    const t = Math.min(1, trip.segTime / seg.duration);
+    const sc = this.spaceScene!;
+    seg.pos(t, this.spacePos);
+    const ahead = seg.pos(Math.min(1, t + 0.004), new THREE.Vector3());
+    let vel = ahead.sub(this.spacePos);
+    if (vel.lengthSq() < 1e-10) vel = seg.pos(t, new THREE.Vector3()).sub(seg.pos(Math.max(0, t - 0.004), new THREE.Vector3()));
+    if (vel.lengthSq() > 1e-12) {
+      const target = vel.normalize();
+      if (seg.orient === 'retro') target.negate();
+      this.spaceNose.lerp(target, 1 - Math.exp(-dt * 3)).normalize();
+    }
+    const centerEarth = this.spacePos.length();
+    const centerMoon = this.spacePos.distanceTo(MOON_CENTER);
+    const altE = centerEarth - R_EARTH;
+    const altM = centerMoon - R_MOON;
+    trip.altitudeKm = Math.min(altE, altM);
+    trip.speedKms = seg.speed(t);
+    trip.label = seg.label;
+    if (trip.fade > 0) trip.fade = Math.max(0, trip.fade - dt / 1.2);
+
+    // Camera: chase behind the craft, orbitable by drag; pulled back in long coasts
+    const up = (altM < altE ? this.spacePos.clone().sub(MOON_CENTER) : this.spacePos.clone()).normalize();
+    let camUp = up.clone().sub(this.spaceNose.clone().multiplyScalar(up.dot(this.spaceNose)));
+    if (camUp.lengthSq() < 1e-6) camUp = new THREE.Vector3().crossVectors(this.spaceNose, new THREE.Vector3(1, 0, 0));
+    camUp.normalize();
+    const wantWide = seg.wide || this.cameraMode === 'chase-far';
+    trip.camDist = THREE.MathUtils.damp(trip.camDist ?? 0.042, wantWide ? 0.11 : 0.042, 1.2, dt);
+    const userYaw = this.camState.driveYawOffset + (this.camState.yaw - trip.camYaw0);
+    // Three-quarter chase view: behind, above and to the side so the whole rocket reads on screen
+    const sideAxis = new THREE.Vector3().crossVectors(this.spaceNose, camUp).normalize();
+    const offset = this.spaceNose
+      .clone()
+      .multiplyScalar(-trip.camDist * 0.55)
+      .addScaledVector(camUp, trip.camDist * (0.35 + this.camState.pitchOffset))
+      .addScaledVector(sideAxis, trip.camDist * 0.75);
+    offset.applyAxisAngle(this.spaceNose, userYaw);
+    const shake = seg.burn ? 0.00012 : 0;
+    offset.x += (Math.random() - 0.5) * shake;
+    offset.y += (Math.random() - 0.5) * shake;
+    updateSpaceScene(sc, this.spacePos, this.spaceNose, offset, camUp, this.camera.fov, this.camera.aspect, this.elapsedSec);
+
+    // Engine flame, plasma, contrail
+    const flame = this.spaceCraftRig?.flameCone;
+    if (flame) {
+      flame.visible = seg.burn;
+      const vac = THREE.MathUtils.clamp(altE / 80, 0, 1);
+      flame.scale.set(0.9 + Math.random() * 0.25 + vac * 1.4, 0.85 + Math.random() * 0.55 + vac * 0.8, 0.9 + Math.random() * 0.25 + vac * 1.4);
+    }
+    const plasma = seg.plasma ? seg.plasma(t) : 0;
+    (sc.plasma.material as THREE.MeshBasicMaterial).opacity = plasma * (0.55 + Math.random() * 0.25);
+    sc.plasma.position.set(0, -0.002, 0);
+    if (altE < 70 && seg.burn) pushTrail(sc, this.spacePos);
+    sc.trail.visible = altE < 90;
+
+    if (t >= 1) {
+      trip.segIndex++;
+      trip.segTime = 0;
+      if (trip.segIndex >= trip.segments.length) {
+        this.arriveFromTransit();
+        return trip.to === 'iss' ? false : false;
+      }
+    }
+    return true;
+  }
+
+  private arriveFromTransit() {
+    const trip = this.spaceTrip!;
+    if (trip.to === 'iss') {
+      this.switchRealm('iss');
+      this.finishSpaceTrip(true);
+      return;
+    }
+    this.switchRealm(trip.to, trip.to === 'earth' ? 'kotoka-spaceport' : trip.cityId);
+    const padRocket = trip.to === 'earth' ? 'rocket-kotoka' : 'rocket-moon-return';
+    const height = trip.to === 'earth' ? 1500 : 700;
+    const v = this.boardRocketOnPad(padRocket, 0);
+    if (!v) {
+      this.finishSpaceTrip(false);
+      return;
+    }
+    trip.padY = v.y;
+    v.y = trip.padY + height;
+    this.player.y = v.y;
+    trip.rocketId = v.id;
+    trip.stage = 'local-landing';
+    trip.stageTime = 0;
+    trip.fade = 1;
+    trip.fadeColor = trip.to === 'earth' ? '#eef2f7' : '#000000';
+    this.camera.far = Math.max(this.camera.far, 9000);
+    this.camera.updateProjectionMatrix();
+    if (trip.to === 'earth') this.streamWorldAround(v.x, v.z, true);
+    this.camState.yaw = v.heading;
+    this.camState.driveYawOffset = 0;
+    this.snapCameraBehindPlayer();
+  }
+
+  private finishSpaceTrip(arrived: boolean) {
+    const trip = this.spaceTrip;
+    if (!trip) return;
+    this.spaceTrip = null;
+    this.camera.far = trip.prevFar;
+    this.camera.updateProjectionMatrix();
+    if (!arrived) return;
+    this.audio.playPickup();
+    if (trip.to === 'iss') {
+      this.stuntBanner = 'DOCKED · WELCOME ABOARD THE INTERNATIONAL SPACE STATION';
+    } else if (trip.to === 'moon') {
+      this.stuntBanner = 'TOUCHDOWN · WELCOME TO THE MOON (PRESS F TO STEP OUT)';
+    } else {
+      this.stuntBanner = 'TOUCHDOWN · WELCOME HOME TO ACCRA, GHANA (PRESS F TO STEP OUT)';
+    }
+    this.stuntBannerTimer = 4;
+    this.snapCameraBehindPlayer();
     this.emitHud();
   }
 
@@ -2179,7 +2606,9 @@ export class GhanaWorldEngine {
         this.exitCurrentInterior(false);
       }
       if (this.realm !== 'moon') {
-        this.switchRealm('moon', moonCity.id);
+        // Getting to the Moon means flying there
+        this.beginSpaceTrip('moon', moonCity.id);
+        return;
       } else {
         const my = moonGroundHeightAt(moonCity.x, moonCity.z + 10);
         if (this.player.drivenVehicleId) {
@@ -2258,13 +2687,48 @@ export class GhanaWorldEngine {
 
   private applyCharacterAppearance(charId: CharacterId) {
     const profile = CHARACTER_PROFILES[charId];
+    const prev = CHARACTER_PROFILES[this.characterId];
     this.characterId = charId;
-    this.playerRig?.applyProfile(profile);
+    if (!this.playerRig) return;
+    const bodyChanged =
+      Boolean(prev?.female) !== Boolean(profile.female) ||
+      prev?.hairStyle !== profile.hairStyle ||
+      prev?.outfitStyle !== profile.outfitStyle;
+    if (bodyChanged) {
+      // Rebuild the rig so body shape (hips, bust, face, hair) matches the new character
+      const old = this.playerRig;
+      const fresh = this.createPlayerRig(charId);
+      fresh.group.position.copy(old.group.position);
+      fresh.group.rotation.copy(old.group.rotation);
+      fresh.group.visible = old.group.visible;
+      old.group.parent?.add(fresh.group);
+      old.group.removeFromParent();
+      this.playerRig = fresh;
+      return;
+    }
+    this.playerRig.applyProfile(profile);
+  }
+
+  private createPlayerRig(charId: CharacterId): CharacterRig {
+    const profile = CHARACTER_PROFILES[charId];
+    const rig = createCharacterMesh(
+      this.textures.contactShadowMap,
+      profile.shirtColor,
+      profile.pantsColor,
+      profile.skinColor,
+      profile.hairColor,
+      profile.hasSunglasses,
+      profile.accentColor,
+      lookForProfile(profile),
+    );
+    rig.applyProfile(profile);
+    rig.setWeapon(this.currentWeapon);
+    rig.armorVest.visible = this.player.armor > 0;
+    return rig;
   }
 
   public selectCharacter(charId: CharacterId, restartStory = true) {
     const profile = CHARACTER_PROFILES[charId];
-    this.characterId = charId;
     this.applyCharacterAppearance(charId);
     if (restartStory) {
       this.startLifePath(profile.lifePathId, charId);
@@ -2759,24 +3223,15 @@ export class GhanaWorldEngine {
   }
 
   private buildActors() {
-    const profile = CHARACTER_PROFILES[this.characterId];
-    this.playerRig = createCharacterMesh(
-      this.textures.contactShadowMap,
-      profile.shirtColor,
-      profile.pantsColor,
-      profile.skinColor,
-      profile.hairColor,
-      profile.hasSunglasses,
-      profile.accentColor,
-    );
-    this.playerRig.applyProfile(profile);
-    this.playerRig.setWeapon(this.currentWeapon);
-    this.playerRig.armorVest.visible = this.player.armor > 0;
+    this.playerRig = this.createPlayerRig(this.characterId);
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
     this.playerRig.group.rotation.y = this.player.heading;
     this.scene.add(this.playerRig.group);
 
     this.vehicles = createInitialVehicles();
+    for (const v of this.vehicles) {
+      if (v.spec.spacecraftRole === 'rocket') this.rocketPads.set(v.id, { x: v.x, z: v.z, heading: v.heading, realm: 'earth' });
+    }
     for (const v of this.vehicles) {
       const rig = createVehicleMesh(v.spec, this.textures.contactShadowMap, this.isSoftwareGl);
       rig.group.position.set(v.x, v.y, v.z);
@@ -3117,12 +3572,19 @@ export class GhanaWorldEngine {
       }));
 
     // Broad cratered lunar plain + 1000m high-detail sculpted lunar terrain
-    const moonBaseGeo = new THREE.PlaneGeometry(3600, 3600, 1, 1);
+    // Wide enough that the horizon has no edge when descending from orbit
+    const moonBaseGeo = new THREE.PlaneGeometry(26000, 26000, 1, 1);
     moonBaseGeo.rotateX(-Math.PI / 2);
+    const moonBaseMap = this.textures.moonSurfaceMap.clone();
+    moonBaseMap.repeat.set(16 * (26000 / 3600), 16 * (26000 / 3600));
+    moonBaseMap.needsUpdate = true;
+    const moonBaseBump = this.textures.moonBumpMap.clone();
+    moonBaseBump.repeat.copy(moonBaseMap.repeat);
+    moonBaseBump.needsUpdate = true;
     const moonBaseMat = new THREE.MeshStandardMaterial({
       color: 0xb8c2cf,
-      map: this.textures.moonSurfaceMap,
-      bumpMap: this.textures.moonBumpMap,
+      map: moonBaseMap,
+      bumpMap: moonBaseBump,
       bumpScale: 0.25,
       roughness: 0.94,
     });
@@ -3147,7 +3609,7 @@ export class GhanaWorldEngine {
 
     // Planet Earth hanging magnificently in the black lunar sky!
     this.moonEarthGlobe = new THREE.Mesh(
-      new THREE.SphereGeometry(88, 36, 24),
+      new THREE.SphereGeometry(MOON_SKY_EARTH_RADIUS, 48, 32),
       new THREE.MeshStandardMaterial({
         map: this.textures.earthGlobeMap,
         roughness: 0.62,
@@ -3156,9 +3618,10 @@ export class GhanaWorldEngine {
         fog: false,
       }),
     );
-    this.moonEarthGlobe.position.set(125, 165, 670);
+    // Earth is a sky object: it follows the camera so it always stays at sky distance
+    this.moonEarthGlobe.position.copy(MOON_SKY_EARTH_DIR).multiplyScalar(MOON_SKY_EARTH_DIST);
     const moonEarthAtmo = new THREE.Mesh(
-      new THREE.RingGeometry(90, 99, 48),
+      new THREE.RingGeometry(MOON_SKY_EARTH_RADIUS * 1.01, MOON_SKY_EARTH_RADIUS * 1.12, 48),
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
@@ -3170,6 +3633,7 @@ export class GhanaWorldEngine {
     );
     moonEarthAtmo.position.copy(this.moonEarthGlobe.position);
     moonEarthAtmo.lookAt(0, 0, 0);
+    this.moonEarthAtmo = moonEarthAtmo;
     this.moonGroup.add(this.moonEarthGlobe, moonEarthAtmo);
 
     // Lunar rover causeways
@@ -3270,6 +3734,9 @@ export class GhanaWorldEngine {
 
     // Lunar Rovers, Alien Saucers (UFOs), and Tycho Return Rocket
     this.moonVehicles = createMoonVehicles();
+    for (const v of this.moonVehicles) {
+      if (v.spec.spacecraftRole === 'rocket') this.rocketPads.set(v.id, { x: v.x, z: v.z, heading: v.heading, realm: 'moon' });
+    }
     for (const v of this.moonVehicles) {
       const rig = createVehicleMesh(v.spec, this.textures.contactShadowMap, this.isSoftwareGl);
       rig.group.position.set(v.x, v.y, v.z);
@@ -4787,7 +5254,7 @@ export class GhanaWorldEngine {
   private getPlayerWorldFocus(): THREE.Vector3 {
     if (this.player.drivenVehicleId) {
       const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
-      if (v) return _v3A.set(v.x, v.y + 1.1, v.z);
+      if (v) return _v3A.set(v.x, v.y + (this.spaceTrip && v.spec.spacecraftRole === 'rocket' ? 9 : 1.1), v.z);
     }
     return _v3A.set(this.player.x, this.player.y + 1.35, this.player.z);
   }
@@ -5020,7 +5487,7 @@ export class GhanaWorldEngine {
     }
 
     // One-shot keys + Gamepad edge actions
-    if (this.justPressed.has('KeyF') || gpIntent.enterVehiclePressed) {
+    if ((this.justPressed.has('KeyF') || gpIntent.enterVehiclePressed) && !this.spaceTrip) {
       this.audio.unlock();
       this.tryToggleVehicle();
     }
@@ -5124,7 +5591,9 @@ export class GhanaWorldEngine {
         activeDriven.pitchAngle = 0;
         activeDriven.rollAngle = 0;
 
-        if (this.rocketLaunchState?.active && this.rocketLaunchState.vehicleId === activeDriven.id) {
+        if (this.spaceTrip) {
+          // Position is flown by the space-trip autopilot (updateSpaceTrip)
+        } else if (this.rocketLaunchState?.active && this.rocketLaunchState.vehicleId === activeDriven.id) {
           this.rocketLaunchState.timer -= dt;
           activeDriven.y += 28 * dt;
           this.camState.trauma = Math.min(1, this.camState.trauma + dt * 1.4);
@@ -5151,7 +5620,7 @@ export class GhanaWorldEngine {
         } else {
           activeDriven.y = this.activeGroundY(activeDriven.x, activeDriven.z);
           if (this.keysHeld.has('Space') || this.touchInput.gas || this.touchInput.jump || gpIntent.handbrake) {
-            this.launchRocketTo(this.realm === 'moon' ? 'earth' : 'iss');
+            this.launchRocketTo(this.realm === 'moon' ? 'earth' : 'moon');
           }
         }
         this.player.x = activeDriven.x;
@@ -7162,6 +7631,11 @@ export class GhanaWorldEngine {
     } else if (this.realm === 'moon') {
       if (this.moonEarthGlobe) {
         this.moonEarthGlobe.rotation.y += dt * 0.018;
+        this.moonEarthGlobe.position.copy(this.camera.position).addScaledVector(MOON_SKY_EARTH_DIR, MOON_SKY_EARTH_DIST);
+        if (this.moonEarthAtmo) {
+          this.moonEarthAtmo.position.copy(this.moonEarthGlobe.position);
+          this.moonEarthAtmo.lookAt(this.camera.position);
+        }
       }
       if (this.spaceStars) {
         this.spaceStars.position.copy(this.camera.position);
@@ -7359,7 +7833,8 @@ export class GhanaWorldEngine {
         }
         if (rig.flameCone) {
           const burning = Boolean(
-            this.rocketLaunchState?.active && this.rocketLaunchState.vehicleId === v.id,
+            (this.rocketLaunchState?.active && this.rocketLaunchState.vehicleId === v.id) ||
+              (this.spaceTrip && this.spaceTrip.stage !== 'transit' && this.spaceTrip.rocketId === v.id),
           );
           rig.flameCone.visible = burning;
           if (burning) {
@@ -7493,8 +7968,8 @@ export class GhanaWorldEngine {
       }
       targetYaw = activeDriven.heading + this.camState.driveYawOffset;
       if (activeDriven.spec.spacecraftRole === 'rocket') {
-        dist = isShortLandscape ? 16.5 : 19.5;
-        height = isShortLandscape ? 6.5 : 7.8;
+        dist = this.spaceTrip ? 52 : isShortLandscape ? 16.5 : 19.5;
+        height = this.spaceTrip ? 2 : isShortLandscape ? 6.5 : 7.8;
         targetYaw = activeDriven.heading + 0.65;
       } else if (activeDriven.spec.spacecraftRole === 'ufo') {
         dist = isShortLandscape ? 8.2 : 9.5;
@@ -7827,7 +8302,30 @@ export class GhanaWorldEngine {
       vehicleIsWatercraft: Boolean(activeDriven?.spec.isWatercraft),
       vehicleIsSpacecraft: Boolean(activeDriven?.spec.isSpacecraft),
       vehicleSpacecraftRole: activeDriven?.spec.spacecraftRole ?? null,
-      rocketLaunching: Boolean(this.rocketLaunchState?.active),
+      rocketLaunching: Boolean(this.rocketLaunchState?.active || this.spaceTrip),
+      spaceFlight: this.spaceTrip
+        ? {
+            from: this.spaceTrip.from,
+            to: this.spaceTrip.to,
+            label: this.spaceTrip.label,
+            altitudeKm: this.spaceTrip.altitudeKm,
+            speedKms: this.spaceTrip.speedKms,
+            progress: Math.min(1, this.spaceTrip.elapsed / this.spaceTrip.total),
+            remainingSec: Math.max(0, this.spaceTrip.total - this.spaceTrip.elapsed),
+            fade: this.spaceTrip.fade,
+            fadeColor: this.spaceTrip.fadeColor,
+            warp: this.spaceTrip.warp,
+            canWarp: this.spaceTrip.stage === 'transit' && Boolean(this.spaceTrip.segments[this.spaceTrip.segIndex]?.warp),
+            nearBody:
+              this.spaceTrip.stage === 'transit'
+                ? this.spacePos.distanceTo(MOON_CENTER) - R_MOON < this.spacePos.length() - R_EARTH
+                  ? 'Moon'
+                  : 'Earth'
+                : this.realm === 'moon'
+                  ? 'Moon'
+                  : 'Earth',
+          }
+        : null,
       vehicleAltitudeMeters: activeDriven?.spec.isAircraft
         ? Math.max(0, Math.round(activeDriven.y - Math.max(0, this.activeGroundY(activeDriven.x, activeDriven.z))))
         : 0,
@@ -8043,13 +8541,25 @@ export class GhanaWorldEngine {
     const now = performance.now();
     const rawDt = (now - this.lastTimeMs) * 0.001;
     this.lastTimeMs = now;
-    const dt = Math.min(rawDt, 0.05);
+    const dt = Math.min(rawDt, 0.05) * this.debugTimeScale;
 
     this.pollGamepadInputs();
 
     if (this.phase !== 'paused' && this.phase !== 'story-choice' && this.phase !== 'gameover') {
       this.elapsedSec += dt;
-      if (this.phase === 'playing') {
+      if (this.phase === 'playing' && this.spaceTrip) {
+        this.inSpaceView = this.updateSpaceTrip(dt);
+      } else {
+        this.inSpaceView = false;
+      }
+      if (this.phase === 'playing' && this.inSpaceView) {
+        this.audio.updateContinuous(true, this.spaceTrip?.segments[this.spaceTrip.segIndex]?.burn ? 1 : 0.15, false, 0, false, this.elapsedSec);
+        this.hudAccumSec += dt;
+        if (this.hudAccumSec >= 0.08) {
+          this.hudAccumSec = 0;
+          this.emitHud();
+        }
+      } else if (this.phase === 'playing') {
         this.simAccumSec = Math.min(this.simAccumSec + dt, FIXED_DT * 4);
         while (this.simAccumSec >= FIXED_DT) {
           this.stepSimulation(FIXED_DT);
@@ -8071,7 +8581,7 @@ export class GhanaWorldEngine {
           }
         }
       }
-      this.updateSceneVisuals(dt);
+      if (!this.inSpaceView) this.updateSceneVisuals(dt);
     } else {
       this.audio.updateContinuous(false, 0, false, 0, true, this.elapsedSec);
       if (this.physicalGamepad.connected) {
@@ -8083,7 +8593,11 @@ export class GhanaWorldEngine {
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.inSpaceView && this.spaceScene) {
+      renderSpaceScene(this.renderer, this.spaceScene);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);

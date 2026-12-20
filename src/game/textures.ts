@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawEarthClouds, drawEarthSurface } from './earthTexture';
 
 export interface WorldTextureSet {
   asphaltMap: THREE.CanvasTexture;
@@ -28,6 +29,10 @@ export interface WorldTextureSet {
   moonBumpMap: THREE.CanvasTexture;
   solarPanelMap: THREE.CanvasTexture;
   earthGlobeMap: THREE.CanvasTexture;
+  /** Real-continent planet surface without clouds (2048x1024 equirectangular). */
+  earthSurfaceMap: THREE.CanvasTexture;
+  /** Transparent cloud layer for the planet. */
+  earthCloudsMap: THREE.CanvasTexture;
   issMetalMap: THREE.CanvasTexture;
   /** Residential facade: 4 bays x 4 floors (one tile = 12 m wide x 12 m tall). Neutral, tint with material colour. */
   facadeMap: THREE.CanvasTexture;
@@ -557,43 +562,20 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   solCtx.strokeRect(2, 2, 252, 252);
   const solarPanelMap = configureTex(new THREE.CanvasTexture(solC), true, maxAniso, 4, 2);
 
-  // 15. Orbital Planet Earth Texture (Oceans, Continents, Swirling Clouds)
+  // 15. Planet Earth textures drawn from real continent outlines (surface, clouds, composite)
+  const [surfC, surfCtx] = makeCanvas(2048, 1024);
+  drawEarthSurface(surfCtx, 2048, 1024);
+  const [cloudC, cloudCtx] = makeCanvas(2048, 1024);
+  drawEarthClouds(cloudCtx, 2048, 1024);
   const [ethC, ethCtx] = makeCanvas(1024, 512);
-  const oceanGrad = ethCtx.createLinearGradient(0, 0, 0, 512);
-  oceanGrad.addColorStop(0, '#1e40af');
-  oceanGrad.addColorStop(0.5, '#0369a1');
-  oceanGrad.addColorStop(1, '#1e3a8a');
-  ethCtx.fillStyle = oceanGrad;
-  ethCtx.fillRect(0, 0, 1024, 512);
-  // Continents blobs (Africa, Americas, Eurasia, Australia)
-  const drawLand = (cx: number, cy: number, rx: number, ry: number, col: string) => {
-    ethCtx.fillStyle = col;
-    ethCtx.beginPath();
-    ethCtx.ellipse(cx, cy, rx, ry, 0.18, 0, Math.PI * 2);
-    ethCtx.fill();
-  };
-  drawLand(530, 270, 82, 115, '#15803d'); // Africa
-  drawLand(525, 195, 72, 42, '#ca8a04'); // Sahara
-  drawLand(520, 125, 95, 48, '#166534'); // Europe
-  drawLand(740, 160, 145, 78, '#166534'); // Asia
-  drawLand(840, 355, 58, 42, '#b45309'); // Australia
-  drawLand(250, 165, 95, 68, '#15803d'); // North America
-  drawLand(305, 325, 54, 90, '#166534'); // South America
-  // Polar ice caps
-  ethCtx.fillStyle = '#f8fafc';
-  ethCtx.fillRect(0, 0, 1024, 34);
-  ethCtx.fillRect(0, 476, 1024, 36);
-  // Swirling white cloud bands
-  for (let i = 0; i < 160; i++) {
-    const cx = Math.random() * 1024;
-    const cy = 35 + Math.random() * 440;
-    const rx = 20 + Math.random() * 68;
-    const ry = 5 + Math.random() * 14;
-    ethCtx.fillStyle = `rgba(255, 255, 255, ${(0.22 + Math.random() * 0.34).toFixed(2)})`;
-    ethCtx.beginPath();
-    ethCtx.ellipse(cx, cy, rx, ry, (Math.random() - 0.5) * 0.4, 0, Math.PI * 2);
-    ethCtx.fill();
-  }
+  ethCtx.drawImage(surfC, 0, 0, 1024, 512);
+  ethCtx.globalAlpha = 0.85;
+  ethCtx.drawImage(cloudC, 0, 0, 1024, 512);
+  ethCtx.globalAlpha = 1;
+  const earthSurfaceMap = configureTex(new THREE.CanvasTexture(surfC), true, maxAniso, 1, 1);
+  earthSurfaceMap.wrapT = THREE.ClampToEdgeWrapping;
+  const earthCloudsMap = configureTex(new THREE.CanvasTexture(cloudC), true, maxAniso, 1, 1);
+  earthCloudsMap.wrapT = THREE.ClampToEdgeWrapping;
   const earthGlobeMap = configureTex(new THREE.CanvasTexture(ethC), true, maxAniso, 1, 1);
 
   // 16. ISS / Spacecraft Titanium Hull Plating
@@ -748,6 +730,8 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
     moonBumpMap,
     solarPanelMap,
     earthGlobeMap,
+    earthSurfaceMap,
+    earthCloudsMap,
     issMetalMap,
     facadeMap,
     facadeEmissive,
@@ -782,6 +766,8 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
       moonBumpMap.dispose();
       solarPanelMap.dispose();
       earthGlobeMap.dispose();
+      earthSurfaceMap.dispose();
+      earthCloudsMap.dispose();
       issMetalMap.dispose();
       facadeMap.dispose();
       facadeEmissive.dispose();

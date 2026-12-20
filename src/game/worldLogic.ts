@@ -1,3 +1,4 @@
+import { LANDMARKS } from './landmarks';
 import type {
   BuildingCollider,
   CityTeleportTarget,
@@ -1805,8 +1806,24 @@ export function createWorldBuildings(): BuildingCollider[] {
       doorZ: cz - 54,
     });
 
-    // 3. Central Market Hall or Skyscraper
-    addB({
+    // 3. Real-world landmark (Eiffel Tower, Big Ben, ...) or Central Market Hall / Skyscraper
+    const landmark = LANDMARKS.find((l) => l.cityId === city.id);
+    if (landmark) {
+      addB({
+        id: `${city.id}-landmark`,
+        minX: cx + 22,
+        maxX: cx + 76,
+        minZ: cz + 24,
+        maxZ: cz + 78,
+        baseY: bY,
+        height: landmark.height,
+        style: 'landmark',
+        landmark: landmark.kind,
+        color: 0xe7dcc4,
+        accentColor: 0xeab308,
+        label: `${landmark.name} · ${city.name}`,
+      });
+    } else addB({
       id: `${city.id}-center`,
       minX: cx + 22,
       maxX: cx + 76,

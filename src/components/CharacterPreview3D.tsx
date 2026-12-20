@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CharacterRig, createCharacterMesh } from '../game/models';
+import { CharacterRig, createCharacterMesh, lookForProfile } from '../game/models';
 import type { CharacterProfile, WeaponId } from '../game/types';
 
 interface CharacterPreview3DProps {
@@ -158,6 +158,7 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
       profile.hairColor,
       profile.hasSunglasses,
       profile.accentColor,
+      lookForProfile(profile),
     );
     rig.applyProfile(profile);
     // Hide the terrain-height contact disc so feet sit flush on studio pedestal
@@ -291,9 +292,10 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
       }
       rigRef.current = null;
     };
-    // Mount WebGL studio once; dynamic character/weapon updates happen via the effect below
+    // Rebuild the studio when the body shape changes (female/male, hairstyle);
+    // colour/weapon updates happen via the effect below
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [Boolean(profile.female), profile.hairStyle ?? '', profile.outfitStyle]);
 
   useEffect(() => {
     const rig = rigRef.current;

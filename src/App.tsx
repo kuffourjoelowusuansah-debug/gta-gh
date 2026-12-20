@@ -39,6 +39,7 @@ const INITIAL_HUD: HudSnapshot = {
   vehicleIsSpacecraft: false,
   vehicleSpacecraftRole: null,
   rocketLaunching: false,
+  spaceFlight: null,
   vehicleAltitudeMeters: 0,
   vehicleAutoHold: true,
   vehicleLandingMode: false,
@@ -247,6 +248,7 @@ export default function App() {
       autostart ? 'playing' : 'title',
     );
     engineRef.current = engine;
+    if (import.meta.env.DEV) (window as unknown as { __engine?: GhanaWorldEngine }).__engine = engine;
 
     return () => {
       engine.dispose();
@@ -326,27 +328,8 @@ export default function App() {
   };
 
   const handleTravelSpace = (dest: WorldRealm, cityId?: string) => {
-    const moonTarget = cityId ? MOON_CITIES.find((c) => c.id === cityId) : undefined;
-    const meta =
-      dest === 'iss'
-        ? {
-            title: 'Docking at Orbital ISS Station',
-            subtitle: 'Low-Earth Orbit · 408km Above Planet Earth',
-            backdrop: 'space' as LoaderBackdropKind,
-          }
-        : dest === 'moon'
-          ? {
-              title: moonTarget ? `Landing at ${moonTarget.name}` : 'Landing on The Moon',
-              subtitle: '0.16g Lunar Surface · Rovers, Alien Citadel & Bio-Domes',
-              backdrop: 'space' as LoaderBackdropKind,
-            }
-          : {
-              title: 'Re-Entering Earth Atmosphere',
-              subtitle: 'Returning to Planetary Surface & Open World Traffic',
-              backdrop: 'city' as LoaderBackdropKind,
-            };
-
-    runWithTransitionLoader(meta, () => engineRef.current?.travelToSpaceRealm(dest, cityId));
+    // Space travel is always flown in real time (launch, coast, landing) — no loading screen teleport
+    engineRef.current?.travelToSpaceRealm(dest, cityId);
   };
 
   const handleLaunchRocket = (dest: WorldRealm) => {

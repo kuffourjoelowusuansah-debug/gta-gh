@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { LocationToast, SpaceFlightHud } from './SpaceFlightHud';
 import {
   Anchor,
   Camera,
@@ -329,8 +330,8 @@ const MinimapRadar: React.FC<{
 
   return (
     <div
-      className={`relative rounded-xl overflow-hidden border-2 border-amber-400/45 bg-[#101218] shadow-xl ${
-        compact ? 'w-[72px] h-[72px] landscape:w-[64px] landscape:h-[64px]' : 'w-[148px] h-[148px]'
+      className={`relative rounded-full overflow-hidden border-[3px] border-black/55 ring-1 ring-white/25 bg-[#101218] shadow-[0_6px_24px_rgba(0,0,0,0.55)] ${
+        compact ? 'w-[76px] h-[76px] landscape:w-[66px] landscape:h-[66px]' : 'w-[168px] h-[168px]'
       }`}
     >
       <canvas
@@ -340,9 +341,10 @@ const MinimapRadar: React.FC<{
         className="block w-full h-full"
         aria-label="Open World Radar Minimap"
       />
-      <div className="absolute top-1 left-1.5 text-[9px] font-bold tracking-wider text-amber-300 uppercase pointer-events-none">
+      <div className="absolute top-1 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-black/70 text-[9px] leading-4 text-center font-bold text-white pointer-events-none">
         N
       </div>
+      <div className="absolute inset-0 rounded-full pointer-events-none shadow-[inset_0_0_18px_rgba(0,0,0,0.7)]" />
     </div>
   );
 };
@@ -393,6 +395,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const speedPct = Math.min(100, Math.round((hud.speedMph / 135) * 100));
   const lifePct = Math.max(0, Math.min(100, Math.round((hud.health / Math.max(1, hud.maxHealth)) * 100)));
   const gamepadActive = showDesktopGamepad || hud.gamepad.connected;
+  const flying = Boolean(hud.spaceFlight);
 
   return (
     <div className="absolute inset-0 z-10 pointer-events-none select-none">
@@ -427,7 +430,13 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
+      {hud.spaceFlight && hud.phase === 'playing' && <SpaceFlightHud flight={hud.spaceFlight} touch={showTouchControls} />}
+      {!flying && hud.phase === 'playing' && (
+        <LocationToast district={hud.district} country={hud.country} touch={showTouchControls} />
+      )}
+
       {/* Minimap + Explicit Player LIFE Bar */}
+      {!flying && (
       <div
         className={`absolute flex flex-col gap-1 ${
           showTouchControls
@@ -440,13 +449,13 @@ export const GameHud: React.FC<GameHudProps> = ({
         <MinimapRadar minimap={hud.minimap} realm={hud.realm} compact={showTouchControls} />
         <div
           data-testid="player-life-panel"
-          className={`px-1.5 py-1 rounded-lg bg-[#101218]/94 border border-amber-400/35 shadow-lg flex flex-col gap-1 ${
-            showTouchControls ? 'w-[72px] landscape:w-[64px]' : 'w-[148px]'
+          className={`px-1 py-0.5 flex flex-col gap-1 ${
+            showTouchControls ? 'w-[76px] landscape:w-[66px]' : 'w-[168px]'
           }`}
         >
           <div className="flex items-center justify-between text-[9px] md:text-[10px] font-bold leading-none">
-            <span className="text-rose-400 tracking-wider">LIFE</span>
-            <span className="font-mono-tabular text-white">{hud.health}</span>
+            <span className="text-white/85 tracking-[0.2em] hud-shadow">HEALTH</span>
+            <span className="font-mono-tabular text-white hud-shadow">{hud.health}</span>
           </div>
           <div
             className="relative h-2 rounded-full bg-black/70 overflow-hidden border border-white/15"
@@ -480,8 +489,10 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
+      )}
+
       {/* Mission Banner (Hidden on mobile while TutorialOverlay uses this exact slot so they never stack!) */}
-      {(!showTouchControls || !tutorialActive) && (
+      {!flying && (!showTouchControls || !tutorialActive) && (
         <div
           data-testid="story-tracker"
           className={`absolute ${
@@ -490,7 +501,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               : 'top-5 left-6 max-w-sm'
           }`}
         >
-          <div className="px-2.5 py-1.5 md:px-3.5 md:py-2 rounded-xl bg-[#101218]/94 border border-amber-400/45 shadow-lg flex items-center justify-between gap-2">
+          <div className="pl-3 pr-2.5 py-1.5 md:py-2 rounded-r-lg hud-glass border-l-[3px] border-amber-400 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-400 uppercase truncate">
                 LVL {hud.story.levelNumber} · {objectiveLabel} {hud.story.objectiveProgress}/{hud.story.objectiveTotal}
@@ -577,12 +588,12 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onToggleDesktopGamepad();
                   }}
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
                     showDesktopGamepad
                       ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
                       : hud.gamepad.connected
                         ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300'
-                        : 'bg-[#101218]/92 border-white/15 text-stone-200 hover:bg-[#1a1d26]'
+                        : 'bg-black/40 border-white/10 text-stone-200 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <Gamepad2 className="w-4 h-4" />
@@ -596,10 +607,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onToggleTutorial();
                   }}
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
                     tutorialActive
                       ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
-                      : 'bg-[#101218]/92 border-white/15 text-amber-300 hover:bg-[#1a1d26]'
+                      : 'bg-black/40 border-white/10 text-amber-300 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <GraduationCap className="w-4 h-4" />
@@ -613,10 +624,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onToggleRadio();
                   }}
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
                     hud.radioOn
                       ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
-                      : 'bg-[#101218]/92 border-white/15 text-stone-200 hover:bg-[#1a1d26]'
+                      : 'bg-black/40 border-white/10 text-stone-200 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <Radio className="w-4 h-4" />
@@ -630,7 +641,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onCycleRadioStation();
                   }}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
                 >
                   <SkipForward className="w-4 h-4" />
                 </button>
@@ -646,7 +657,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onCycleCamera();
               }}
-              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               <Camera className="w-4 h-4" />
             </button>
@@ -659,7 +670,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMap();
               }}
-              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-emerald-400 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-emerald-400 hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               <Compass className="w-4 h-4" />
             </button>
@@ -674,7 +685,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onToggleMute();
                 }}
-                className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-stone-200 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-stone-200 hover:bg-[#1a1d26] transition-colors cursor-pointer"
               >
                 {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
               </button>
@@ -689,7 +700,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onTogglePause();
               }}
-              className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#101218]/92 border border-white/15 text-white hover:bg-[#1a1d26] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-white hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
@@ -697,7 +708,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Simple Cash & City Card */}
-        <div className="text-right px-2.5 py-1 md:px-3.5 md:py-2 rounded-xl bg-[#101218]/92 border border-white/15 shadow-lg">
+        {!flying && (
+        <div className="text-right px-1 py-0.5 hud-shadow">
           <div className="flex items-baseline justify-end gap-2">
             {hud.hostilesNearby > 0 && (
               <span className="text-[10px] font-bold tracking-wider uppercase text-rose-400">
@@ -709,7 +721,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 {hud.kills} KO
               </span>
             )}
-            <span className="font-mono-tabular text-sm sm:text-lg md:text-2xl font-bold text-emerald-400 tracking-tight leading-none">
+            <span className="font-display text-xl sm:text-2xl md:text-4xl text-emerald-300 tracking-wide leading-none">
               ₵{hud.cash.toLocaleString()}
             </span>
           </div>
@@ -746,7 +758,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
         </div>
-        {hud.realm === 'iss' && hud.phase === 'playing' && (
+        )}
+        {!flying && hud.realm === 'iss' && hud.phase === 'playing' && (
           <div
             data-testid="iss-transit-bar"
             className="pointer-events-auto px-2.5 py-1.5 rounded-xl bg-[#0b1020]/94 border border-sky-400/45 shadow-lg flex items-center gap-1.5"
@@ -783,10 +796,10 @@ export const GameHud: React.FC<GameHudProps> = ({
       </div>
 
       {/* Target Lock / Enemy Life Bar Card — Peripheral Top-Right Column (Never blocks center view!) */}
-      {hud.targetHud && hud.phase === 'playing' && (
+      {!flying && hud.targetHud && hud.phase === 'playing' && (
         <div
           data-testid="target-health-card"
-          className={`absolute right-2 md:right-6 pointer-events-auto px-3 py-1.5 rounded-xl bg-[#101218]/94 border border-rose-500/75 shadow-xl w-[184px] sm:w-[224px] md:w-[254px] flex flex-col gap-1 ${
+          className={`absolute right-2 md:right-6 pointer-events-auto px-3 py-1.5 rounded-xl hud-glass border border-rose-500/75 shadow-xl w-[184px] sm:w-[224px] md:w-[254px] flex flex-col gap-1 ${
             showTouchControls
               ? tutorialActive
                 ? 'top-[calc(env(safe-area-inset-top)+246px)] landscape:top-[calc(env(safe-area-inset-top)+98px)]'
@@ -830,13 +843,13 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Transient Stunt / Story / Combat Banner — Peripheral Corner (Never blocks center view!) */}
-      {hud.stuntBanner && (
+      {hud.stuntBanner && !flying && (
         <div
           data-testid="combat-alert-banner"
-          className={`absolute px-2.5 py-1 rounded-lg bg-[#101218]/94 border border-amber-400/65 text-amber-300 font-display text-sm sm:text-base md:text-lg tracking-wider shadow-lg whitespace-nowrap truncate ${
+          className={`absolute text-center text-amber-300 font-display tracking-[0.12em] hud-shadow whitespace-nowrap truncate ${
             showTouchControls
-              ? 'top-[208px] left-1/2 -translate-x-1/2 max-w-[90vw] landscape:top-[76px] landscape:max-w-[56vw]'
-              : 'top-[84px] left-6 max-w-[min(680px,calc(100vw-3rem))]'
+              ? 'top-[208px] left-1/2 -translate-x-1/2 max-w-[90vw] text-lg landscape:top-[76px] landscape:max-w-[56vw]'
+              : 'top-[17%] left-1/2 -translate-x-1/2 max-w-[min(900px,calc(100vw-3rem))] text-2xl md:text-4xl'
           }`}
         >
           {hud.stuntBanner}
@@ -1040,7 +1053,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {showTouchControls && hud.mode === 'driving' && hud.phase === 'playing' && (
         <div
           data-testid="mobile-car-dash"
-          className="absolute bottom-[148px] landscape:bottom-3.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#101218]/92 border border-amber-400/35 shadow-lg flex items-center gap-2"
+          className="absolute bottom-[148px] landscape:bottom-3.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg hud-glass border border-amber-400/35 shadow-lg flex items-center gap-2"
         >
           <span className="font-mono-tabular text-base font-bold text-white leading-none">
             {hud.speedMph}
@@ -1083,7 +1096,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Desktop Bottom-Right Cluster: Context Prompts, Weapon Bar, and Full Car Instrument Dashboard */}
-      {!showTouchControls && (
+      {!showTouchControls && !flying && (
         <div
           className={`absolute flex flex-col items-end gap-2 ${
             showDesktopGamepad ? 'bottom-[178px] right-4' : 'bottom-4 right-4 md:bottom-5 md:right-6'
@@ -1095,20 +1108,20 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           )}
           {hud.enterableBuildingName && (
-            <div className="px-3.5 py-2 rounded-lg bg-[#101218]/94 border border-emerald-400/60 text-sm font-semibold text-emerald-300 shadow-lg">
+            <div className="px-3.5 py-2 rounded-lg hud-glass border border-emerald-400/60 text-sm font-semibold text-emerald-300 shadow-lg">
               Press <span className="font-mono-tabular font-bold text-amber-300">{gamepadActive ? 'X' : 'E'}</span> to Enter{' '}
               <span className="text-white">{hud.enterableBuildingName}</span>
             </div>
           )}
           {hud.nearbyTraderName && (
-            <div className="px-3.5 py-2 rounded-lg bg-[#101218]/94 border border-amber-400/60 text-sm font-semibold text-amber-200 shadow-lg">
+            <div className="px-3.5 py-2 rounded-lg hud-glass border border-amber-400/60 text-sm font-semibold text-amber-200 shadow-lg">
               Press <span className="font-mono-tabular font-bold text-amber-300">{gamepadActive ? 'X' : 'E'}</span> to Talk with{' '}
               <span className="text-white">{hud.nearbyTraderName}</span>
             </div>
           )}
           {hud.mode === 'onfoot' && hud.nearbyVehicleName && (
             <div
-              className={`px-3.5 py-2 rounded-lg bg-[#101218]/94 border text-sm font-medium text-white shadow-lg ${
+              className={`px-3.5 py-2 rounded-lg hud-glass border text-sm font-medium text-white shadow-lg ${
                 hud.nearbyVehicleIsRocket || hud.nearbyVehicleIsSpacecraft
                   ? 'border-violet-400/80'
                   : hud.nearbyVehicleIsAircraft
@@ -1160,7 +1173,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {hud.mode === 'onfoot' ? (
-            <div className="pointer-events-auto px-3 py-2 rounded-xl bg-[#101218]/92 border border-white/15 shadow-lg flex flex-col items-end gap-1.5">
+            <div className="pointer-events-auto px-3 py-2 rounded-xl hud-glass border border-white/15 shadow-lg flex flex-col items-end gap-1.5">
               <div className="flex items-center gap-2 text-xs text-white font-semibold">
                 {gamepadActive && (
                   <span className="font-mono-tabular text-[10px] text-stone-400">LB / RB</span>
@@ -1213,7 +1226,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             /* Dedicated Desktop Driving Dashboard & SVG Tachometer */
             <div
               data-testid="desktop-car-dash"
-              className="pointer-events-auto px-4 py-3 rounded-xl bg-[#101218]/94 border border-amber-400/35 shadow-2xl flex flex-col gap-2.5 min-w-[264px]"
+              className="pointer-events-auto px-4 py-3 rounded-xl hud-glass border border-amber-400/35 shadow-2xl flex flex-col gap-2.5 min-w-[264px]"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
