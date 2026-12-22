@@ -28,7 +28,7 @@ export const MissionCompleteModal: React.FC<MissionCompleteModalProps> = ({
         <div className="relative p-6 sm:p-9">
           <div className="mb-5 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em] text-amber-300">
             <Trophy className="h-4 w-4" />
-            {campaignComplete ? 'Campaign complete' : 'Operation complete'}
+            {campaignComplete ? 'Campaign complete' : 'Mission passed'}
           </div>
           <div className="text-sm font-semibold text-emerald-300">
             Level {story.lastCompletedLevel} cleared

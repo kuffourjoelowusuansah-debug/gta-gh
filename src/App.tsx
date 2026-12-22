@@ -6,6 +6,7 @@ import { InteractiveMapModal } from './components/InteractiveMapModal';
 import { MissionCompleteModal } from './components/MissionCompleteModal';
 import { StoryChoiceModal } from './components/StoryChoiceModal';
 import { TouchControls } from './components/TouchControls';
+import { getCampaignMission } from './game/campaign';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { createEmptyButtonsState } from './game/gamepad';
 import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_POLICE_CAMPAIGN_LEVELS } from './game/storyData';
@@ -157,6 +158,29 @@ export default function App() {
     phase: autostart ? 'playing' : 'title',
   });
   const [touchModePref, setTouchModePref] = useState<TouchModePref>('auto');
+  const [steerStyle, setSteerStyle] = useState<'wheel' | 'arrows'>(() => {
+    try {
+      return localStorage.getItem('ow.steerStyle') === 'arrows' ? 'arrows' : 'wheel';
+    } catch {
+      return 'wheel';
+    }
+  });
+  const [controlSize, setControlSize] = useState<'normal' | 'large' | 'xl'>(() => {
+    try {
+      const v = localStorage.getItem('ow.controlSize');
+      return v === 'normal' || v === 'xl' ? v : 'large';
+    } catch {
+      return 'large';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ow.steerStyle', steerStyle);
+      localStorage.setItem('ow.controlSize', controlSize);
+    } catch {
+      // private mode
+    }
+  }, [steerStyle, controlSize]);
   const [showDesktopGamepad, setShowDesktopGamepad] = useState<boolean>(false);
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
   const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
@@ -177,6 +201,27 @@ export default function App() {
   });
 
   const showTouchControls = touchModePref === 'on' || (touchModePref === 'auto' && isAutoTouch);
+  const isPortrait = viewportRect.height > (typeof window !== 'undefined' ? window.innerWidth : 0) * 1.05;
+
+  // Phones play sideways: on the first tap, go fullscreen and lock to landscape where the browser allows it
+  useEffect(() => {
+    if (!isAutoTouch) return;
+    const goLandscape = () => {
+      const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+      const lock = () => {
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        o?.lock?.('landscape').catch(() => undefined);
+      };
+      try {
+        if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(lock, lock);
+        else lock();
+      } catch {
+        lock();
+      }
+    };
+    window.addEventListener('pointerdown', goLandscape, { once: true });
+    return () => window.removeEventListener('pointerdown', goLandscape);
+  }, [isAutoTouch]);
 
   useEffect(() => {
     if (!bootLoading) return;
@@ -398,13 +443,17 @@ export default function App() {
           hud={hud}
           selectedCharacter={selectedCharacter}
           touchModePref={touchModePref}
+          steerStyle={steerStyle}
+          controlSize={controlSize}
+          onChangeSteerStyle={setSteerStyle}
+          onChangeControlSize={setControlSize}
           onStartCharacter={handleStartCharacter}
           onSwitchCharacter={handleSwitchCharacter}
           onStartLevel={(lvl) => {
             runWithTransitionLoader(
               {
-                title: `Level ${lvl} Dispatch`,
-                subtitle: 'Staging Police Ops Targets & Patrol Perimeter',
+                title: `Mission ${lvl} · ${getCampaignMission(lvl).title}`,
+                subtitle: getCampaignMission(lvl).brief,
                 backdrop: 'police',
               },
               () => {
@@ -543,7 +592,22 @@ export default function App() {
           onToggleAutoHold={() => engineRef.current?.toggleFlightAutoHold()}
           onTriggerLanding={() => engineRef.current?.triggerAircraftLanding()}
           onLaunchRocket={handleLaunchRocket}
+          steerStyle={steerStyle}
+          controlScale={controlSize === 'normal' ? 1 : controlSize === 'xl' ? 1.3 : 1.15}
+          autopilotOn={Boolean(hud.story.autopilot)}
+          onToggleAutopilot={hud.story.canAutopilot ? () => engineRef.current?.toggleAutopilot() : undefined}
         />
+      )}
+
+      {showTouchControls && isPortrait && phase === 'playing' && (
+        <div
+          data-testid="rotate-hint"
+          className="absolute inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-[#090a0e]/92 backdrop-blur-sm text-center px-8"
+        >
+          <div className="w-16 h-24 rounded-xl border-4 border-amber-400" style={{ animation: 'rotate-hint 2.4s ease-in-out infinite alternate' }} />
+          <div className="font-display text-3xl tracking-wider text-white">TURN YOUR PHONE</div>
+          <div className="text-sm text-stone-300 max-w-xs">Open World plays sideways. Rotate your phone to landscape for big controls and a wide view.</div>
+        </div>
       )}
 
       {(bootLoading || transitionLoader) && (

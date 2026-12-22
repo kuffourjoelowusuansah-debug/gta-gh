@@ -66,9 +66,15 @@ interface TouchControlsProps {
   onToggleAutoHold: () => void;
   onTriggerLanding: () => void;
   onLaunchRocket?: (dest: WorldRealm) => void;
+  /** Steering style chosen in Settings (no in-game toggle, so it can't be switched by accident). */
+  steerStyle?: 'wheel' | 'arrows';
+  /** Control size multiplier chosen in Settings. */
+  controlScale?: number;
+  autopilotOn?: boolean;
+  onToggleAutopilot?: () => void;
 }
 
-const MAX_STICK_RADIUS = 34;
+const MAX_STICK_RADIUS = 44;
 
 function tryCapturePointer(el: Element, pointerId: number) {
   try {
@@ -117,6 +123,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onToggleAutoHold,
   onTriggerLanding,
   onLaunchRocket,
+  steerStyle = 'wheel',
+  controlScale = 1.15,
+  autopilotOn = false,
+  onToggleAutopilot,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -127,7 +137,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   const [puckOffset, setPuckOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [wheelSteer, setWheelSteer] = useState<number>(0);
-  const [steerStyle, setSteerStyle] = useState<'wheel' | 'arrows'>('wheel');
   const [activeBtns, setActiveBtns] = useState<Record<string, boolean>>({});
   const [firing, setFiring] = useState(false);
 
@@ -254,7 +263,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       data-testid="touch-controls"
     >
       {/* LEFT THUMB ZONE (Max ~110px wide so center & right never collide on 360px phones) */}
-      <div className="pointer-events-auto flex flex-col items-start gap-1 shrink-0">
+      <div
+        className="pointer-events-auto flex flex-col items-start gap-1 shrink-0"
+        style={{ transform: `scale(${controlScale})`, transformOrigin: 'bottom left' }}
+      >
         {mode === 'onfoot' ? (
           <div
             ref={padRef}
@@ -284,27 +296,16 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               e.stopPropagation();
               releaseStick();
             }}
-            className="relative w-[106px] h-[106px] landscape:w-[96px] landscape:h-[96px] rounded-full bg-[#101218]/86 border-2 border-white/28 flex items-center justify-center touch-none shadow-lg"
+            className="relative w-[132px] h-[132px] landscape:w-[124px] landscape:h-[124px] rounded-full bg-[#101218]/70 border-2 border-white/30 flex items-center justify-center touch-none shadow-lg backdrop-blur-sm"
           >
-            <div className="w-[68px] h-[68px] landscape:w-[62px] landscape:h-[62px] rounded-full border border-white/15 pointer-events-none" />
+            <div className="w-[84px] h-[84px] landscape:w-[78px] landscape:h-[78px] rounded-full border border-white/15 pointer-events-none" />
             <div
-              className="absolute w-11 h-11 landscape:w-10 landscape:h-10 rounded-full bg-white/95 border-2 border-amber-300 shadow-md pointer-events-none"
+              className="absolute w-14 h-14 landscape:w-[52px] landscape:h-[52px] rounded-full bg-white/95 border-2 border-amber-300 shadow-md pointer-events-none"
               style={{ transform: `translate(${puckOffset.x}px, ${puckOffset.y}px)` }}
             />
           </div>
         ) : (
           <div className="flex flex-col items-start gap-1 touch-none">
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                setSteerStyle((s) => (s === 'wheel' ? 'arrows' : 'wheel'));
-              }}
-              className="px-2 py-0.5 rounded-md bg-[#101218]/86 border border-white/20 text-[10px] font-bold uppercase tracking-wide text-amber-300 touch-none cursor-pointer"
-            >
-              {steerStyle === 'wheel' ? 'Wheel ⇄' : 'Arrows ⇄'}
-            </button>
-
             {steerStyle === 'wheel' ? (
               <div
                 ref={wheelRef}
@@ -333,10 +334,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   e.stopPropagation();
                   releaseWheel();
                 }}
-                className="relative w-[110px] h-[110px] landscape:w-[98px] landscape:h-[98px] rounded-full bg-[#101218]/86 border-2 border-white/28 flex items-center justify-center touch-none shadow-xl"
+                className="relative w-[136px] h-[136px] landscape:w-[128px] landscape:h-[128px] rounded-full bg-[#101218]/70 border-2 border-white/30 flex items-center justify-center touch-none shadow-xl backdrop-blur-sm"
               >
                 <div
-                  className="w-[88px] h-[88px] landscape:w-[76px] landscape:h-[76px] rounded-full border-[5px] border-stone-200/90 relative flex items-center justify-center transition-transform duration-75 pointer-events-none"
+                  className="w-[110px] h-[110px] landscape:w-[102px] landscape:h-[102px] rounded-full border-[6px] border-stone-200/90 relative flex items-center justify-center transition-transform duration-75 pointer-events-none"
                   style={{ transform: `rotate(${wheelSteer * 75}deg)` }}
                 >
                   <div className="absolute -top-1.5 w-2 h-2 rounded-sm bg-amber-400" />
@@ -353,25 +354,25 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   type="button"
                   aria-label="Steer left"
                   {...holdProps('steerLeft')}
-                  className={`w-[54px] h-[54px] landscape:w-[50px] landscape:h-[50px] rounded-xl flex items-center justify-center border-2 transition-transform touch-none cursor-pointer ${
+                  className={`w-[68px] h-[68px] landscape:w-[64px] landscape:h-[64px] rounded-2xl flex items-center justify-center border-2 transition-transform touch-none cursor-pointer ${
                     activeBtns.steerLeft
                       ? 'bg-amber-400 border-white text-zinc-950 scale-95'
                       : 'bg-[#101218]/86 border-white/28 text-white'
                   }`}
                 >
-                  <ArrowLeft className="w-6 h-6" />
+                  <ArrowLeft className="w-8 h-8" />
                 </button>
                 <button
                   type="button"
                   aria-label="Steer right"
                   {...holdProps('steerRight')}
-                  className={`w-[54px] h-[54px] landscape:w-[50px] landscape:h-[50px] rounded-xl flex items-center justify-center border-2 transition-transform touch-none cursor-pointer ${
+                  className={`w-[68px] h-[68px] landscape:w-[64px] landscape:h-[64px] rounded-2xl flex items-center justify-center border-2 transition-transform touch-none cursor-pointer ${
                     activeBtns.steerRight
                       ? 'bg-amber-400 border-white text-zinc-950 scale-95'
                       : 'bg-[#101218]/86 border-white/28 text-white'
                   }`}
                 >
-                  <ArrowRight className="w-6 h-6" />
+                  <ArrowRight className="w-8 h-8" />
                 </button>
               </div>
             )}
@@ -380,7 +381,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       </div>
 
       {/* RIGHT THUMB ZONE (Max ~190px wide, clean hierarchy, zero overflow) */}
-      <div className="pointer-events-auto flex flex-col items-end gap-1.5 touch-none shrink-0">
+      <div
+        className="pointer-events-auto flex flex-col items-end gap-2 touch-none shrink-0"
+        style={{ transform: `scale(${controlScale})`, transformOrigin: 'bottom right' }}
+      >
         {mode === 'onfoot' ? (
           <>
             <div className="flex items-center justify-end gap-1.5">
@@ -392,7 +396,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     e.stopPropagation();
                     onInteract();
                   }}
-                  className="h-10 px-2.5 rounded-xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-bold text-[11px] flex items-center gap-1 shadow-md border border-emerald-200 touch-none cursor-pointer"
+                  className="h-12 px-3.5 rounded-2xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-bold text-[13px] flex items-center gap-1.5 shadow-md border border-emerald-200 touch-none cursor-pointer"
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
                   <span>{interactLabel}</span>
@@ -406,7 +410,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     e.stopPropagation();
                     onEnterExitVehicle();
                   }}
-                  className={`h-10 px-2.5 rounded-xl font-bold text-[11px] flex items-center gap-1 shadow-md border touch-none cursor-pointer ${
+                  className={`h-12 px-3.5 rounded-2xl font-bold text-[13px] flex items-center gap-1.5 shadow-md border touch-none cursor-pointer ${
                     nearbyVehicleIsRocket || nearbyVehicleIsSpacecraft
                       ? 'bg-violet-400 active:bg-violet-300 text-slate-950 border-violet-200'
                       : nearbyVehicleIsAircraft
@@ -447,7 +451,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   e.stopPropagation();
                   onCycleWeapon();
                 }}
-                className="h-10 px-2.5 rounded-xl bg-[#101218]/88 active:bg-zinc-800 border border-white/25 text-white font-semibold text-[11px] flex items-center gap-1 shadow-md touch-none cursor-pointer"
+                className="h-12 px-3.5 rounded-2xl bg-[#101218]/88 active:bg-zinc-800 border border-white/25 text-white font-semibold text-[13px] flex items-center gap-1.5 shadow-md touch-none cursor-pointer"
               >
                 <Crosshair className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span className="truncate max-w-[54px]">{weaponName.split(' ').pop()}</span>
@@ -457,12 +461,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               </button>
             </div>
 
-            <div className="flex items-end gap-1.5">
+            <div className="flex items-end gap-2.5">
               <button
                 type="button"
                 aria-label={isSwimming ? 'Swim faster' : 'Sprint'}
                 {...holdProps('sprint')}
-                className={`w-12 h-12 landscape:w-11 landscape:h-11 rounded-full font-bold text-[11px] border-2 transition-transform touch-none cursor-pointer ${
+                className={`w-[62px] h-[62px] landscape:w-[58px] landscape:h-[58px] rounded-full font-bold text-[13px] border-2 transition-transform touch-none cursor-pointer ${
                   activeBtns.sprint
                     ? 'bg-amber-400 border-white text-zinc-950 scale-95'
                     : isSwimming
@@ -476,7 +480,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                 type="button"
                 aria-label="Jump"
                 {...holdProps('jump')}
-                className={`w-[52px] h-[52px] landscape:w-12 landscape:h-12 rounded-full font-bold text-[11px] border-2 transition-transform touch-none cursor-pointer ${
+                className={`w-[66px] h-[66px] landscape:w-[62px] landscape:h-[62px] rounded-full font-bold text-[13px] border-2 transition-transform touch-none cursor-pointer ${
                   activeBtns.jump
                     ? 'bg-rose-400 border-white text-white scale-95'
                     : 'bg-rose-500/92 border-rose-200/65 text-white'
@@ -503,7 +507,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   setFireState(false);
                 }}
                 onLostPointerCapture={() => setFireState(false)}
-                className={`w-[64px] h-[64px] landscape:w-[58px] landscape:h-[58px] rounded-full font-bold text-xs tracking-wide border-2 transition-transform touch-none cursor-pointer shadow-lg ${
+                className={`w-[86px] h-[86px] landscape:w-[80px] landscape:h-[80px] rounded-full font-black text-sm tracking-wide border-2 transition-transform touch-none cursor-pointer shadow-lg ${
                   firing
                     ? 'bg-amber-300 border-white text-slate-950 scale-95'
                     : 'bg-amber-500/95 border-amber-200/85 text-slate-950'
@@ -525,7 +529,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onLaunchRocket?.('iss');
                     }}
-                    className="h-10 px-2.5 rounded-xl font-bold text-[10px] border bg-sky-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
+                    className="h-12 px-3.5 rounded-2xl font-bold text-[10px] border bg-sky-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
                   >
                     <Rocket className="w-3 h-3" />
                     <span>{rocketLaunching ? 'IGNITING' : 'TO ISS'}</span>
@@ -539,7 +543,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onLaunchRocket?.('moon');
                     }}
-                    className="h-10 px-2.5 rounded-xl font-bold text-[10px] border bg-violet-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
+                    className="h-12 px-3.5 rounded-2xl font-bold text-[10px] border bg-violet-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
                   >
                     <Rocket className="w-3 h-3" />
                     <span>TO MOON</span>
@@ -553,7 +557,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onLaunchRocket?.('earth');
                     }}
-                    className="h-10 px-2.5 rounded-xl font-bold text-[10px] border bg-emerald-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
+                    className="h-12 px-3.5 rounded-2xl font-bold text-[10px] border bg-emerald-400 border-white text-slate-950 flex items-center gap-1 touch-none cursor-pointer disabled:opacity-50"
                   >
                     <Rocket className="w-3 h-3" />
                     <span>EARTH</span>
@@ -566,14 +570,31 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     e.stopPropagation();
                     onEnterExitVehicle();
                   }}
-                  className="w-10 h-10 rounded-xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
+                  className="w-12 h-12 rounded-2xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
                 >
-                  <DoorOpen className="w-4 h-4" />
+                  <DoorOpen className="w-5 h-5" />
                 </button>
               </div>
             ) : vehicleIsAircraft || vehicleIsSpacecraft && vehicleSpacecraftRole === 'ufo' ? (
               <>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
+                  {onToggleAutopilot && (
+                    <button
+                      type="button"
+                      data-testid="touch-autopilot"
+                      aria-label="Autopilot to destination"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        onToggleAutopilot();
+                      }}
+                      className={`h-12 px-3 rounded-2xl font-black text-[12px] border flex items-center gap-1 touch-none cursor-pointer ${
+                        autopilotOn ? 'bg-emerald-400 border-white text-slate-950' : 'bg-[#101218]/88 border-emerald-400/60 text-emerald-300'
+                      }`}
+                    >
+                      <Plane className="w-4 h-4" />
+                      <span>AUTO</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-testid="touch-auto-hold"
@@ -582,7 +603,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onToggleAutoHold();
                     }}
-                    className={`h-9 px-2 rounded-xl font-bold text-[10px] border flex items-center gap-1 touch-none cursor-pointer ${
+                    className={`h-12 px-3 rounded-2xl font-bold text-[12px] border flex items-center gap-1 touch-none cursor-pointer ${
                       vehicleAutoHold
                         ? 'bg-sky-400 border-white text-slate-950'
                         : 'bg-[#101218]/88 border-white/25 text-stone-300'
@@ -599,7 +620,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onTriggerLanding();
                     }}
-                    className={`h-9 px-2 rounded-xl font-bold text-[10px] border touch-none cursor-pointer ${
+                    className={`h-12 px-3 rounded-2xl font-bold text-[12px] border touch-none cursor-pointer ${
                       vehicleLandingMode
                         ? 'bg-emerald-400 border-white text-slate-950'
                         : 'bg-[#101218]/88 border-amber-400/50 text-amber-200'
@@ -614,13 +635,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onEnterExitVehicle();
                     }}
-                    className="w-9 h-9 rounded-xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
+                    className="w-12 h-12 rounded-2xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
                   >
                     <DoorOpen className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     aria-label="Toggle headlights"
@@ -628,7 +649,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onToggleHeadlights();
                     }}
-                    className={`w-9 h-10 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
+                    className={`w-12 h-12 rounded-2xl border flex items-center justify-center touch-none cursor-pointer ${
                       vehicleHeadlightsOn
                         ? 'bg-amber-300 border-white text-zinc-950'
                         : 'bg-[#101218]/88 border-white/25 text-stone-300'
@@ -640,7 +661,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     type="button"
                     aria-label="Climb aircraft"
                     {...holdProps('pitchUp')}
-                    className={`h-10 px-2 rounded-xl font-bold text-[11px] border flex items-center gap-0.5 transition-transform touch-none cursor-pointer ${
+                    className={`h-12 px-3.5 rounded-2xl font-bold text-[13px] border flex items-center gap-1 transition-transform touch-none cursor-pointer ${
                       activeBtns.pitchUp
                         ? 'bg-sky-400 border-white text-zinc-950 scale-95'
                         : 'bg-[#101218]/88 border-sky-400/50 text-sky-300'
@@ -653,7 +674,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     type="button"
                     aria-label="Dive aircraft"
                     {...holdProps('pitchDown')}
-                    className={`h-10 px-2 rounded-xl font-bold text-[11px] border flex items-center gap-0.5 transition-transform touch-none cursor-pointer ${
+                    className={`h-12 px-3.5 rounded-2xl font-bold text-[13px] border flex items-center gap-1 transition-transform touch-none cursor-pointer ${
                       activeBtns.pitchDown
                         ? 'bg-amber-400 border-white text-zinc-950 scale-95'
                         : 'bg-[#101218]/88 border-white/25 text-amber-300'
@@ -666,7 +687,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               </>
             ) : (
               /* Compact 4-Button Driving/Sailing Instrument Row */
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 {vehicleIsPolice ? (
                   <button
                     type="button"
@@ -675,13 +696,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onToggleSiren();
                     }}
-                    className={`w-11 h-11 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
+                    className={`w-14 h-14 rounded-2xl border flex items-center justify-center touch-none cursor-pointer ${
                       vehicleSirenOn
                         ? 'bg-sky-400 border-white text-zinc-950'
                         : 'bg-[#101218]/88 border-white/25 text-stone-300'
                     }`}
                   >
-                    <Siren className="w-4 h-4" />
+                    <Siren className="w-5 h-5" />
                   </button>
                 ) : (
                   <button
@@ -691,13 +712,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                       e.stopPropagation();
                       onToggleHeadlights();
                     }}
-                    className={`w-11 h-11 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
+                    className={`w-14 h-14 rounded-2xl border flex items-center justify-center touch-none cursor-pointer ${
                       vehicleHeadlightsOn
                         ? 'bg-amber-300 border-white text-zinc-950'
                         : 'bg-[#101218]/88 border-white/25 text-stone-300'
                     }`}
                   >
-                    <Lightbulb className="w-4 h-4" />
+                    <Lightbulb className="w-5 h-5" />
                   </button>
                 )}
                 <button
@@ -707,16 +728,16 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     e.stopPropagation();
                     onHorn();
                   }}
-                  className="w-11 h-11 rounded-xl bg-[#101218]/88 active:bg-zinc-700 border border-white/25 text-amber-300 flex items-center justify-center touch-none cursor-pointer"
+                  className="w-14 h-14 rounded-2xl bg-[#101218]/88 active:bg-zinc-700 border border-white/25 text-amber-300 flex items-center justify-center touch-none cursor-pointer"
                 >
-                  <Volume2 className="w-4 h-4" />
+                  <Volume2 className="w-5 h-5" />
                 </button>
                 {!vehicleIsWatercraft && (
                   <button
                     type="button"
                     aria-label="Handbrake drift"
                     {...holdProps('handbrake')}
-                    className={`h-11 px-3 rounded-xl font-bold text-[11px] border transition-transform touch-none cursor-pointer ${
+                    className={`h-14 px-4 rounded-2xl font-bold text-[13px] border transition-transform touch-none cursor-pointer ${
                       activeBtns.handbrake
                         ? 'bg-amber-400 border-white text-zinc-950 scale-95'
                         : 'bg-[#101218]/88 border-white/25 text-amber-300'
@@ -732,20 +753,20 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     e.stopPropagation();
                     onEnterExitVehicle();
                   }}
-                  className="w-11 h-11 rounded-xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
+                  className="w-14 h-14 rounded-2xl bg-[#101218]/88 active:bg-rose-500 border border-rose-400/65 text-white flex items-center justify-center touch-none cursor-pointer"
                 >
-                  <DoorOpen className="w-4 h-4" />
+                  <DoorOpen className="w-5 h-5" />
                 </button>
               </div>
             )}
 
             {/* Tactile Brake & Gas Pedals */}
-            <div className="flex items-end gap-2">
+            <div className="flex items-end gap-3">
               <button
                 type="button"
                 aria-label="Brake or reverse"
                 {...holdProps('brake')}
-                className={`w-[60px] h-[58px] landscape:w-[56px] landscape:h-[54px] rounded-2xl font-bold text-[11px] border-2 transition-transform touch-none cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                className={`w-[80px] h-[78px] landscape:w-[76px] landscape:h-[72px] rounded-2xl font-bold text-[13px] border-2 transition-transform touch-none cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
                   activeBtns.brake
                     ? 'bg-rose-500 border-white text-white scale-95'
                     : 'bg-[#101218]/90 border-rose-400/60 text-rose-300'
@@ -759,7 +780,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                 type="button"
                 aria-label="Accelerate"
                 {...holdProps('gas')}
-                className={`w-[66px] h-[72px] landscape:w-[60px] landscape:h-[64px] rounded-2xl font-bold text-xs tracking-wider border-2 transition-transform touch-none cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                className={`w-[90px] h-[100px] landscape:w-[84px] landscape:h-[92px] rounded-3xl font-black text-sm tracking-wider border-2 transition-transform touch-none cursor-pointer flex flex-col items-center justify-center gap-1 ${
                   activeBtns.gas
                     ? 'bg-emerald-400 border-white text-slate-950 scale-95'
                     : 'bg-emerald-500/95 border-emerald-200/80 text-slate-950'

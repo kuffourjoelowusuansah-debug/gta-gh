@@ -2963,7 +2963,7 @@ export class GhanaWorldEngine {
     this.streamWorldAround(this.player.x, this.player.z, true);
     this.recycleAmbientCrowdAround(this.player.x, this.player.z, true);
 
-    this.stuntBanner = `POLICE OPS LVL 1: ${this.missionState.current.title.toUpperCase()}`;
+    this.stuntBanner = `MISSION 1 · ${this.missionState.current.title.toUpperCase()}`;
     this.stuntBannerTimer = 3.0;
 
     this.phase = 'playing';
@@ -3022,7 +3022,7 @@ export class GhanaWorldEngine {
     this.snapCameraBehindPlayer();
     this.updateSceneVisuals(0.016);
     this.renderer.render(this.scene, this.camera);
-    this.stuntBanner = `${m.title.toUpperCase()} — DEPLOYED!`;
+    this.stuntBanner = `MISSION ${m.level} · ${m.title.toUpperCase()}`;
     this.stuntBannerTimer = 3.0;
     this.onPhaseChange('playing');
     this.emitHud();

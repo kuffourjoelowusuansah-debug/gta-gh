@@ -26,11 +26,11 @@ export default defineConfig(() => {
           name: 'Open World',
           short_name: 'Open World',
           description:
-            'Open World action across 56+ cities with homes, churches, bustling civilians, 250+ levels, bank heists, restaurants, driving controls, and 8 3D characters.',
+            'Open World: drive, fly and sail across a real-scale Earth, from Accra to the Moon, in the Black Star Odyssey story.',
           theme_color: '#090a0e',
           background_color: '#090a0e',
           display: 'standalone',
-          orientation: 'any',
+          orientation: 'landscape',
           scope: '/',
           start_url: '/',
           icons: [

@@ -484,7 +484,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           data-testid="story-tracker"
           className={`absolute ${
             showTouchControls
-              ? 'top-[calc(env(safe-area-inset-top)+128px)] left-2 right-2 sm:max-w-[290px] landscape:top-[max(8px,env(safe-area-inset-top))] landscape:left-[80px] landscape:right-auto landscape:max-w-[215px]'
+              ? 'top-[calc(env(safe-area-inset-top)+128px)] left-2 right-2 sm:max-w-[290px] landscape:top-[max(8px,env(safe-area-inset-top))] landscape:left-[80px] landscape:right-auto landscape:max-w-[300px]'
               : 'top-5 left-6 max-w-sm'
           }`}
         >
@@ -545,12 +545,12 @@ export const GameHud: React.FC<GameHudProps> = ({
         <div
           data-testid="mission-dialogue"
           className={`absolute left-1/2 -translate-x-1/2 w-[min(92vw,620px)] text-center ${
-            showTouchControls ? 'bottom-[calc(env(safe-area-inset-bottom)+150px)] landscape:bottom-[calc(env(safe-area-inset-bottom)+64px)] landscape:w-[min(44vw,480px)]' : 'bottom-28'
+            showTouchControls ? 'top-[calc(env(safe-area-inset-top)+128px)] landscape:top-[calc(env(safe-area-inset-top)+58px)] landscape:w-[min(40vw,440px)]' : 'bottom-28'
           }`}
         >
           <div className="inline-block px-4 py-2 rounded-xl bg-black/65 backdrop-blur-sm border border-white/10">
-            <div className="text-[10px] md:text-xs font-bold tracking-[0.18em] text-amber-300 uppercase">{hud.story.dialogue.speaker}</div>
-            <div className="text-[13px] md:text-base text-white leading-snug">{hud.story.dialogue.text}</div>
+            <div className={`font-bold tracking-[0.18em] text-amber-300 uppercase ${showTouchControls ? 'text-[9px]' : 'text-[10px] md:text-xs'}`}>{hud.story.dialogue.speaker}</div>
+            <div className={`text-white leading-snug ${showTouchControls ? 'text-[12px]' : 'text-[13px] md:text-base'}`}>{hud.story.dialogue.text}</div>
           </div>
         </div>
       )}

@@ -43,6 +43,7 @@ import {
   LIFE_PATHS,
   TOTAL_POLICE_CAMPAIGN_LEVELS,
 } from '../game/storyData';
+import { getCampaignMission } from '../game/campaign';
 import { TUTORIAL_MODES } from '../game/tutorialData';
 import type {
   CameraMode,
@@ -65,6 +66,8 @@ interface GameMenuHubProps {
   hud: HudSnapshot;
   selectedCharacter: CharacterId;
   touchModePref: TouchModePref;
+  steerStyle: 'wheel' | 'arrows';
+  controlSize: 'normal' | 'large' | 'xl';
   initialPage?: HubPageId;
   onRegisterGamepadMenuAction?: (handler: ((action: GamepadMenuAction) => void) | null) => void;
   onStartCharacter: (charId: CharacterId) => void;
@@ -89,6 +92,8 @@ interface GameMenuHubProps {
   onToggleRadio: () => void;
   onSelectRadioStation: (idx: number) => void;
   onChangeTouchMode: (pref: TouchModePref) => void;
+  onChangeSteerStyle: (style: 'wheel' | 'arrows') => void;
+  onChangeControlSize: (size: 'normal' | 'large' | 'xl') => void;
 }
 
 const CITY_HIGHLIGHTS: Record<
@@ -142,7 +147,7 @@ const RESPRAY_SWATCHES: Array<{ name: string; hex: number; css: string }> = [
   { name: 'Royal Violet', hex: 0x8b5cf6, css: '#8b5cf6' },
 ];
 
-const LEVELS_PER_PAGE = 25;
+const LEVELS_PER_PAGE = 26;
 
 const TIME_OPTIONS: Array<{ id: TimeOfDay; label: string }> = [
   { id: 'golden', label: 'Sunset' },
@@ -216,6 +221,8 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   hud,
   selectedCharacter,
   touchModePref,
+  steerStyle,
+  controlSize,
   initialPage = 'play',
   onRegisterGamepadMenuAction,
   onStartCharacter,
@@ -240,6 +247,8 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onToggleRadio,
   onSelectRadioStation,
   onChangeTouchMode,
+  onChangeSteerStyle,
+  onChangeControlSize,
 }) => {
   const [activePage, setActivePage] = useState<HubPageId>(initialPage);
   const [loadoutTab, setLoadoutTab] = useState<LoadoutSubTab>('operators');
@@ -391,7 +400,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   };
   const frontItems: Array<{ id: string; label: string; sub: string; run: () => void }> = [
     { id: 'story', label: 'Story Mode', sub: `Chapter ${hud.story.levelNumber} · ${hud.story.rankTitle}`, run: handlePrimaryDeploy },
-    { id: 'missions', label: 'Missions', sub: `${TOTAL_POLICE_CAMPAIGN_LEVELS} operations worldwide`, run: () => { setFrontEnd(false); setActivePage('missions'); } },
+    { id: 'missions', label: 'Missions', sub: 'Black Star Odyssey · Accra to the Moon', run: () => { setFrontEnd(false); setActivePage('missions'); } },
     { id: 'characters', label: 'Characters', sub: 'Choose your protagonist & loadout', run: () => { setFrontEnd(false); setActivePage('loadout'); setLoadoutTab('operators'); } },
     { id: 'world', label: 'World Atlas', sub: `${GHANA_CITIES.length} real cities on one Earth`, run: () => { setFrontEnd(false); setActivePage('cities'); } },
     { id: 'settings', label: 'Settings', sub: 'Controls, graphics, audio', run: () => { setFrontEnd(false); setActivePage('settings'); } },
@@ -547,7 +556,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
               </div>
               <div className="text-[11px] landscape:hidden sm:landscape:block text-amber-300/90 font-medium truncate">
                 {mode === 'title'
-                  ? `${GHANA_CITIES.length} Cities · Real-Earth Map · 250+ Police Ops`
+                  ? `${GHANA_CITIES.length} Cities · Real-Earth Map · Accra to the Moon`
                   : `Lvl ${hud.story.levelNumber} · ${hud.story.rankTitle} · ${hud.district}`}
               </div>
             </div>
@@ -752,7 +761,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   <div className="relative z-10 flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-widest">
                       <span className="text-amber-400">
-                        Operation {hud.story.levelNumber} / {TOTAL_POLICE_CAMPAIGN_LEVELS}+
+                        {hud.story.actTitle ?? `Mission ${hud.story.levelNumber}`}
                       </span>
                       <span className="font-mono-tabular text-emerald-300">
                         {hud.story.rankTitle}
@@ -800,7 +809,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       <span>
                         {mode === 'title'
                           ? `Deploy to Street as ${inspectedProfile.alias}`
-                          : 'Resume Operation'}
+                          : 'Resume Mission'}
                       </span>
                     </button>
 
@@ -898,10 +907,10 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     Career Rank · {hud.story.rankTitle}
                   </div>
                   <h2 className="font-display text-3xl sm:text-4xl tracking-wider text-white mt-0.5">
-                    250+ POLICE &amp; SYNDICATE CAMPAIGN
+                    BLACK STAR ODYSSEY
                   </h2>
                   <p className="text-xs sm:text-sm text-stone-300 mt-1">
-                    {hud.story.totalLevelsCompleted} Operations Cleared · {hud.story.reputation} Street Reputation · Active Level {hud.story.levelNumber}
+                    From the streets of Accra across five continents to the Moon · {hud.story.totalLevelsCompleted} missions passed · {hud.story.reputation} reputation
                   </p>
                 </div>
 
@@ -916,7 +925,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     <Minus className="w-4 h-4" />
                   </button>
                   <div className="px-2 text-center min-w-[76px]">
-                    <div className="text-[9px] uppercase tracking-wider text-stone-400">Target Lvl</div>
+                    <div className="text-[9px] uppercase tracking-wider text-stone-400">Mission</div>
                     <div className="font-mono-tabular text-lg font-bold text-amber-300 leading-none">
                       {customLevel}
                     </div>
@@ -935,7 +944,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     className="px-4 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Launch Lvl {customLevel}</span>
+                    <span>Play Mission {customLevel}</span>
                   </button>
                 </div>
               </div>
@@ -945,10 +954,10 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                   <div>
                     <div className="text-xs font-bold uppercase tracking-wider text-stone-300">
-                      Choose a Campaign Level
+                      Choose a Mission
                     </div>
                     <div className="text-[11px] text-stone-500 mt-1">
-                      Showing levels {firstLevelOnPage}–{lastLevelOnPage} of {TOTAL_POLICE_CAMPAIGN_LEVELS}
+                      Missions {firstLevelOnPage}–{lastLevelOnPage} · story first, then legend side jobs
                     </div>
                   </div>
                   <nav className="flex flex-wrap items-center gap-1.5" aria-label="Level picker pages">
@@ -991,23 +1000,30 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     </button>
                   </nav>
                 </div>
-                <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-10 gap-2">
-                  {levelsOnPage.map((level) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {levelsOnPage.map((level) => {
+                    const cm = getCampaignMission(level);
+                    return (
                     <button
                       key={level}
                       type="button"
                       aria-label={`Select level ${level}`}
                       aria-pressed={customLevel === level}
                       onClick={() => selectLevel(level)}
-                      className={`py-2.5 px-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer border ${
+                      className={`py-2.5 px-3 rounded-lg text-left transition-colors cursor-pointer border ${
                         customLevel === level
                           ? 'bg-amber-400 border-amber-200 text-zinc-950'
                           : 'bg-[#0d0f15] border-white/12 text-stone-200 hover:border-amber-400'
                       }`}
                     >
-                      {level}
+                      <div className={`text-[10px] font-bold uppercase tracking-wider ${customLevel === level ? 'text-zinc-800' : 'text-amber-400/80'}`}>
+                        {level} · Act {cm.act} · {cm.actTitle}
+                      </div>
+                      <div className="text-sm font-bold truncate">{cm.title}</div>
+                      <div className={`text-[11px] truncate ${customLevel === level ? 'text-zinc-800' : 'text-stone-400'}`}>{cm.locationName}</div>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1631,6 +1647,54 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       <p className="text-xs text-stone-400">
                         Play with a USB/Bluetooth Xbox or PlayStation controller, toggle the on-screen Desktop Gamepad, or use Keyboard + Mouse.
                       </p>
+                    </div>
+
+                    {/* Touch steering & button size (kept here so they can't be switched by accident mid-drive) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2">Touch steering</div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {([
+                            ['wheel', 'Steering wheel', 'Drag the wheel left and right'],
+                            ['arrows', 'Arrow buttons', 'Hold big left / right buttons'],
+                          ] as const).map(([id, label, desc]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              data-testid={`steer-style-${id}`}
+                              onClick={() => onChangeSteerStyle(id)}
+                              className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                                steerStyle === id ? 'bg-amber-400/15 border-amber-400 text-white' : 'bg-[#0d0f15] border-white/10 text-stone-300 hover:border-white/25'
+                              }`}
+                            >
+                              <div className="text-xs font-bold text-white">{label}</div>
+                              <div className="text-[11px] text-stone-400 mt-0.5 leading-snug">{desc}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2">Touch button size</div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {([
+                            ['normal', 'Normal'],
+                            ['large', 'Large'],
+                            ['xl', 'Extra large'],
+                          ] as const).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              data-testid={`control-size-${id}`}
+                              onClick={() => onChangeControlSize(id)}
+                              className={`p-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                                controlSize === id ? 'bg-amber-400/15 border-amber-400 text-white' : 'bg-[#0d0f15] border-white/10 text-stone-300 hover:border-white/25'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
 
                     {/* Input Mode Selector */}

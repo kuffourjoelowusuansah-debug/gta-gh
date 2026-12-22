@@ -128,3 +128,8 @@
 .hud-blink {
   animation: hud-blink 1.1s steps(2, start) infinite;
 }
+
+@keyframes rotate-hint {
+  0%, 20% { transform: rotate(0deg); }
+  60%, 100% { transform: rotate(-90deg); }
+}
