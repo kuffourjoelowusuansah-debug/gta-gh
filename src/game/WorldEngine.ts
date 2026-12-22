@@ -454,6 +454,13 @@ export class GhanaWorldEngine {
   private envRT: THREE.WebGLRenderTarget | null = null;
   private riverShaderUniforms = { uTime: { value: 0 } };
   private isSoftwareGl = false;
+  /** Phones and tablets: lighter defaults and a resolution that follows the frame rate. */
+  private isMobileGpu = false;
+  private dynScale = 1;
+  private frameMsAvg = 16.7;
+  private dynTimer = 0;
+  private ambientCityTimer = 0;
+  private ambientCityDist = 9999;
   private graphicsQuality: GraphicsQuality = 'balanced';
   private shadowsEnabled = true;
   private cameraFov = 60;
@@ -837,12 +844,16 @@ export class GhanaWorldEngine {
 
   private initRendererAndScene() {
     this.isSoftwareGl = this.detectSoftwareGl();
-    this.shadowsEnabled = !this.isSoftwareGl;
+    this.isMobileGpu =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ?? false) &&
+      Math.min(window.screen?.width ?? 9999, window.screen?.height ?? 9999) < 900;
+    this.shadowsEnabled = !this.isSoftwareGl && !this.isMobileGpu;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isMobileGpu,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(w, h, false);
@@ -887,24 +898,33 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  private basePixelRatio(quality = this.graphicsQuality): number {
+    if (this.isSoftwareGl) return 1;
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+    const cap = quality === 'fast' ? 1 : quality === 'balanced' ? (this.isMobileGpu ? 1.15 : 1.35) : this.isMobileGpu ? 1.5 : 1.75;
+    return Math.min(dpr, cap);
+  }
+
   private applyGraphicsQuality(quality: GraphicsQuality) {
     this.graphicsQuality = quality;
+    this.dynScale = 1;
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+    void dpr;
     const wantShadows = this.shadowsEnabled && !this.isSoftwareGl && quality !== 'fast';
     const targetShadowRes = quality === 'high' ? 2048 : 1024;
 
     if (quality === 'fast') {
-      this.renderer.setPixelRatio(1);
+      this.renderer.setPixelRatio(this.basePixelRatio(quality));
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
       this.camera.far = 1250;
     } else if (quality === 'balanced') {
-      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.35));
+      this.renderer.setPixelRatio(this.basePixelRatio(quality));
       this.renderer.shadowMap.enabled = wantShadows;
       this.sunLight.castShadow = wantShadows;
       this.camera.far = 1450;
     } else {
-      this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(dpr, 1.75));
+      this.renderer.setPixelRatio(this.basePixelRatio(quality));
       this.renderer.shadowMap.enabled = wantShadows;
       this.sunLight.castShadow = wantShadows;
       this.camera.far = 1650;
@@ -3246,6 +3266,7 @@ export class GhanaWorldEngine {
 
     this.spawnPoliceMission(nextLvl);
     this.stuntBanner = `MISSION PASSED · ${cleared.title.toUpperCase()} +₵${rewardCash.toLocaleString()}`;
+    this.audio.playMissionPassed();
     this.stuntBannerTimer = 3.2;
     this.phase = 'mission-complete';
     this.keysHeld.clear();
@@ -6709,13 +6730,34 @@ export class GhanaWorldEngine {
       this.player.wantedLevel,
       activeDriven?.spec.isPolice && this.playerSirenOn ? 1 : 0,
     );
+    // Background soundscape follows where you are
+    {
+      this.ambientCityTimer -= 1;
+      if (this.ambientCityTimer <= 0) {
+        this.ambientCityTimer = 30;
+        let best = 1e9;
+        const px = this.player.x;
+        const pz = this.player.z;
+        for (const c of WORLD_CITIES) {
+          const d = Math.abs(c.x - px) + Math.abs(c.z - pz);
+          if (d < best) best = d;
+        }
+        this.ambientCityDist = best;
+      }
+      const nearCity = this.ambientCityDist;
+      const airborne = Boolean(activeDriven?.spec.isAircraft) && this.player.airtime > 0.5;
+      this.audio.ambientKind =
+        this.realm !== 'earth' ? 'space' : airborne ? 'air' : nearCity < 900 ? 'city' : 'nature';
+      this.audio.ambientLevel = THREE.MathUtils.clamp(1 - nearCity / 900, 0, 1);
+    }
     this.audio.updateContinuous(
       Boolean(activeDriven),
       speedRatio,
       Boolean(activeDriven?.drifting),
       sirenLevel,
-      Boolean(activeDriven?.spec.isMotorcycle),
+      false,
       this.elapsedSec,
+      Boolean(activeDriven?.spec.isMotorcycle),
     );
   }
 
@@ -6879,7 +6921,7 @@ export class GhanaWorldEngine {
   private failMission(reason: string) {
     this.stuntBanner = `MISSION FAILED · ${reason} · RETRY`;
     this.stuntBannerTimer = 3.5;
-    this.audio.playPlayerHurt();
+    this.audio.playWasted();
     this.spawnPoliceMission(this.missionState.levelNumber);
     this.emitHud();
   }
@@ -7042,6 +7084,7 @@ export class GhanaWorldEngine {
     this.camState.trauma = Math.min(1, this.camState.trauma + 0.24);
     this.audio.playPlayerHurt();
     if (this.player.health <= 0) {
+      this.audio.playWasted();
       this.phase = 'gameover';
       this.handleBlur();
       this.onPhaseChange('gameover');
@@ -9147,6 +9190,7 @@ export class GhanaWorldEngine {
     const now = performance.now();
     const rawDt = (now - this.lastTimeMs) * 0.001;
     this.lastTimeMs = now;
+    this.adaptResolution(rawDt);
     const dt = Math.min(rawDt, 0.05) * this.debugTimeScale;
 
     this.pollGamepadInputs();
@@ -9173,7 +9217,7 @@ export class GhanaWorldEngine {
           if (this.phase !== 'playing') break;
         }
         this.hudAccumSec += dt;
-        if (this.hudAccumSec >= 0.08) {
+        if (this.hudAccumSec >= (this.isMobileGpu ? 0.12 : 0.08)) {
           this.hudAccumSec = 0;
           this.emitHud();
         }
@@ -9211,6 +9255,23 @@ export class GhanaWorldEngine {
       this.frameId = requestAnimationFrame(this.tick);
     }
   };
+
+  /** Keep phones near 50-60 fps: render fewer pixels when frames are slow, more when there is headroom. */
+  private adaptResolution(rawDt: number) {
+    if (this.isSoftwareGl || this.phase !== 'playing' || rawDt <= 0 || rawDt > 0.5) return;
+    this.frameMsAvg += (rawDt * 1000 - this.frameMsAvg) * 0.05;
+    this.dynTimer += rawDt;
+    if (this.dynTimer < 1.5) return;
+    this.dynTimer = 0;
+    let next = this.dynScale;
+    if (this.frameMsAvg > 24) next -= 0.12;
+    else if (this.frameMsAvg > 19) next -= 0.06;
+    else if (this.frameMsAvg < 14.5) next += 0.04;
+    next = THREE.MathUtils.clamp(next, this.isMobileGpu ? 0.55 : 0.7, 1);
+    if (Math.abs(next - this.dynScale) < 0.01) return;
+    this.dynScale = next;
+    this.renderer.setPixelRatio(this.basePixelRatio() * this.dynScale);
+  }
 
   public dispose() {
     this.disposed = true;

@@ -51,6 +51,15 @@ export class GhanaAudioEngine {
   private screechGain: GainNode | null = null;
   private sirenOsc: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
+  private engineHarmOsc: OscillatorNode | null = null;
+  private ambientGain: GainNode | null = null;
+  private ambientFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private nextAmbientEventAt = 0;
+  /** 0 = silent / space, 1 = busy city street. Set by the engine every frame. */
+  public ambientLevel = 0;
+  /** 'city' | 'nature' | 'space' | 'air' : what the background bed sounds like. */
+  public ambientKind: 'city' | 'nature' | 'space' | 'air' = 'city';
   private radioTimer: number | null = null;
   private radioStep = 0;
   public stationIdx = 0;
@@ -99,10 +108,52 @@ export class GhanaAudioEngine {
     this.engineSubOsc.frequency.value = 27;
     this.engineSubOsc.connect(engineFilter);
 
+    // Third harmonic gives the exhaust note some bite
+    this.engineHarmOsc = this.ctx.createOscillator();
+    this.engineHarmOsc.type = 'square';
+    this.engineHarmOsc.frequency.value = 108;
+    const harmGain = this.ctx.createGain();
+    harmGain.gain.value = 0.22;
+    const harmPeak = this.ctx.createBiquadFilter();
+    harmPeak.type = 'peaking';
+    harmPeak.frequency.value = 420;
+    harmPeak.Q.value = 2.5;
+    harmPeak.gain.value = 6;
+    this.engineHarmOsc.connect(harmGain);
+    harmGain.connect(harmPeak);
+    harmPeak.connect(engineFilter);
+    this.engineHarmOsc.start();
+
     engineFilter.connect(this.engineGain);
     this.engineGain.connect(this.masterGain);
     this.engineOsc.start();
     this.engineSubOsc.start();
+
+    // Background bed: brown noise (distant traffic / surf / wind)
+    const bedLen = this.ctx.sampleRate * 3;
+    const bedBuf = this.ctx.createBuffer(1, bedLen, this.ctx.sampleRate);
+    const bd = bedBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < bedLen; i++) {
+      last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+      bd[i] = last * 3.2;
+    }
+    const bed = this.ctx.createBufferSource();
+    bed.buffer = bedBuf;
+    bed.loop = true;
+    this.ambientFilter = this.ctx.createBiquadFilter();
+    this.ambientFilter.type = 'lowpass';
+    this.ambientFilter.frequency.value = 520;
+    this.ambientGain = this.ctx.createGain();
+    this.ambientGain.gain.value = 0;
+    bed.connect(this.ambientFilter);
+    this.ambientFilter.connect(this.ambientGain);
+    this.ambientGain.connect(this.masterGain);
+    bed.start();
+
+    // Wind rush for speed / flight (shares the white-noise loop below)
+    this.windGain = this.ctx.createGain();
+    this.windGain.gain.value = 0;
 
     // Tire drift screech
     const bufferSize = this.ctx.sampleRate * 2;
@@ -121,6 +172,13 @@ export class GhanaAudioEngine {
     this.screechNoise.connect(bandpass);
     bandpass.connect(this.screechGain);
     this.screechGain.connect(this.masterGain);
+    const windHp = this.ctx.createBiquadFilter();
+    windHp.type = 'bandpass';
+    windHp.frequency.value = 700;
+    windHp.Q.value = 0.6;
+    this.screechNoise.connect(windHp);
+    windHp.connect(this.windGain!);
+    this.windGain!.connect(this.masterGain);
     this.screechNoise.start();
 
     // Ghana Police Service siren
@@ -259,8 +317,11 @@ export class GhanaAudioEngine {
       this.engineGain.gain.setTargetAtTime(0, now, 0.06);
       this.screechGain.gain.setTargetAtTime(0, now, 0.06);
       this.sirenGain.gain.setTargetAtTime(0, now, 0.06);
+      this.ambientGain?.gain.setTargetAtTime(0, now, 0.1);
+      this.windGain?.gain.setTargetAtTime(0, now, 0.1);
       return;
     }
+    this.updateAmbient(now, driving ? speedRatio : 0);
 
     if (driving) {
       if (isMotorcycle) {
@@ -271,6 +332,7 @@ export class GhanaAudioEngine {
         this.engineOsc.frequency.setTargetAtTime(freq, now, 0.04);
         this.engineSubOsc.type = 'square';
         this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.04);
+        this.engineHarmOsc?.frequency.setTargetAtTime(freq * 2, now, 0.04);
         this.engineGain.gain.setTargetAtTime(0.13 + speedRatio * 0.11, now, 0.05);
         this.screechGain.gain.setTargetAtTime(drifting ? 0.08 : 0, now, 0.04);
       } else {
@@ -280,6 +342,7 @@ export class GhanaAudioEngine {
         this.engineOsc.frequency.setTargetAtTime(freq, now, 0.05);
         this.engineSubOsc.type = 'triangle';
         this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.05);
+        this.engineHarmOsc?.frequency.setTargetAtTime(freq * 3, now, 0.05);
         this.engineGain.gain.setTargetAtTime(0.11 + speedRatio * 0.09, now, 0.07);
         this.screechGain.gain.setTargetAtTime(drifting ? 0.095 : 0, now, 0.04);
       }
@@ -299,6 +362,173 @@ export class GhanaAudioEngine {
     } else {
       this.sirenGain.gain.setTargetAtTime(0, now, 0.08);
     }
+  }
+
+  private updateAmbient(now: number, speedRatio: number) {
+    if (!this.ctx || !this.ambientGain || !this.ambientFilter || !this.windGain) return;
+    const lvl = Math.max(0, Math.min(1, this.ambientLevel));
+    const kind = this.ambientKind;
+    const bedVol = kind === 'space' ? 0 : kind === 'air' ? 0.05 : kind === 'nature' ? 0.05 + lvl * 0.04 : 0.04 + lvl * 0.09;
+    this.ambientGain.gain.setTargetAtTime(bedVol, now, 0.6);
+    this.ambientFilter.frequency.setTargetAtTime(kind === 'nature' ? 900 : kind === 'air' ? 1400 : 420, now, 0.5);
+    const wind = kind === 'space' ? 0 : kind === 'air' ? 0.05 + speedRatio * 0.07 : speedRatio * speedRatio * 0.05;
+    this.windGain.gain.setTargetAtTime(wind, now, 0.3);
+
+    // Occasional one-shots: distant horns and voices in town, birds in the countryside
+    if (now < this.nextAmbientEventAt || kind === 'space' || kind === 'air') return;
+    this.nextAmbientEventAt = now + 2.5 + Math.random() * (kind === 'city' ? 5 - lvl * 3 : 6);
+    if (kind === 'city' && lvl > 0.25) {
+      if (Math.random() < 0.6) this.playDistantHorn();
+      else this.playBirdChirp(0.4);
+    } else {
+      this.playBirdChirp(1);
+    }
+  }
+
+  private playDistantHorn() {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const f = 330 + Math.random() * 160;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.random() * 1.6 - 0.8;
+    const g = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1100;
+    const beeps = Math.random() < 0.5 ? 1 : 2;
+    for (let b = 0; b < beeps; b++) {
+      const t = now + b * 0.22;
+      for (const mul of [1, 1.26]) {
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.value = f * mul;
+        o.connect(lp);
+        o.start(t);
+        o.stop(t + 0.16);
+      }
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.018, t + 0.02);
+      g.gain.setTargetAtTime(0, t + 0.13, 0.03);
+    }
+    lp.connect(g);
+    if (pan) {
+      g.connect(pan);
+      pan.connect(this.masterGain);
+    } else g.connect(this.masterGain);
+  }
+
+  private playBirdChirp(vol: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const notes = 2 + Math.floor(Math.random() * 4);
+    const base = 2200 + Math.random() * 1600;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.connect(this.masterGain);
+    for (let i = 0; i < notes; i++) {
+      const t = now + i * (0.09 + Math.random() * 0.06);
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(base, t);
+      o.frequency.exponentialRampToValueAtTime(base * (1.3 + Math.random() * 0.4), t + 0.06);
+      o.connect(g);
+      o.start(t);
+      o.stop(t + 0.08);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.02 * vol, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+    }
+  }
+
+  /** Short brass fanfare for MISSION PASSED. */
+  public playMissionPassed() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const now = ctx.currentTime;
+    const seq: [number, number, number][] = [
+      [392, 0, 0.16],
+      [523.25, 0.16, 0.16],
+      [659.25, 0.32, 0.16],
+      [783.99, 0.48, 0.7],
+    ];
+    for (const [f, at, len] of seq) {
+      for (const [mul, type, vol] of [
+        [1, 'sawtooth', 0.06],
+        [0.5, 'triangle', 0.08],
+        [2, 'square', 0.015],
+      ] as const) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(900, now + at);
+        lp.frequency.linearRampToValueAtTime(2600, now + at + 0.06);
+        o.type = type;
+        o.frequency.value = f * mul;
+        g.gain.setValueAtTime(0, now + at);
+        g.gain.linearRampToValueAtTime(vol, now + at + 0.025);
+        g.gain.setTargetAtTime(0, now + at + len, 0.09);
+        o.connect(lp);
+        lp.connect(g);
+        g.connect(this.masterGain);
+        o.start(now + at);
+        o.stop(now + at + len + 0.5);
+      }
+    }
+  }
+
+  /** Low descending sting for WASTED / mission failed. */
+  public playWasted() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const now = ctx.currentTime;
+    for (const [f, at] of [
+      [220, 0],
+      [207.65, 0.35],
+      [146.83, 0.7],
+    ] as const) {
+      const o = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o2.type = 'sine';
+      o.frequency.value = f;
+      o2.frequency.value = f / 2;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 700;
+      g.gain.setValueAtTime(0, now + at);
+      g.gain.linearRampToValueAtTime(0.09, now + at + 0.04);
+      g.gain.setTargetAtTime(0, now + at + (at > 0.6 ? 1.2 : 0.3), 0.15);
+      o.connect(lp);
+      o2.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      o.start(now + at);
+      o2.start(now + at);
+      o.stop(now + at + 2.2);
+      o2.stop(now + at + 2.2);
+    }
+  }
+
+  /** Soft UI tick for menus. */
+  public playUiTick() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(1400, now);
+    o.frequency.exponentialRampToValueAtTime(900, now + 0.05);
+    g.gain.setValueAtTime(0.05, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+    o.connect(g);
+    g.connect(this.masterGain);
+    o.start(now);
+    o.stop(now + 0.08);
   }
 
   public playWeaponFire(weapon: WeaponId) {
