@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Anchor, Crosshair, Globe, MapPin, Minus, Navigation, Orbit, Plane, Plus, Rocket, Search, X } from 'lucide-react';
+import { Crosshair, Globe, MapPin, Minus, Orbit, Plus, Rocket, Search, X } from 'lucide-react';
 import { GameEmblem } from './GameLogo';
 import type { HudSnapshot, WorldRealm } from '../game/types';
 import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, ROAD_SEGMENTS, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
@@ -76,6 +76,24 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
   const [cityQuery, setCityQuery] = useState<string>('');
   const [filterTab, setFilterTab] = useState<MapFilterTab>('all');
   const [hoverWorld, setHoverWorld] = useState<{ x: number; z: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number }>({ w: MAP_WIDTH, h: MAP_HEIGHT });
+  const [panelOpen, setPanelOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  // Live copies for gesture math (state updates are async)
+  const viewRef = useRef({ x: 0, z: 0, zoom: 0.14 });
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ dist: number; zoom: number; midX: number; midY: number; worldX: number; worldZ: number } | null>(null);
+  const lastTapRef = useRef(0);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => setSize({ w: Math.max(200, el.clientWidth), h: Math.max(150, el.clientHeight) });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const cityCatalog = atlasRealm === 'moon' ? MOON_CITIES : WORLD_CITIES;
 
@@ -114,8 +132,14 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const width = MAP_WIDTH;
-    const height = MAP_HEIGHT;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const width = size.w;
+    const height = size.h;
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const halfX = width / 2;
     const halfY = height / 2;
     const toMapX = (wx: number) => halfX + (wx - viewCenter.x) * zoom;
@@ -592,402 +616,344 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.textAlign = 'left';
     ctx.fillText(scaleMeters >= 1000 ? `${scaleMeters / 1000} km` : `${scaleMeters} m`, 56, 31);
     ctx.restore();
-  }, [hud, viewCenter, zoom, filterTab, atlasRealm, cityCatalog]);
+  }, [hud, viewCenter, zoom, filterTab, atlasRealm, cityCatalog, size]);
 
-  const canvasToWorld = (clientX: number, clientY: number, canvas: HTMLCanvasElement) => {
-    const rect = canvas.getBoundingClientRect();
-    const px = ((clientX - rect.left) / Math.max(1, rect.width)) * MAP_WIDTH;
-    const py = ((clientY - rect.top) / Math.max(1, rect.height)) * MAP_HEIGHT;
-    return {
-      x: Math.max(activeBounds.minX, Math.min(activeBounds.maxX, viewCenter.x + (px - MAP_WIDTH / 2) / zoom)),
-      z: Math.max(activeBounds.minZ, Math.min(activeBounds.maxZ, viewCenter.z + (py - MAP_HEIGHT / 2) / zoom)),
-    };
+  viewRef.current = { x: viewCenter.x, z: viewCenter.z, zoom };
+
+  const clampZoom = (z: number) => Math.max(activeMinZoom, Math.min(MAX_ZOOM, z));
+
+  /** Screen point (CSS px) -> world, for a given view. */
+  const screenToWorld = (clientX: number, clientY: number, view = viewRef.current) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const px = clientX - (rect?.left ?? 0);
+    const py = clientY - (rect?.top ?? 0);
+    return { x: view.x + (px - size.w / 2) / view.zoom, z: view.z + (py - size.h / 2) / view.zoom };
+  };
+
+  /** Zoom so the world point under (clientX, clientY) stays under the finger / cursor. */
+  const zoomAround = (clientX: number, clientY: number, nextZoom: number, anchor?: { x: number; z: number }) => {
+    const z = clampZoom(nextZoom);
+    const w = anchor ?? screenToWorld(clientX, clientY);
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const px = clientX - (rect?.left ?? 0);
+    const py = clientY - (rect?.top ?? 0);
+    const next = clampView(w.x - (px - size.w / 2) / z, w.z - (py - size.h / 2) / z);
+    viewRef.current = { ...next, zoom: z };
+    setZoom(z);
+    setViewCenter(next);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) {
+      const [p1, p2] = [...pointers.current.values()];
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
+      const w = screenToWorld(midX, midY);
+      pinchRef.current = { dist: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: viewRef.current.zoom, midX, midY, worldX: w.x, worldZ: w.z };
+      dragStateRef.current.active = false;
+      dragStateRef.current.moved = true;
+      return;
+    }
     dragStateRef.current = {
       active: true,
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      startViewX: viewCenter.x,
-      startViewZ: viewCenter.z,
+      startViewX: viewRef.current.x,
+      startViewZ: viewRef.current.z,
       moved: false,
     };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    setHoverWorld(canvasToWorld(e.clientX, e.clientY, canvas));
+    if (e.pointerType === 'mouse') setHoverWorld(screenToWorld(e.clientX, e.clientY));
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    const pinch = pinchRef.current;
+    if (pinch && pointers.current.size >= 2) {
+      const [p1, p2] = [...pointers.current.values()];
+      const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
+      zoomAround(midX, midY, pinch.zoom * (dist / Math.max(1, pinch.dist)), { x: pinch.worldX, z: pinch.worldZ });
+      return;
+    }
 
     const drag = dragStateRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
     const dxPx = e.clientX - drag.startX;
     const dyPx = e.clientY - drag.startY;
-    if (Math.hypot(dxPx, dyPx) > 5) {
-      drag.moved = true;
-    }
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = MAP_WIDTH / Math.max(1, rect.width);
-    const scaleY = MAP_HEIGHT / Math.max(1, rect.height);
-    const nextX = drag.startViewX - (dxPx * scaleX) / zoom;
-    const nextZ = drag.startViewZ - (dyPx * scaleY) / zoom;
-    setViewCenter(clampView(nextX, nextZ));
+    if (Math.hypot(dxPx, dyPx) > 6) drag.moved = true;
+    const next = clampView(drag.startViewX - dxPx / viewRef.current.zoom, drag.startViewZ - dyPx / viewRef.current.zoom);
+    viewRef.current = { ...viewRef.current, ...next };
+    setViewCenter(next);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = dragStateRef.current;
     const canvas = canvasRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
-    drag.active = false;
+    pointers.current.delete(e.pointerId);
     try {
       canvas?.releasePointerCapture(e.pointerId);
     } catch {
-      // Ignore release failures on synthetic events
+      // ignore
     }
-
-    if (!drag.moved && canvas) {
-      const worldPt = canvasToWorld(e.clientX, e.clientY, canvas);
-      onSetWaypoint(worldPt.x, worldPt.z);
+    if (pointers.current.size < 2) pinchRef.current = null;
+    const drag = dragStateRef.current;
+    if (pointers.current.size === 1) {
+      // one finger left after a pinch: continue as a pan from here
+      const [id, p] = [...pointers.current.entries()][0];
+      dragStateRef.current = { active: true, pointerId: id, startX: p.x, startY: p.y, startViewX: viewRef.current.x, startViewZ: viewRef.current.z, moved: true };
+      return;
+    }
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    drag.active = false;
+    if (!drag.moved) {
+      const now = performance.now();
+      if (now - lastTapRef.current < 300) {
+        // double tap: zoom in where you tapped
+        lastTapRef.current = 0;
+        zoomAround(e.clientX, e.clientY, viewRef.current.zoom * 2.2);
+        return;
+      }
+      lastTapRef.current = now;
+      const worldPt = screenToWorld(e.clientX, e.clientY);
+      onSetWaypoint(
+        Math.max(activeBounds.minX, Math.min(activeBounds.maxX, worldPt.x)),
+        Math.max(activeBounds.minZ, Math.min(activeBounds.maxZ, worldPt.z)),
+      );
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    setZoom((z) => Math.max(activeMinZoom, Math.min(MAX_ZOOM, z * factor)));
-  };
+  // Mouse wheel / trackpad pinch: zoom toward the cursor (non-passive so the page doesn't zoom)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0022));
+      zoomAround(e.clientX, e.clientY, viewRef.current.zoom * factor);
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size, atlasRealm]);
 
   const hoverDistanceMeters = hoverWorld
     ? Math.round(Math.hypot(hoverWorld.x - hud.minimap.playerX, hoverWorld.z - hud.minimap.playerZ))
     : null;
 
+  const fmtKm = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${m} m`);
+  const chip = 'px-3 py-2 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer transition-colors';
+  const roundBtn =
+    'w-11 h-11 rounded-full bg-[#101218]/90 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow-lg backdrop-blur-sm';
+
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#090a0e]/94 pointer-events-auto p-3 sm:p-4"
+      className="absolute inset-0 z-40 bg-[#07101c] pointer-events-auto select-none"
       role="dialog"
       aria-modal="true"
       aria-label="Open World Interactive Map"
     >
-      <div className="w-full max-w-4xl p-4 sm:p-5 rounded-2xl bg-[#12141b] border border-amber-400/25 shadow-2xl flex flex-col gap-3 max-h-[94dvh] overflow-y-auto touch-pan-y overscroll-contain">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <GameEmblem className="w-10 h-10 shrink-0 hidden sm:block" />
-            <div className="min-w-0">
-              <h2 className="font-display text-2xl md:text-3xl tracking-wider text-white truncate">
-                GALACTIC &amp; GLOBAL ATLAS
-              </h2>
-              <p className="text-xs text-stone-300 truncate">
-                <span className="text-amber-400 font-semibold">{hud.district} · {hud.country}</span> · {WORLD_CITIES.length} Earth Cities · ISS Orbit · {MOON_CITIES.length} Moon Colonies
-              </p>
-            </div>
+      {/* Full-screen map */}
+      <div ref={wrapRef} className="absolute inset-0">
+        <canvas
+          ref={canvasRef}
+          data-testid="world-map-canvas"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={() => setHoverWorld(null)}
+          style={{ width: size.w, height: size.h }}
+          className="block cursor-grab active:cursor-grabbing touch-none"
+        />
+      </div>
+
+      {/* Top bar: title + search + close */}
+      <div className="absolute top-0 inset-x-0 p-2 sm:p-3 pt-[max(8px,env(safe-area-inset-top))] flex items-start gap-2 pointer-events-none">
+        <div className="pointer-events-auto hidden md:flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#101218]/88 border border-white/12 backdrop-blur-sm shadow-lg">
+          <GameEmblem className="w-8 h-8 shrink-0" />
+          <div className="min-w-0">
+            <div className="font-display text-lg tracking-wider text-white leading-none">WORLD MAP</div>
+            <div className="text-[11px] text-amber-300 truncate max-w-[220px]">{hud.district} · {hud.country}</div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Map"
-            className="w-10 h-10 rounded-lg bg-[#1a1d27] hover:bg-white/15 border border-white/15 text-white flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
 
-        {/* Direct Space & Planetary Transit Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-[#0d1018] border border-violet-400/30">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-violet-300 px-1.5 flex items-center gap-1">
-              <Rocket className="w-3.5 h-3.5" />
-              <span>Space Transit:</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onTravelSpace('iss')}
-              className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-400 hover:text-slate-950 border border-sky-400/45 text-sky-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              <Orbit className="w-3.5 h-3.5" />
-              <span>ISS Space Station</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onTravelSpace('moon', 'moon-tranquility')}
-              className="px-2.5 py-1 rounded bg-violet-500/20 hover:bg-violet-400 hover:text-slate-950 border border-violet-400/45 text-violet-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              <Rocket className="w-3.5 h-3.5" />
-              <span>Moon Colony</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onTravelSpace('moon', 'moon-xenon')}
-              className="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-400 hover:text-slate-950 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              <span>Xenon Alien Citadel</span>
-            </button>
-            {hud.realm !== 'earth' && (
-              <button
-                type="button"
-                onClick={() => onTravelSpace('earth')}
-                className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                <span>Return to Earth</span>
+        <div className="pointer-events-auto relative flex-1 max-w-xl">
+          <div className="flex items-center gap-2 px-3 h-11 rounded-full bg-[#101218]/92 border border-white/15 backdrop-blur-sm shadow-lg">
+            <Search className="w-4 h-4 text-stone-400 shrink-0" />
+            <input
+              type="text"
+              value={cityQuery}
+              onChange={(e) => setCityQuery(e.target.value)}
+              onFocus={() => setPanelOpen(true)}
+              placeholder={atlasRealm === 'moon' ? 'Search the Moon' : 'Search cities & countries'}
+              className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder:text-stone-400 focus:outline-none"
+            />
+            {cityQuery && (
+              <button type="button" aria-label="Clear search" onClick={() => setCityQuery('')} className="text-stone-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                setAtlasRealm('earth');
-                setFilterTab('all');
-                setViewCenter({ x: 0, z: 0 });
-                setZoom(0.032);
-              }}
-              className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer ${
-                atlasRealm === 'earth'
-                  ? 'bg-amber-400 border-amber-200 text-slate-950'
-                  : 'bg-[#181b24] border-white/15 text-stone-300'
-              }`}
-            >
-              Earth Map
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAtlasRealm('moon');
-                setFilterTab('all');
-                setViewCenter({ x: 0, z: 0 });
-                setZoom(0.24);
-              }}
-              className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer ${
-                atlasRealm === 'moon'
-                  ? 'bg-violet-400 border-violet-200 text-slate-950'
-                  : 'bg-[#181b24] border-white/15 text-stone-300'
-              }`}
-            >
-              Moon Map
-            </button>
-          </div>
-        </div>
-
-        {/* Category Filter Tabs + Search */}
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Map categories">
-              {(
-                atlasRealm === 'earth'
-                  ? ([
-                      { id: 'all', label: 'All Earth' },
-                      { id: 'countries', label: 'World Countries' },
-                      { id: 'spaceports', label: 'Spaceports' },
-                      { id: 'airports', label: 'Airports' },
-                      { id: 'marinas', label: 'Marinas' },
-                      { id: 'shops', label: 'Shops' },
-                    ] as const)
-                  : ([{ id: 'all', label: 'All Moon Colonies' }] as const)
-              ).map((tab) => {
-                const active = filterTab === tab.id;
+          {panelOpen && (cityQuery.trim() || filterTab !== 'all') && (
+            <div className="absolute left-0 right-0 mt-1.5 max-h-[52dvh] overflow-y-auto rounded-2xl bg-[#101218]/96 border border-white/12 shadow-2xl backdrop-blur-sm p-1">
+              {filteredCities.slice(0, 40).map((city) => {
+                const d = Math.round(Math.hypot(city.x - hud.minimap.playerX, city.z - hud.minimap.playerZ));
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setFilterTab(tab.id);
-                      if (tab.id === 'airports') focusLocation(480, -30, 0.34);
-                      else if (tab.id === 'marinas') focusLocation(225, -30, 0.36);
-                      else if (tab.id === 'countries') focusLocation(0, 0, MIN_ZOOM_EARTH);
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-xs font-bold border transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-amber-400 border-amber-200 text-slate-950'
-                        : 'bg-[#181b24] border-white/12 text-stone-300 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
+                  <div key={city.id} className="flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-white/5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        focusLocation(city.x, city.z, Math.max(zoom, 0.12));
+                        setPanelOpen(false);
+                      }}
+                      className="flex-1 min-w-0 text-left cursor-pointer"
+                    >
+                      <div className="text-sm font-semibold text-white truncate">
+                        {city.isSpaceport && <Rocket className="w-3.5 h-3.5 inline mr-1 text-violet-300" />}
+                        {city.name}
+                      </div>
+                      <div className="text-[11px] text-stone-400 truncate">
+                        {(city.country ?? 'Ghana')} · {fmtKm(d)}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSetWaypoint(city.x, city.z)}
+                      className="px-2.5 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[11px] font-bold cursor-pointer"
+                    >
+                      GPS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onFastTravel(city.id)}
+                      className="px-2.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Go
+                    </button>
+                  </div>
                 );
               })}
-            </div>
-
-            {atlasRealm === 'earth' && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => focusLocation(560, -245, 0.45)}
-                  className="px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/30 border border-violet-400/45 text-violet-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Rocket className="w-3 h-3" />
-                  <span>Spaceport</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => focusLocation(480, -30, 0.48)}
-                  className="px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/45 text-sky-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Plane className="w-3 h-3" />
-                  <span>Kotoka</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => focusLocation(225, -30, 0.48)}
-                  className="px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Anchor className="w-3 h-3" />
-                  <span>Marina</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={cityQuery}
-                onChange={(e) => setCityQuery(e.target.value)}
-                placeholder={
-                  atlasRealm === 'moon'
-                    ? 'Search Moon colonies, Bio-Domes & Xenon Alien Citadel...'
-                    : `Fast Travel — Search countries (USA, UK, Japan, Nigeria, France...), spaceports, or ${WORLD_CITIES.length} cities...`
-                }
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0d0f15] border border-white/15 text-xs text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
-              />
-            </div>
-            <span className="text-[11px] font-mono-tabular text-stone-400 shrink-0">
-              {filteredCities.length}/{cityCatalog.length}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Navigation className="w-3 h-3 text-amber-400" />
-            </span>
-            {filteredCities.map((city) => {
-              const isAirport = city.id.includes('airport');
-              const isSpaceport = Boolean(city.isSpaceport);
-              const isMarina = city.id === 'volta-marina';
-              const showCountry = atlasRealm === 'earth' && (city.country ?? 'Ghana') !== 'Ghana';
-              return (
-                <button
-                  key={city.id}
-                  type="button"
-                  onClick={() => onFastTravel(city.id)}
-                  className={`px-2.5 py-1 rounded border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer flex items-center gap-1 ${
-                    isSpaceport
-                      ? 'bg-violet-500/20 hover:bg-violet-400 hover:text-slate-950 border-violet-400/55 text-violet-200'
-                      : isAirport
-                        ? 'bg-sky-500/15 hover:bg-sky-400 hover:text-slate-950 border-sky-400/45 text-sky-200'
-                        : isMarina
-                          ? 'bg-cyan-500/15 hover:bg-cyan-400 hover:text-slate-950 border-cyan-400/45 text-cyan-200'
-                          : 'bg-[#181b24] hover:bg-amber-400 hover:text-zinc-950 border-white/12 text-stone-100'
-                  }`}
-                >
-                  {isSpaceport && <Rocket className="w-3 h-3 shrink-0" />}
-                  {!isSpaceport && isAirport && <Plane className="w-3 h-3 shrink-0" />}
-                  {isMarina && <Anchor className="w-3 h-3 shrink-0" />}
-                  <span>
-                    {city.name}
-                    {showCountry ? ` · ${city.country}` : ''}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Movable Interactive Canvas */}
-        <div className="relative w-full aspect-[16/9] max-h-[420px] rounded-xl overflow-hidden border-2 border-amber-400/25 bg-[#0d0f15] shadow-inner flex items-center justify-center">
-          <canvas
-            ref={canvasRef}
-            width={MAP_WIDTH}
-            height={MAP_HEIGHT}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onPointerLeave={() => setHoverWorld(null)}
-            onWheel={handleWheel}
-            className="w-full h-full object-fill cursor-grab active:cursor-grabbing touch-none"
-          />
-
-          {/* GPS Cursor Coordinate & Distance Readout */}
-          {hoverWorld && hoverDistanceMeters !== null && (
-            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded bg-[#101218]/90 border border-white/15 text-[10px] font-mono-tabular text-stone-200 pointer-events-none hidden sm:flex items-center gap-2">
-              <span>X {Math.round(hoverWorld.x)} · Z {Math.round(hoverWorld.z)}</span>
-              <span className="text-amber-300">
-                {hoverDistanceMeters >= 1000
-                  ? `${(hoverDistanceMeters / 1000).toFixed(1)} km away`
-                  : `${hoverDistanceMeters} m away`}
-              </span>
+              {filteredCities.length === 0 && <div className="px-3 py-3 text-sm text-stone-400">No places match.</div>}
             </div>
           )}
-
-          {/* Floating Pan & Zoom Map Controls */}
-          <div className="absolute top-2.5 right-2.5 flex flex-col gap-1.5">
-            <button
-              type="button"
-              aria-label="Zoom in map"
-              onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z * 1.45))}
-              className="w-8 h-8 rounded-lg bg-[#101218]/92 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Zoom out map"
-              onClick={() => setZoom((z) => Math.max(activeMinZoom, z / 1.45))}
-              className="w-8 h-8 rounded-lg bg-[#101218]/92 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Center map on player"
-              title="Center on Me"
-              onClick={() => focusLocation(hud.minimap.playerX, hud.minimap.playerZ, 0.28)}
-              className="w-8 h-8 rounded-lg bg-[#101218]/92 hover:bg-amber-400 hover:text-zinc-950 border border-white/20 text-amber-300 flex items-center justify-center cursor-pointer shadow"
-            >
-              <Crosshair className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Fit entire open world"
-              title="Fit Entire Map"
-              onClick={() => focusLocation(0, 0, activeMinZoom)}
-              className="px-1.5 py-1 rounded-lg bg-[#101218]/92 hover:bg-amber-400 hover:text-zinc-950 border border-white/20 text-amber-300 text-[10px] font-bold cursor-pointer shadow"
-            >
-              ALL
-            </button>
-          </div>
-
-          <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:right-auto px-2.5 py-1 rounded bg-[#101218]/92 border border-white/15 text-[10px] text-stone-200 flex flex-wrap items-center gap-2.5 pointer-events-none">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> You</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-violet-400 inline-block" /> Spaceports</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-200 inline-block" /> Planes</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-cyan-300 inline-block" /> Boats</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Enemy</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-300 inline-block" /> GPS</span>
-          </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-stone-300">
-          <span className="flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-amber-400" />
-            <span>Click any country, spaceport, airport, or Moon settlement to travel · Click Space Transit to launch</span>
-          </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Map"
+          className="pointer-events-auto ml-auto w-11 h-11 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 flex items-center justify-center cursor-pointer shadow-lg shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Right rail: zoom, locate, fit, Earth / Moon */}
+      <div className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 flex flex-col gap-2 pointer-events-auto">
+        <button type="button" aria-label="Zoom in map" onClick={() => zoomAround(size.w / 2 + (canvasRef.current?.getBoundingClientRect().left ?? 0), size.h / 2 + (canvasRef.current?.getBoundingClientRect().top ?? 0), zoom * 1.6)} className={roundBtn}>
+          <Plus className="w-5 h-5" />
+        </button>
+        <button type="button" aria-label="Zoom out map" onClick={() => zoomAround(size.w / 2 + (canvasRef.current?.getBoundingClientRect().left ?? 0), size.h / 2 + (canvasRef.current?.getBoundingClientRect().top ?? 0), zoom / 1.6)} className={roundBtn}>
+          <Minus className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Center map on player"
+          onClick={() => focusLocation(hud.minimap.playerX, hud.minimap.playerZ, Math.max(zoom, 0.2))}
+          className={`${roundBtn} text-sky-300`}
+        >
+          <Crosshair className="w-5 h-5" />
+        </button>
+        <button type="button" aria-label="Fit entire open world" onClick={() => focusLocation(0, 0, activeMinZoom)} className={`${roundBtn} text-amber-300`}>
+          <Globe className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          aria-label={atlasRealm === 'earth' ? 'Show Moon map' : 'Show Earth map'}
+          onClick={() => {
+            const next = atlasRealm === 'earth' ? 'moon' : 'earth';
+            setAtlasRealm(next);
+            setFilterTab('all');
+            setViewCenter({ x: 0, z: 0 });
+            setZoom(next === 'moon' ? 0.24 : 0.032);
+          }}
+          className={`${roundBtn} text-[10px] font-black ${atlasRealm === 'moon' ? 'text-violet-300' : 'text-stone-200'}`}
+        >
+          {atlasRealm === 'earth' ? 'MOON' : 'EARTH'}
+        </button>
+      </div>
+
+      {/* Bottom: categories + space travel + legend */}
+      <div className="absolute bottom-0 inset-x-0 p-2 sm:p-3 pb-[max(8px,env(safe-area-inset-bottom))] flex flex-col gap-2 pointer-events-none">
+        {hoverWorld && hoverDistanceMeters !== null && (
+          <div className="self-center px-3 py-1 rounded-full bg-[#101218]/90 border border-white/15 text-[11px] font-mono-tabular text-stone-200 hidden sm:block">
+            {fmtKm(hoverDistanceMeters)} away · click to set GPS
+          </div>
+        )}
+        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-14">
+          {atlasRealm === 'earth' &&
+            ([
+              { id: 'all', label: 'All' },
+              { id: 'countries', label: 'Countries' },
+              { id: 'spaceports', label: 'Spaceports' },
+              { id: 'airports', label: 'Airports' },
+              { id: 'marinas', label: 'Marinas' },
+              { id: 'shops', label: 'Shops' },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={filterTab === tab.id}
+                onClick={() => {
+                  setFilterTab(tab.id);
+                  setPanelOpen(tab.id !== 'all');
+                  if (tab.id === 'airports') focusLocation(480, -30, 0.34);
+                  else if (tab.id === 'marinas') focusLocation(225, -30, 0.36);
+                  else if (tab.id === 'countries') focusLocation(0, 0, MIN_ZOOM_EARTH);
+                }}
+                className={`${chip} ${
+                  filterTab === tab.id ? 'bg-amber-400 border-amber-200 text-slate-950' : 'bg-[#101218]/90 border-white/15 text-stone-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          <span className="w-px h-6 bg-white/15 shrink-0 mx-1" />
+          <button type="button" onClick={() => onTravelSpace('iss')} className={`${chip} bg-sky-500/20 border-sky-400/50 text-sky-200 flex items-center gap-1`}>
+            <Orbit className="w-3.5 h-3.5" /> ISS
+          </button>
           <button
             type="button"
-            onClick={onClose}
-            className="px-5 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold cursor-pointer shrink-0"
+            onClick={() => onTravelSpace('moon', 'moon-tranquility')}
+            className={`${chip} bg-violet-500/20 border-violet-400/50 text-violet-200 flex items-center gap-1`}
           >
-            Resume Game
+            <Rocket className="w-3.5 h-3.5" /> Fly to the Moon
           </button>
+          {hud.realm !== 'earth' && (
+            <button type="button" onClick={() => onTravelSpace('earth')} className={`${chip} bg-amber-400 border-amber-200 text-slate-950 flex items-center gap-1`}>
+              <Globe className="w-3.5 h-3.5" /> Return to Earth
+            </button>
+          )}
+          <span className="w-px h-6 bg-white/15 shrink-0 mx-1" />
+          <span className="flex items-center gap-3 px-3 py-2 rounded-full bg-[#101218]/80 border border-white/10 text-[11px] text-stone-300 shrink-0">
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400" /> You</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-300" /> GPS</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500" /> Enemy</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-violet-400" /> Spaceport</span>
+            <span className="flex items-center gap-1"><MapPin className="w-3 h-3 text-amber-400" /> Tap to set GPS · pinch to zoom</span>
+          </span>
         </div>
       </div>
     </div>
