@@ -859,7 +859,24 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Transient Stunt / Story / Combat Banner — Peripheral Corner (Never blocks center view!) */}
-      {hud.stuntBanner && !flying && (
+      {/* Big title cards for mission passed / failed, the way open-world crime games do it */}
+      {hud.stuntBanner && !flying && !isGameOver && /^MISSION (PASSED|FAILED)/.test(hud.stuntBanner) && (
+        <div data-testid="mission-title-card" className="absolute inset-x-0 top-[30%] flex flex-col items-center pointer-events-none animate-[cardIn_0.35s_ease-out]">
+          <div className="w-full py-3 sm:py-4 bg-gradient-to-r from-transparent via-black/70 to-transparent flex flex-col items-center">
+            <div
+              className={`font-display italic tracking-[0.06em] leading-none hud-shadow ${
+                hud.stuntBanner.startsWith('MISSION PASSED') ? 'text-amber-300' : 'text-rose-500'
+              } ${showTouchControls ? 'text-4xl' : 'text-6xl md:text-7xl'}`}
+            >
+              {hud.stuntBanner.startsWith('MISSION PASSED') ? 'MISSION PASSED' : 'MISSION FAILED'}
+            </div>
+            <div className={`mt-1.5 text-white/90 font-semibold tracking-[0.18em] uppercase ${showTouchControls ? 'text-[11px]' : 'text-sm'}`}>
+              {hud.stuntBanner.replace(/^MISSION (PASSED|FAILED) · /, '')}
+            </div>
+          </div>
+        </div>
+      )}
+      {hud.stuntBanner && !flying && !/^MISSION (PASSED|FAILED)/.test(hud.stuntBanner) && (
         <div
           data-testid="combat-alert-banner"
           className={`absolute text-center text-amber-300 font-display tracking-[0.12em] hud-shadow whitespace-nowrap truncate ${
@@ -1488,39 +1505,31 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Knocked Out / Respawn Modal */}
       {isGameOver && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#090a0e]/88 pointer-events-auto p-4"
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center pointer-events-auto p-4 animate-[wastedIn_1.2s_ease-out]"
+          style={{ background: 'radial-gradient(ellipse at center, rgba(40,0,0,0.35) 0%, rgba(0,0,0,0.85) 100%)', backdropFilter: 'grayscale(1) contrast(1.15)' }}
           role="dialog"
           aria-modal="true"
-          aria-label="Knocked Out"
+          aria-label="Wasted"
         >
-          <div className="w-full max-w-sm p-6 rounded-2xl bg-[#12141b] border border-rose-500/50 shadow-2xl text-center">
-            <h2 className="font-display text-5xl tracking-widest text-rose-400 mb-1">KNOCKED OUT</h2>
-            <p className="text-sm text-stone-300 mb-5">
-              Downtown Clinic patched you up and released you back onto the boulevard.
-            </p>
-            <div className="grid grid-cols-3 gap-2 mb-5 p-3 rounded-lg bg-[#0d0f15] border border-white/10 text-xs">
-              <div>
-                <div className="text-stone-400">Cash</div>
-                <div className="font-mono-tabular text-emerald-400 font-bold text-sm">₵{hud.cash.toLocaleString()}</div>
-              </div>
-              <div>
-                <div className="text-stone-400">Arrests/KO</div>
-                <div className="font-mono-tabular text-amber-300 font-bold text-sm">{hud.kills}</div>
-              </div>
-              <div>
-                <div className="text-stone-400">Rep</div>
-                <div className="font-mono-tabular text-amber-200 font-bold text-sm">{hud.story.reputation}</div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onRespawn}
-              className="w-full min-h-[48px] py-3 px-4 rounded-md bg-amber-400 hover:bg-amber-300 text-[#0a0b0f] font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Respawn on Boulevard
-            </button>
+          <div className="w-full py-5 bg-gradient-to-r from-transparent via-black/75 to-transparent flex flex-col items-center">
+            <h2 className="font-display italic text-7xl sm:text-8xl tracking-[0.08em] text-rose-600 leading-none hud-shadow" style={{ textShadow: '0 0 30px rgba(225,29,72,0.45), 0 3px 0 #000' }}>
+              WASTED
+            </h2>
+            <p className="mt-2 text-xs sm:text-sm text-stone-300 tracking-[0.2em] uppercase">Hospital bill ₵{Math.min(hud.cash, 500).toLocaleString()} · the story goes on</p>
           </div>
+          <div className="mt-5 flex items-center gap-6 text-xs text-stone-300">
+            <span>Cash <b className="font-mono-tabular text-emerald-400">₵{hud.cash.toLocaleString()}</b></span>
+            <span>Takedowns <b className="font-mono-tabular text-amber-300">{hud.kills}</b></span>
+            <span>Rep <b className="font-mono-tabular text-amber-200">{hud.story.reputation}</b></span>
+          </div>
+          <button
+            type="button"
+            onClick={onRespawn}
+            className="mt-6 min-h-[52px] px-8 rounded-full bg-white/95 hover:bg-white text-[#0a0b0f] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-xl"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Get back up
+          </button>
         </div>
       )}
     </div>

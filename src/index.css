@@ -136,3 +136,6 @@
 
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+@keyframes cardIn { from { opacity: 0; transform: scale(1.12); letter-spacing: 0.3em; } to { opacity: 1; transform: scale(1); } }
+@keyframes wastedIn { 0% { opacity: 0; } 40% { opacity: 0; } 100% { opacity: 1; } }

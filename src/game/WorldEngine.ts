@@ -5250,6 +5250,7 @@ export class GhanaWorldEngine {
     this.player.maxHealth = profile.maxHealth;
     this.player.health = profile.maxHealth;
     this.player.armor = profile.startingArmor;
+    if (this.phase === 'gameover') this.player.cash = Math.max(0, this.player.cash - Math.min(this.player.cash, 500));
     this.player.wantedHeat = 0;
     this.player.wantedLevel = 0;
     this.player.staggerTimer = 0;
