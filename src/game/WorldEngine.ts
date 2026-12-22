@@ -1682,7 +1682,7 @@ export class GhanaWorldEngine {
         sx: 1.05 + Math.random() * 1.45,
         sy: 0.72 + Math.random() * 0.52,
         sz: 1.0 + Math.random() * 1.3,
-        speed: 1.8 + Math.random() * 2.6,
+        speed: 1.15 + Math.random() * 0.45,
       });
     }
     this.worldGroup.add(this.cloudInst);
@@ -3531,7 +3531,7 @@ export class GhanaWorldEngine {
         spawnX: col.x,
         spawnZ: col.z,
         heading: ang,
-        speed: 1.7 + (i % 4) * 0.35,
+        speed: 1.15 + (i % 4) * 0.12,
         walkCycle: i * 0.7,
         waypointIdx: 0,
         route: [
@@ -6205,8 +6205,8 @@ export class GhanaWorldEngine {
         const canSprint = sprinting && this.player.stamina > 4;
         const inVoltaNow = !this.activeInterior && this.activeInWater(this.player.x, this.player.z);
         const moveSpeed = inVoltaNow
-          ? (canSprint ? 7.6 : 4.8) * charProfile.speedMult
-          : (canSprint ? 11.2 : 6.2) * charProfile.speedMult;
+          ? (canSprint ? 2.4 : 1.5) * charProfile.speedMult
+          : (canSprint ? 6.6 : 3.0) * charProfile.speedMult;
 
         if (Math.abs(forwardInput) > 0.05 || Math.abs(strafeInput) > 0.05) {
           if (canSprint) this.player.stamina = Math.max(0, this.player.stamina - dt * 18);
@@ -6241,7 +6241,7 @@ export class GhanaWorldEngine {
           this.player.speed = activeSpeed;
           this.player.heading = dampAngle(this.player.heading, moveAngle, 14, dt);
 
-          this.player.walkCycle += activeSpeed * dt * (inVoltaNow ? 1.9 : 1.5);
+          this.player.walkCycle += activeSpeed * dt * (inVoltaNow ? 3.2 : canSprint ? 1.62 : 2.75);
           this.player.stepAccum += activeSpeed * dt;
           if (this.player.stepAccum > 2.3 && this.player.grounded) {
             this.player.stepAccum = 0;
@@ -6499,9 +6499,11 @@ export class GhanaWorldEngine {
             while (diff < -Math.PI) diff += Math.PI * 2;
             const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
             const aiHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
+            // City traffic keeps to about 45-60 km/h and slows for sharp turns.
+            const cruise = (12.5 + ((v.npcTargetIdx ?? 0) % 4) * 1.2) * (1 - Math.min(0.55, Math.abs(diff) * 0.6));
             stepVehiclePhysics(
               v,
-              { throttle: 0.48, steer, handbrake: false },
+              { throttle: v.speed < cruise ? 0.7 : v.speed > cruise + 2 ? -0.25 : 0, steer, handbrake: false },
               dt,
               this.buildings,
               this.props,
@@ -7211,7 +7213,7 @@ export class GhanaWorldEngine {
           );
           ped.x = col.x;
           ped.z = col.z;
-          ped.walkCycle += moveSpd * dt * 1.9;
+          ped.walkCycle += moveSpd * dt * 2.1;
         } else if (distP <= 18 && distP > 2.2) {
           const dirSign = Math.sin(this.elapsedSec * 0.9 + ped.id) >= 0 ? 1 : -1;
           const strafeAng = ped.heading + dirSign * Math.PI * 0.5;
@@ -7222,7 +7224,7 @@ export class GhanaWorldEngine {
           );
           ped.x = col.x;
           ped.z = col.z;
-          ped.walkCycle += 2.8 * dt * 2.0;
+          ped.walkCycle += 2.8 * dt * 2.7;
         }
 
         ped.fireCooldown -= dt;
@@ -7276,7 +7278,7 @@ export class GhanaWorldEngine {
           ped.x = col.x;
           ped.z = col.z;
         }
-        ped.walkCycle += fleeSpd * dt * 2.1;
+        ped.walkCycle += fleeSpd * dt * 1.85;
         if (distP > 55) ped.fleeing = false;
       } else if (ped.social && ped.staggerTimer <= 0 && this.runPedSocial(ped, dxP, dzP, dt)) {
         // talking / waving / hands up: stays put
@@ -7318,7 +7320,7 @@ export class GhanaWorldEngine {
           );
           ped.x = col.x;
           ped.z = col.z;
-          ped.walkCycle += 4.5 * dt * 2.1;
+          ped.walkCycle += 4.5 * dt * 2.3;
         } else if ((ped.pauseTimer ?? 0) > 0) {
           ped.pauseTimer = (ped.pauseTimer ?? 0) - dt;
           if (distP < 6) {
@@ -7345,7 +7347,7 @@ export class GhanaWorldEngine {
           if (col.hit && ped.route.length > 1) {
             ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
           }
-          ped.walkCycle += ped.speed * dt * 2.1;
+          ped.walkCycle += ped.speed * dt * 4.3;
         }
       }
 
@@ -7585,38 +7587,53 @@ export class GhanaWorldEngine {
     const moving = speed > 0.15;
     const stride = moving ? Math.sin(walkCycle) : 0;
     const strideCos = moving ? Math.cos(walkCycle) : 0;
-    const sprinting = speed > 7.5;
-    const legAmp = sprinting ? 0.85 : 0.58;
+    const sprinting = speed > 5.2;
+    const jogging = speed > 2.2;
+    // Gait scales with speed: short relaxed steps when walking, longer driving strides when running.
+    const legAmp = moving ? THREE.MathUtils.clamp(0.24 + speed * 0.1, 0.34, 0.82) : 0;
+    const held = rig.heldWeapon;
+    const longGun = rig.weaponGroup.visible && (held === 'rifle' || held === 'shotgun' || held === 'smg');
 
+    const kneeAmp = sprinting ? 1.35 : jogging ? 1.0 : 0.62;
+
+    // Two bobs per cycle (one per footfall); lowest just after each foot lands.
+    const bobAmp = sprinting ? 0.06 : jogging ? 0.04 : 0.022;
     const bobY = moving
-      ? Math.abs(Math.sin(walkCycle)) * (sprinting ? 0.08 : 0.045)
-      : Math.sin(this.elapsedSec * 2.4) * 0.012;
-    rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.92 + bobY, 16, dt);
+      ? -Math.abs(Math.cos(walkCycle)) * bobAmp + bobAmp * 0.5
+      : Math.sin(this.elapsedSec * 1.6) * 0.006;
+    rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.92 + bobY, 18, dt);
 
-    const targetTorsoX = staggered ? -0.32 : sprinting ? 0.24 : aiming ? 0.08 : 0;
-    rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, targetTorsoX, 14, dt);
+    const lean = sprinting ? 0.2 : jogging ? 0.09 : 0.03;
+    const targetTorsoX = staggered ? -0.32 : aiming ? 0.08 : moving ? lean : 0;
+    rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, targetTorsoX, 10, dt);
     rig.headGroup.rotation.y = THREE.MathUtils.damp(
       rig.headGroup.rotation.y,
-      moving ? Math.sin(walkCycle * 0.5) * 0.06 : Math.sin(this.elapsedSec * 1.1) * 0.05,
-      8,
+      moving ? 0 : Math.sin(this.elapsedSec * 0.45) * 0.18 * Math.max(0, Math.sin(this.elapsedSec * 0.21)),
+      4,
       dt,
     );
     rig.headGroup.rotation.x = THREE.MathUtils.damp(
       rig.headGroup.rotation.x,
-      sprinting ? -0.14 : staggered ? -0.22 : 0,
+      staggered ? -0.22 : -targetTorsoX * 0.7,
       10,
       dt,
     );
 
-    const targetLLeg = !grounded ? -0.45 : stride * legAmp;
-    const targetRLeg = !grounded ? 0.32 : -stride * legAmp;
-    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, targetLLeg, 16, dt);
-    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, targetRLeg, 16, dt);
+    // Hip flexion: forward is negative x. Knees bend mostly during the swing phase.
+    const lHip = stride * legAmp;
+    const rHip = -stride * legAmp;
+    const targetLLeg = !grounded ? -0.5 : lHip - (moving ? Math.max(0, -strideCos) * 0.12 * kneeAmp : 0);
+    const targetRLeg = !grounded ? 0.3 : rHip - (moving ? Math.max(0, strideCos) * 0.12 * kneeAmp : 0);
+    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, targetLLeg, 20, dt);
+    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, targetRLeg, 20, dt);
 
-    const targetLShin = !grounded ? 0.65 : Math.max(0, -strideCos * (sprinting ? 0.9 : 0.52));
-    const targetRShin = !grounded ? 0.45 : Math.max(0, strideCos * (sprinting ? 0.9 : 0.52));
-    rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, targetLShin, 16, dt);
-    rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, targetRShin, 16, dt);
+    const swingL = Math.max(0, -strideCos);
+    const swingR = Math.max(0, strideCos);
+    const stanceFlex = moving ? 0.08 : 0.03;
+    const targetLShin = !grounded ? 0.75 : stanceFlex + swingL * swingL * kneeAmp;
+    const targetRShin = !grounded ? 0.45 : stanceFlex + swingR * swingR * kneeAmp;
+    rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, targetLShin, 20, dt);
+    rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, targetRShin, 20, dt);
 
     if (aiming && isMelee) {
       const twist = meleeStep === 1 ? -0.45 : meleeStep === 2 ? 0.55 : -0.85;
@@ -7636,6 +7653,16 @@ export class GhanaWorldEngine {
         rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.45, 24, dt);
         rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -Math.PI * 0.45, 20, dt);
       }
+    } else if (aiming && longGun) {
+      // Shouldered: elbow down and in front, forearm level, stock against the shoulder.
+      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, 0.32, 12, dt);
+      rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, 0.12, 12, dt);
+      const kick = recoil * 0.18;
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.02 - kick, 22, dt);
+      rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.56 + kick * 0.5, 18, dt);
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -1.2, 18, dt);
+      rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.4, 18, dt);
+      rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, -0.28, 12, dt);
     } else if (aiming) {
       rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, 0.14, 14, dt);
       const kick = recoil * 0.24;
@@ -7643,16 +7670,32 @@ export class GhanaWorldEngine {
       rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.08, 18, dt);
       rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -Math.PI * 0.42 - kick * 0.6, 18, dt);
       rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.55, 18, dt);
+    } else if (longGun) {
+      // Low ready: gun across the body, muzzle forward and down, both hands on it.
+      const torsoTwist = moving ? -stride * 0.05 : 0;
+      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, 0.12 + torsoTwist, 12, dt);
+      rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, moving ? stride * 0.08 : 0, 12, dt);
+      const bounce = moving ? Math.sin(walkCycle * 2) * 0.03 : 0;
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.32 + bounce, 14, dt);
+      rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, sprinting ? -1.15 : -0.95, 14, dt);
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.6, 14, dt);
+      rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -1.0, 14, dt);
     } else {
-      const torsoTwist = moving ? -stride * (sprinting ? 0.14 : 0.08) : 0;
-      const hipTwist = moving ? stride * 0.06 : 0;
+      // Pelvis turns with the forward leg, shoulders counter-rotate; arms swing opposite the legs.
+      const torsoTwist = moving ? -stride * (sprinting ? 0.16 : jogging ? 0.1 : 0.06) : 0;
+      const hipTwist = moving ? stride * (sprinting ? 0.12 : 0.08) : 0;
       rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, torsoTwist, 12, dt);
       rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, hipTwist, 12, dt);
-      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -stride * 0.72, 14, dt);
-      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, stride * 0.72, 14, dt);
-      const armBend = sprinting ? -1.15 : -0.28;
-      rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, armBend, 14, dt);
-      rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, armBend, 14, dt);
+      const armAmp = !moving ? 0 : sprinting ? 0.95 : jogging ? 0.55 : 0.32;
+      const restArm = moving ? 0.04 : 0.02;
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -stride * armAmp + restArm, 14, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, stride * armAmp + restArm, 14, dt);
+      const armBend = sprinting ? -1.45 : jogging ? -1.15 : moving ? -0.28 : -0.14;
+      // forearms bend a little more on the forward swing
+      const lBend = armBend - (moving ? Math.max(0, stride) * 0.25 : 0);
+      const rBend = armBend - (moving ? Math.max(0, -stride) * 0.25 : 0);
+      rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, lBend, 14, dt);
+      rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, rBend, 14, dt);
     }
   }
 
@@ -8005,7 +8048,7 @@ export class GhanaWorldEngine {
           ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
           ped.x += Math.sin(ped.heading) * ped.speed * dt;
           ped.z += Math.cos(ped.heading) * ped.speed * dt;
-          ped.walkCycle += ped.speed * dt * 2.1;
+          ped.walkCycle += ped.speed * dt * 4.3;
         }
 
         const distSq = (ped.x - refX) ** 2 + (ped.z - refZ) ** 2;

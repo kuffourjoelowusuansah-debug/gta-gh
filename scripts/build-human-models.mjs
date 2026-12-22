@@ -395,7 +395,7 @@ function build(gender) {
         const [out] = MeshoptSimplifier.simplify(idx, allPos, 3, targetCount, 0.02, ['LockBorder']);
         return out;
       });
-    const hi = lod(0.42);
+    const hi = lod(0.8);
     const lo = lod(0.14);
 
     // compact to vertices that are used

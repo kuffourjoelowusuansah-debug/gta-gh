@@ -186,11 +186,12 @@ test('vehicle physics accelerates, steers, drifts, and converts to MPH', () => {
   const banshee = { ...vehicles[0], x: 0, z: 0, heading: 0, spec: VEHICLE_SPECS.banshee };
 
   let mph = 0;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 150; i++) {
     const res = stepVehiclePhysics(banshee, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, buildings, props, spatial);
     mph = res.speedMph;
   }
-  assert.ok(mph > 40, `Expected speed > 40 MPH after 1s acceleration, got ${mph}`);
+  // a sports car does roughly 0-60 mph in under 3 seconds
+  assert.ok(mph > 44 && mph < 80, `Expected 44-80 MPH after 2.5s acceleration, got ${mph}`);
   assert.ok(banshee.z > 10, 'Expected car to travel forward along +Z');
 
   // Steer + handbrake initiates drift

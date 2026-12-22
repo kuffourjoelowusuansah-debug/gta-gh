@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildBoat, buildMotorcycle } from './bikeBoat';
+import { buildPistol, buildRifle, buildShotgun, buildSmg, makeGunMats } from './weaponModels';
 import { createLandmarkMesh } from './landmarks';
 import type { LandmarkKind } from './landmarks';
 import type { BuildingCollider, ShopType, VehicleSpec, WeaponId } from './types';
@@ -77,6 +78,8 @@ export interface CharacterRig {
   targetMarker?: THREE.Group;
   lockMarker?: THREE.Group;
   setWeapon: (weapon: WeaponId) => void;
+  /** The weapon currently shown in the hand. */
+  heldWeapon: WeaponId;
   applyProfile: (profile: {
     shirtColor: number;
     pantsColor: number;
@@ -1647,55 +1650,15 @@ export function createCharacterMesh(
     hips.add(skirt);
   }
 
-  const gunDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, metalness: 0.82, roughness: 0.28 });
-  const gunWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.7 });
-  const gunMetalMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.88, roughness: 0.22 });
   const weaponGroup = new THREE.Group();
   weaponGroup.position.set(0, -0.25, 0.02);
   weaponGroup.rotation.x = Math.PI * 0.48;
 
-  const pistolMesh = new THREE.Group();
-  const pSlide = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.065, 0.24), gunDarkMat);
-  pSlide.position.set(0, 0.02, 0.1);
-  const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.12, 0.06), gunDarkMat);
-  pGrip.position.set(0, -0.04, 0.02);
-  pGrip.rotation.x = 0.2;
-  pistolMesh.add(pSlide, pGrip);
-
-  const smgMesh = new THREE.Group();
-  const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.34), gunDarkMat);
-  sBody.position.set(0, 0.02, 0.14);
-  const sMag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.05), gunDarkMat);
-  sMag.position.set(0, -0.08, 0.14);
-  const sBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 8), gunDarkMat);
-  sBarrel.rotation.x = Math.PI / 2;
-  sBarrel.position.set(0, 0.03, 0.34);
-  smgMesh.add(sBody, sMag, sBarrel);
-
-  const shotgunMesh = new THREE.Group();
-  const shReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.09, 0.42), gunDarkMat);
-  shReceiver.position.set(0, 0.02, 0.14);
-  const shBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.56, 8), gunDarkMat);
-  shBarrel.rotation.x = Math.PI / 2;
-  shBarrel.position.set(0, 0.045, 0.34);
-  const shPump = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.065, 0.22), gunWoodMat);
-  shPump.position.set(0, -0.01, 0.34);
-  shotgunMesh.add(shReceiver, shBarrel, shPump);
-
-  const rifleMesh = new THREE.Group();
-  const rStock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.11, 0.24), gunDarkMat);
-  rStock.position.set(0, 0.01, -0.06);
-  const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.1, 0.36), gunMetalMat);
-  rBody.position.set(0, 0.03, 0.18);
-  const rMag = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.2, 0.065), gunDarkMat);
-  rMag.position.set(0, -0.08, 0.2);
-  rMag.rotation.x = -0.18;
-  const rBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.38, 8), gunDarkMat);
-  rBarrel.rotation.x = Math.PI / 2;
-  rBarrel.position.set(0, 0.045, 0.52);
-  const rOptic = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.12), gunDarkMat);
-  rOptic.position.set(0, 0.1, 0.18);
-  rifleMesh.add(rStock, rBody, rMag, rBarrel, rOptic);
+  const guns = gunTemplates();
+  const pistolMesh = guns.pistol.clone();
+  const smgMesh = guns.smg.clone();
+  const shotgunMesh = guns.shotgun.clone();
+  const rifleMesh = guns.rifle.clone();
 
   const bombMesh = new THREE.Group();
   const c4Block = new THREE.Mesh(
@@ -1718,7 +1681,9 @@ export function createCharacterMesh(
   weaponGroup.add(pistolMesh, smgMesh, shotgunMesh, rifleMesh, bombMesh);
   rightA.forearmPivot.add(weaponGroup);
 
+  const rigHolder: { rig: CharacterRig | null } = { rig: null };
   const setWeapon = (weapon: WeaponId) => {
+    if (rigHolder.rig) rigHolder.rig.heldWeapon = weapon;
     pistolMesh.visible = weapon === 'pistol';
     smgMesh.visible = weapon === 'smg';
     shotgunMesh.visible = weapon === 'shotgun';
@@ -1792,6 +1757,7 @@ export function createCharacterMesh(
     targetMarker,
     lockMarker,
     setWeapon,
+    heldWeapon: 'fists',
     applyProfile: (p) => {
       applyProfile(p);
       const body = realisticBodyOf(rig);
@@ -1805,6 +1771,7 @@ export function createCharacterMesh(
       }
     },
   };
+  rigHolder.rig = rig;
   // Swap the block body for a realistic skinned one (loads once, then attaches)
   queueMicrotask(() => {
     if (alienRigs.has(rig)) return;
@@ -1821,6 +1788,16 @@ export function createCharacterMesh(
 }
 
 const alienRigs = new WeakSet<CharacterRig>();
+
+let gunCache: { pistol: THREE.Group; smg: THREE.Group; shotgun: THREE.Group; rifle: THREE.Group } | null = null;
+/** Gun models are built once and shared (geometry and materials) by every character. */
+function gunTemplates() {
+  if (!gunCache) {
+    const m = makeGunMats();
+    gunCache = { pistol: buildPistol(m), smg: buildSmg(m), shotgun: buildShotgun(m), rifle: buildRifle(m) };
+  }
+  return gunCache;
+}
 
 /** Box whose UVs are scaled to world size so a tiling facade keeps real proportions on every face. */
 function facadeBoxGeometry(w: number, h: number, d: number, tileW: number, tileH: number): THREE.BoxGeometry {

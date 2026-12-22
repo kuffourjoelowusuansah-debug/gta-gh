@@ -30,7 +30,7 @@ export function mergeStaticMeshes(parent: THREE.Object3D, keep: Set<THREE.Object
     const m = child as THREE.Mesh;
     if (!m.isMesh || keep.has(m) || Array.isArray(m.material) || m.children.length > 0) continue;
     const g = m.geometry;
-    if (!g.index || !g.attributes.uv || !g.attributes.normal) continue;
+    if (!g.attributes.uv || !g.attributes.normal) continue;
     m.updateMatrix();
     const baked = g.clone().applyMatrix4(m.matrix);
     if (m.matrix.determinant() < 0) continue;
@@ -41,7 +41,15 @@ export function mergeStaticMeshes(parent: THREE.Object3D, keep: Set<THREE.Object
     g.dispose();
   }
   for (const [mat, list] of buckets) {
-    const merged = list.length === 1 ? list[0] : mergeGeometries(list, false);
+    const mixed = list.some((g) => !g.index);
+    const ready = mixed ? list.map((g) => (g.index ? g.toNonIndexed() : g)) : list;
+    for (const g of ready) {
+      for (const name of Object.keys(g.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      }
+      g.clearGroups();
+    }
+    const merged = ready.length === 1 ? ready[0] : mergeGeometries(ready, false);
     if (!merged) continue;
     const mesh = new THREE.Mesh(merged, mat);
     mesh.castShadow = true;
