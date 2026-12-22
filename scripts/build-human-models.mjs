@@ -9,7 +9,7 @@
  *   - morphs the base mesh into a young adult man / woman,
  *   - collapses the 163-bone face/hand rig to the ~36 bones the game animates,
  *   - splits faces into clothing regions (skin, top, forearm, bottom, shoes, hair, eyes, lashes),
- *   - bakes lip / eyebrow / iris shading into vertex colours,
+ *   - bakes lip and iris shading into vertex colours (brows are drawn by the runtime shader),
  *   - adds braids to the female hair,
  *   - simplifies to a hero LOD and a crowd LOD (meshoptimizer),
  * and writes public/models/human-{male,female}.bin (format described in src/game/humanModels.ts).
@@ -216,14 +216,8 @@ function build(gender) {
         const t = Math.min(1, (dominantW[i] - 0.35) * 2.2);
         col.set([255 - 70 * t, 255 - 95 * t, 255 - 90 * t].map(Math.round), i * 3);
       }
-      for (const e of eyes) {
-        const ex = x - e.c[0], ey = y - e.c[1], ez = z - e.c[2];
-        // eyebrow arc above each eye, on the front of the face
-        if (ez > -0.004 && ey > e.r * 1.25 && ey < e.r * 2.05 && Math.abs(ex) < e.r * 1.55) {
-          const arc = ey - e.r * (1.45 + 0.25 * (1 - (ex / (e.r * 1.55)) ** 2));
-          if (Math.abs(arc) < e.r * (female ? 0.22 : 0.32)) col.set([70, 60, 55], i * 3);
-        }
-      }
+      // eyebrows are drawn per pixel by the runtime body shader (vertex colours are too coarse)
+      void x; void y; void z; void eyeY; void eyeZ;
     }
 
     // -------- clothing: smooth away anatomy under fabric, then lift it off the skin

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { CharacterRig } from './models';
 import { BUTT_POINTS, GRIP_POINTS, SUPPORT_POINTS } from './weaponModels';
+import { makeSurfaceUniforms, patchBodyShader, patternForColor } from './bodyShader';
+import type { BodyLandmarks } from './bodyShader';
 
 /**
  * Realistic skinned human bodies built from the MakeHuman base mesh (CC0) by
@@ -37,6 +39,7 @@ interface Template {
   geometry: Record<Detail, THREE.BufferGeometry>;
   /** Classes present in each LOD's groups, in group order. */
   groupClasses: Record<Detail, string[]>;
+  marks: BodyLandmarks;
 }
 
 const templates: Partial<Record<Gender, Template>> = {};
@@ -120,7 +123,43 @@ async function loadTemplate(gender: Gender): Promise<Template> {
   const sphere = new THREE.Sphere(new THREE.Vector3(0, header.height * 0.5, 0), header.height * 0.75);
   geometry.hi.boundingSphere = sphere;
   geometry.lo.boundingSphere = sphere.clone();
-  return { header, geometry, groupClasses };
+  // Face and body landmarks for the procedural surface shader.
+  const posArr = position.array as ArrayLike<number>;
+  const eyeL = new THREE.Vector3();
+  const eyeR = new THREE.Vector3();
+  let nL = 0;
+  let nR = 0;
+  for (let i = 0; i < header.vertexCount; i++) {
+    if (cls[i] !== 6) continue;
+    const v = new THREE.Vector3(posArr[i * 3], posArr[i * 3 + 1], posArr[i * 3 + 2]);
+    if (v.x > 0) {
+      eyeL.add(v);
+      nL++;
+    } else {
+      eyeR.add(v);
+      nR++;
+    }
+  }
+  eyeL.divideScalar(Math.max(1, nL));
+  eyeR.divideScalar(Math.max(1, nR));
+  const noseTip = new THREE.Vector3(0, eyeL.y - 0.04, -1);
+  for (let i = 0; i < header.vertexCount; i++) {
+    if (cls[i] !== 0) continue;
+    const x = posArr[i * 3];
+    const y = posArr[i * 3 + 1];
+    const z = posArr[i * 3 + 2];
+    if (Math.abs(x) < 0.015 && y < eyeL.y - 0.01 && y > eyeL.y - 0.07 && z > noseTip.z) noseTip.set(x, y, z);
+  }
+  const boneY = (n: string, fallback: number) => header.bones.find((b) => b.name === n)?.head[1] ?? fallback;
+  const marks: BodyLandmarks = {
+    eyeL,
+    eyeR,
+    noseTip,
+    neckY: boneY('neck01', header.height * 0.83),
+    hipY: boneY('root', header.height * 0.53),
+    kneeY: boneY('lowerleg01.L', header.height * 0.28),
+  };
+  return { header, geometry, groupClasses, marks };
 }
 
 /** Start loading both bodies (safe to call many times). */
@@ -171,6 +210,7 @@ const _m1 = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 const _s1 = new THREE.Vector3();
 const _eul = new THREE.Euler();
+const _hsl = { h: 0, s: 0, l: 0 };
 
 function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const existing = (rig as CharacterRig & { realBody?: RealisticBody }).realBody;
@@ -207,6 +247,8 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     metalness: 0,
     side: THREE.DoubleSide,
   });
+  const surface = makeSurfaceUniforms(tpl.marks);
+  if (detail === 'lo') material.defines = { BODY_LITE: '' };
   material.onBeforeCompile = (sh) => {
     sh.uniforms.uTints = { value: tints };
     sh.uniforms.uRough = { value: roughByClass };
@@ -220,8 +262,9 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vTint;\nvarying float vRough;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTint;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRough;');
+    patchBodyShader(sh, surface);
   };
-  material.customProgramCacheKey = () => 'realistic-body-v2';
+  material.customProgramCacheKey = () => `realistic-body-v3-${detail}`;
 
   const mesh = new THREE.SkinnedMesh(tpl.geometry[detail], material);
   mesh.name = 'realistic-body';
@@ -398,8 +441,10 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     if ((o as THREE.Mesh).isMesh && !keep.has(o)) blocks.push(o);
   });
   let enabled = true;
+  let beardFlag = false;
   const hideBlocks = () => {
     if (!enabled) return;
+    if (rig.beardMesh.visible && !opts.female) beardFlag = true;
     for (const b of blocks) b.visible = false;
   };
   hideBlocks();
@@ -409,6 +454,12 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const skinSrc = rig.skinMat.color;
   const hairSrc = rig.hairMat.color;
   let lastFrame = -1;
+  let lastShirt = -1;
+  // light stubble on some men; a full beard when the outfit asks for one
+  const seed = Math.random();
+  surface.uSeed.value = seed * 100;
+  surface.uFemale.value = opts.female ? 1 : 0;
+  if (!opts.female) surface.uBeard.value = seed < 0.55 ? 0.35 + seed * 0.6 : 0;
 
   mesh.onBeforeRender = (renderer) => {
     const frame = renderer.info.render.frame;
@@ -421,6 +472,18 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     tints[2].copy(longSleeves ? shirtSrc : skinSrc);
     tints[3].copy(pantsSrc);
     tints[5].copy(hairSrc);
+    const shirtHex = shirtSrc.getHex();
+    if (shirtHex !== lastShirt) {
+      lastShirt = shirtHex;
+      surface.uPattern.value = patternForColor(shirtHex);
+      // second colour: the outfit's accent, or a contrasting shade of the shirt
+      const acc = rig.accentMat.color;
+      const diff = Math.abs(acc.r - shirtSrc.r) + Math.abs(acc.g - shirtSrc.g) + Math.abs(acc.b - shirtSrc.b);
+      if (diff > 0.35) surface.uPat2.value.copy(acc);
+      else surface.uPat2.value.copy(shirtSrc).offsetHSL(0, 0, shirtSrc.getHSL(_hsl).l > 0.5 ? -0.35 : 0.35);
+    }
+    if (beardFlag) surface.uBeard.value = 1;
+    surface.uBrow.value.copy(hairSrc).multiplyScalar(0.55);
 
     qHips.copy(rig.hips.quaternion);
     qTorso.copy(qHips).multiply(rig.torso.quaternion);
@@ -537,6 +600,9 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
       }
       mesh.updateMatrixWorld(true);
     }
+    // The renderer refreshed the bone matrices before calling us; refresh them again so this
+    // frame shows this frame's pose (otherwise the body lags a frame and pops in posed late).
+    mesh.skeleton.update();
   };
 
   function solveBones() {
