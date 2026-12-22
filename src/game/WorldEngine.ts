@@ -36,6 +36,7 @@ import {
 } from './models';
 import { createWorldTextures, WorldTextureSet } from './textures';
 import type {
+  VehicleKind,
   ActiveInteriorState,
   BuildingCollider,
   CameraMode,
@@ -63,6 +64,7 @@ import {
   computeWaypointNav,
   getPoliceDispatchBeat,
   getPoliceMission,
+  isActFinale,
   getPoliceRank,
   LIFE_PATHS,
   TOTAL_POLICE_CAMPAIGN_LEVELS,
@@ -132,6 +134,8 @@ import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './sp
 import type { CityCulture } from './earthGeo';
 import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
 import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, tickBubble } from './pedSocial';
+import { stepTarget } from './campaign';
+import type { MissionStep, StepVehicle } from './campaign';
 import type { PedGesture, PedSocial, SpeechBubble, SpeechKey } from './pedSocial';
 
 interface ParticleSlot {
@@ -191,6 +195,7 @@ interface PedActor {
   meleeTimer: number;
   respawnTimer: number;
   missionLevel?: number;
+  missionStep?: number;
   isBoss?: boolean;
   isAmbient?: boolean;
   isAlien?: boolean;
@@ -628,6 +633,17 @@ export class GhanaWorldEngine {
     current: getPoliceMission(1, 'enforcer'),
   };
   private missionCheckpointIndex = 0;
+  /** Story mission step machine. */
+  private step = {
+    idx: 0,
+    timeLeft: -1,
+    spawned: false,
+    elapsed: 0,
+    markedVehicleId: null as string | null,
+    chaseVehicleId: null as string | null,
+  };
+  private missionDialogue: { speaker: string; text: string; timer: number } | null = null;
+  private autopilot = false;
   private lastCompletedLevel = 0;
   private lastCompletedTitle = '';
   private lastMissionRewardCash = 0;
@@ -2131,6 +2147,7 @@ export class GhanaWorldEngine {
 
   private getActiveWaypoint(): { x: number; z: number } | null {
     if (this.customWaypoint) return this.customWaypoint;
+    if (this.missionState.current.steps) return this.currentStepTarget();
     const checkpoint = this.missionState.current.checkpoints[this.missionCheckpointIndex];
     return {
       x: checkpoint?.x ?? this.missionState.current.targetX,
@@ -3081,22 +3098,31 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  private realmGroup(): THREE.Group {
+    return this.realm === 'moon' ? this.moonGroup : this.realm === 'iss' ? this.issGroup : this.worldGroup;
+  }
+
   private spawnPoliceMission(level: number) {
-    for (let i = this.peds.length - 1; i >= 0; i--) {
-      if (this.peds[i].missionLevel !== undefined) {
-        this.worldGroup.remove(this.peds[i].rig.group);
-        this.peds.splice(i, 1);
+    // Clear the previous mission's people and vehicles in every realm (keep whatever the player is in)
+    for (const list of [this.earthPeds, this.issPeds, this.moonPeds]) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].missionLevel !== undefined) {
+          list[i].rig.group.removeFromParent();
+          list.splice(i, 1);
+        }
       }
     }
-    for (let i = this.vehicles.length - 1; i >= 0; i--) {
-      const v = this.vehicles[i];
-      if (v.id.startsWith('mission-veh-') && !v.isPlayerDriven) {
-        const rig = this.vehicleRigs.get(v.id);
-        if (rig) {
-          this.worldGroup.remove(rig.group);
-          this.vehicleRigs.delete(v.id);
+    for (const [list, rigs] of [
+      [this.earthVehicles, this.earthVehicleRigs],
+      [this.moonVehicles, this.moonVehicleRigs],
+    ] as Array<[VehicleState[], Map<string, VehicleRig>]>) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const v = list[i];
+        if (v.id.startsWith('mission-veh-') && !v.isPlayerDriven) {
+          rigs.get(v.id)?.group.removeFromParent();
+          rigs.delete(v.id);
+          list.splice(i, 1);
         }
-        this.vehicles.splice(i, 1);
       }
     }
 
@@ -3104,14 +3130,21 @@ export class GhanaWorldEngine {
     this.missionState.levelNumber = level;
     this.missionState.current = mission;
     this.missionCheckpointIndex = 0;
+    this.step.markedVehicleId = null;
+    this.step.chaseVehicleId = null;
+    this.autopilot = false;
+    this.beginMissionStep(0);
+    this.syncWaypointBeaconPosition();
+  }
 
+  private spawnMissionEnemies(cx: number, cz: number, count: number, bossName: string | undefined, level: number, stepIdx: number) {
     const palette = [0xdc2626, 0xb45309, 0x7c3aed, 0x1e293b];
-    for (let i = 0; i < mission.enemyCount; i++) {
-      const isBoss = mission.hasBoss && i === 0;
-      const ang = (i / Math.max(1, mission.enemyCount)) * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const isBoss = Boolean(bossName) && i === 0;
+      const ang = (i / Math.max(1, count)) * Math.PI * 2;
       const radius = isBoss ? 2.2 : 5.5 + (i % 3) * 2.8;
-      const rawX = mission.targetX + Math.cos(ang) * radius;
-      const rawZ = mission.targetZ + Math.sin(ang) * radius;
+      const rawX = cx + Math.cos(ang) * radius;
+      const rawZ = cz + Math.sin(ang) * radius;
       const col = resolveCircleRectCollisions(rawX, rawZ, 0.5, this.buildings, this.props, this.spatialIndex);
 
       const shirt = isBoss ? 0x991b1b : palette[i % palette.length];
@@ -3148,9 +3181,9 @@ export class GhanaWorldEngine {
             : 'pistol';
       rig.setWeapon(weapon);
       rig.armorVest.visible = isBoss || level >= 6;
-      const y = groundHeightAt(col.x, col.z);
+      const y = this.activeGroundY(col.x, col.z);
       rig.group.position.set(col.x, y, col.z);
-      this.worldGroup.add(rig.group);
+      this.realmGroup().add(rig.group);
 
       const maxHp = isBoss ? 230 + Math.min(350, level * 8) : 115 + Math.min(180, level * 3);
       const armor = isBoss ? 65 + Math.min(100, level * 2) : level >= 8 ? 35 : 10;
@@ -3168,7 +3201,7 @@ export class GhanaWorldEngine {
         waypointIdx: 0,
         route: [
           [col.x, col.z],
-          [mission.targetX + Math.sin(ang) * 7, mission.targetZ + Math.cos(ang) * 7],
+          [cx + Math.sin(ang) * 7, cz + Math.cos(ang) * 7],
         ],
         personality: 'enforcer',
         weapon,
@@ -3185,76 +3218,11 @@ export class GhanaWorldEngine {
         meleeTimer: 0,
         respawnTimer: 99999,
         missionLevel: level,
+        missionStep: stepIdx,
         isBoss,
       });
     }
 
-    if (mission.hasGetawayVehicle) {
-      const vxCol = resolveCircleRectCollisions(
-        mission.targetX + 8.5,
-        mission.targetZ + 4.5,
-        2.3,
-        this.buildings,
-        this.props,
-        this.spatialIndex,
-      );
-      const routeIdx =
-        mission.cityId === 'kumasi'
-          ? 6
-          : mission.cityId === 'tamale'
-            ? 9
-            : mission.cityId === 'takoradi'
-              ? 11
-              : mission.cityId === 'tema'
-                ? 13
-                : mission.cityId === 'aburi'
-                  ? 15
-                  : 0;
-      const specKey = level % 2 === 0 ? 'cheetah' : 'banshee';
-      const vehSpec = {
-        ...VEHICLE_SPECS[specKey],
-        name: `Syndicate ${VEHICLE_SPECS[specKey].name}`,
-        bodyColor: 0x991b1b,
-      };
-      const vehState: VehicleState = {
-        id: `mission-veh-${level}`,
-        spec: vehSpec,
-        x: vxCol.x,
-        y: groundHeightAt(vxCol.x, vxCol.z),
-        z: vxCol.z,
-        vy: 0,
-        heading: 0,
-        speed: 0,
-        lateralVel: 0,
-        angularVel: 0,
-        steerAngle: 0,
-        wheelSpin: 0,
-        pitchAngle: 0,
-        rollAngle: 0,
-        drifting: false,
-        isPlayerDriven: false,
-        isNpcTraffic: true,
-        isPoliceChaser: false,
-        npcTargetIdx: routeIdx,
-        headlightsOn: TIME_PRESETS[this.timeOfDay].nightLights,
-        sirenPhase: 0,
-        health: 150,
-        destroyed: false,
-        respawnTimer: 9999,
-        hasDriver: true,
-        driverEliminated: false,
-        driverHp: 130 + Math.min(120, level * 2),
-        driverPersonality: 'armed',
-      };
-      const rig = createVehicleMesh(vehSpec, this.textures.contactShadowMap, this.isSoftwareGl);
-      rig.group.position.set(vehState.x, vehState.y, vehState.z);
-      rig.driverHead.visible = true;
-      this.worldGroup.add(rig.group);
-      this.vehicles.push(vehState);
-      this.vehicleRigs.set(vehState.id, rig);
-    }
-
-    this.syncWaypointBeaconPosition();
   }
 
   private completeCurrentPoliceMission() {
@@ -3269,7 +3237,7 @@ export class GhanaWorldEngine {
     this.lastMissionRewardCash = rewardCash;
 
     const nextLvl = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, this.missionState.levelNumber + 1);
-    const shouldPromptDebrief = cleared.level % 5 === 0;
+    const shouldPromptDebrief = isActFinale(cleared.level);
     this.audio.playPickup();
 
     if (shouldPromptDebrief) {
@@ -3277,7 +3245,7 @@ export class GhanaWorldEngine {
     }
 
     this.spawnPoliceMission(nextLvl);
-    this.stuntBanner = `LVL ${cleared.level} CLEARED +₵${rewardCash.toLocaleString()}! NEXT: LVL ${nextLvl}`;
+    this.stuntBanner = `MISSION PASSED · ${cleared.title.toUpperCase()} +₵${rewardCash.toLocaleString()}`;
     this.stuntBannerTimer = 3.2;
     this.phase = 'mission-complete';
     this.keysHeld.clear();
@@ -4497,6 +4465,27 @@ export class GhanaWorldEngine {
     }
   }
 
+  /** Long-haul flights: the plane flies itself toward the GPS / mission target at cruise speed. */
+  public toggleAutopilot() {
+    const v = this.player.drivenVehicleId ? this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId) : null;
+    if (!v || !v.spec.isAircraft || v.spec.isSpacecraft) {
+      this.stuntBanner = 'AUTOPILOT WORKS IN PLANES ONLY';
+      this.stuntBannerTimer = 1.6;
+      this.emitHud();
+      return;
+    }
+    if (!this.autopilot && v.y - this.activeGroundY(v.x, v.z) < 15) {
+      this.stuntBanner = 'TAKE OFF FIRST · THEN AUTOPILOT [O]';
+      this.stuntBannerTimer = 1.8;
+      this.emitHud();
+      return;
+    }
+    this.autopilot = !this.autopilot;
+    this.stuntBanner = this.autopilot ? 'AUTOPILOT ON · CRUISING TO TARGET' : 'AUTOPILOT OFF';
+    this.stuntBannerTimer = 2;
+    this.emitHud();
+  }
+
   public toggleFlightAutoHold() {
     if (this.phase !== 'playing' || !this.player.drivenVehicleId) return;
     const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
@@ -5187,7 +5176,11 @@ export class GhanaWorldEngine {
     }
 
     if (this.realm === 'iss' && Math.hypot(this.player.x, this.player.z - 6.8) < 3.6 && Math.abs(this.player.x) < 2.2) {
-      this.travelToSpaceRealm('earth');
+      // The transfer hatch goes wherever the story needs you next (the Moon in Act VI)
+      const st = this.currentStep();
+      const nextSpace = this.missionState.current.steps?.slice(this.step.idx).find((x) => x.kind === 'space');
+      const goMoon = st && nextSpace && nextSpace.kind === 'space' && nextSpace.realm === 'moon';
+      this.travelToSpaceRealm(goMoon ? 'moon' : 'earth');
       return;
     }
 
@@ -5398,6 +5391,11 @@ export class GhanaWorldEngine {
     if (code === 'KeyM') {
       e.preventDefault();
       this.toggleMap();
+      return;
+    }
+
+    if (code === 'KeyO' && this.phase === 'playing') {
+      this.toggleAutopilot();
       return;
     }
 
@@ -5918,7 +5916,30 @@ export class GhanaWorldEngine {
         this.playerBraking =
           handbrake || (throttle < -0.05 && activeDriven.speed > 1.2) || (throttle < -0.1 && Math.abs(activeDriven.speed) <= 1.2);
 
-        const res = stepVehiclePhysics(
+        if (this.autopilot && (!activeDriven.spec.isAircraft || activeDriven.spec.isSpacecraft)) this.autopilot = false;
+        if (this.autopilot) {
+          const tgt = this.getActiveWaypoint();
+          const agl = activeDriven.y - this.activeGroundY(activeDriven.x, activeDriven.z);
+          const dist = tgt ? Math.hypot(tgt.x - activeDriven.x, tgt.z - activeDriven.z) : 0;
+          if (!tgt || dist < 1400 || Math.abs(steer) > 0.6) {
+            this.autopilot = false;
+            this.stuntBanner = tgt && dist < 1400 ? 'AUTOPILOT OFF · DESTINATION AHEAD · LAND WITH [V]' : 'AUTOPILOT OFF';
+            this.stuntBannerTimer = 3;
+          } else {
+            const cruise = activeDriven.spec.kind === 'jetliner' ? 420 : 210;
+            const want = Math.atan2(tgt.x - activeDriven.x, tgt.z - activeDriven.z);
+            activeDriven.heading = dampAngle(activeDriven.heading, want, 0.8, dt);
+            activeDriven.speed = THREE.MathUtils.damp(activeDriven.speed, cruise, 0.5, dt);
+            activeDriven.x += Math.sin(activeDriven.heading) * activeDriven.speed * dt;
+            activeDriven.z += Math.cos(activeDriven.heading) * activeDriven.speed * dt;
+            const groundHere = Math.max(this.activeGroundY(activeDriven.x, activeDriven.z), 0);
+            activeDriven.y = THREE.MathUtils.damp(activeDriven.y, Math.min(158, groundHere + 140), 0.6, dt);
+            activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 2, dt);
+            activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, 0, 2, dt);
+            void agl;
+          }
+        }
+        const res = this.autopilot ? null : stepVehiclePhysics(
           activeDriven,
           { throttle, steer, handbrake },
           dt,
@@ -5932,7 +5953,9 @@ export class GhanaWorldEngine {
           activeDriven.z = THREE.MathUtils.clamp(activeDriven.z, MOON_BOUNDS.minZ + 20, MOON_BOUNDS.maxZ - 20);
         }
 
-        if (activeDriven.spec.isAircraft) {
+        if (this.autopilot) {
+          this.player.airtime += dt;
+        } else if (activeDriven.spec.isAircraft) {
           const climbInput =
             (this.keysHeld.has('Space') || this.keysHeld.has('KeyI') || this.touchInput.pitchUp || gpIntent.handbrake ? 1 : 0) -
             (this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.keysHeld.has('KeyK') || this.touchInput.pitchDown ? 1 : 0);
@@ -6126,7 +6149,7 @@ export class GhanaWorldEngine {
           }
           this.wasInWater = vehInWater;
         }
-        if (res.crashed) {
+        if (res?.crashed) {
           this.camState.trauma = Math.min(1, this.camState.trauma + 0.48);
           this.audio.playCrash();
           this.spawnParticle(
@@ -6500,7 +6523,7 @@ export class GhanaWorldEngine {
             const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
             const aiHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
             // City traffic keeps to about 45-60 km/h and slows for sharp turns.
-            const cruise = (12.5 + ((v.npcTargetIdx ?? 0) % 4) * 1.2) * (1 - Math.min(0.55, Math.abs(diff) * 0.6));
+            const cruise = (v.id === this.step.chaseVehicleId ? 27 : 12.5 + ((v.npcTargetIdx ?? 0) % 4) * 1.2) * (1 - Math.min(0.55, Math.abs(diff) * 0.6));
             stepVehiclePhysics(
               v,
               { throttle: v.speed < cruise ? 0.7 : v.speed > cruise + 2 ? -0.25 : 0, steer, handbrake: false },
@@ -6673,8 +6696,10 @@ export class GhanaWorldEngine {
       this.audio.playPickup();
     }
 
-    if (this.realm === 'earth') {
-      this.stepMissionObjective();
+    this.stepMissionObjective(dt);
+    if (this.missionDialogue) {
+      this.missionDialogue.timer -= dt;
+      if (this.missionDialogue.timer <= 0) this.missionDialogue = null;
     }
 
     const speedRatio = activeDriven
@@ -6694,29 +6719,253 @@ export class GhanaWorldEngine {
     );
   }
 
-  private stepMissionObjective() {
+  // ------------------------------------------------------------------ story mission steps
+  private currentStep(): MissionStep | null {
+    return this.missionState.current.steps?.[this.step.idx] ?? null;
+  }
+
+  private currentStepTarget(): { x: number; z: number } | null {
+    const st = this.currentStep();
+    if (!st) return null;
+    if ((st.realm ?? 'earth') !== this.realm) return null;
+    if (st.kind === 'chase' && this.step.chaseVehicleId) {
+      const v = this.vehicles.find((veh) => veh.id === this.step.chaseVehicleId);
+      if (v) return { x: v.x, z: v.z };
+    }
+    if (st.kind === 'steal' && this.step.markedVehicleId) {
+      const v = this.vehicles.find((veh) => veh.id === this.step.markedVehicleId);
+      if (v) return { x: v.x, z: v.z };
+    }
+    return stepTarget(st);
+  }
+
+  private setWantedStars(stars: number) {
+    const heat = [0, 12, 34, 57, 78, 95][Math.max(0, Math.min(5, stars))];
+    this.player.wantedHeat = Math.max(this.player.wantedHeat, heat);
+    this.player.wantedLevel = Math.max(this.player.wantedLevel, stars);
+  }
+
+  private beginMissionStep(idx: number) {
+    const st = this.missionState.current.steps?.[idx];
+    this.step.idx = idx;
+    this.step.spawned = false;
+    this.step.elapsed = 0;
+    this.step.timeLeft = st?.timeLimit ?? -1;
+    if (!st) return;
+    if (st.say) this.missionDialogue = { speaker: st.say[0], text: st.say[1], timer: 7 };
+    if (st.kind === 'lose-wanted') this.setWantedStars(st.stars);
+    this.trySpawnMissionStep();
+  }
+
+  private trySpawnMissionStep() {
+    const st = this.currentStep();
+    if (!st || this.step.spawned || this.spaceTrip) return;
+    if ((st.realm ?? 'earth') !== this.realm) return;
+    if (st.kind !== 'steal' && st.kind !== 'eliminate' && st.kind !== 'chase') {
+      this.step.spawned = true;
+      return;
+    }
+    // Only build things once the player is close enough for the area to be streamed in
+    if (Math.hypot(this.player.x - st.x, this.player.z - st.z) > 1100) return;
+    this.step.spawned = true;
+    const level = this.missionState.levelNumber;
+    if (st.kind === 'eliminate') {
+      this.spawnMissionEnemies(st.x, st.z, st.count, st.boss, level, this.step.idx);
+      return;
+    }
+    if (st.kind === 'steal') {
+      // Already sitting in the right kind of marked vehicle (a retry): keep it
+      const driven = this.player.drivenVehicleId ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) : null;
+      if (driven && driven.spec.kind === st.vehicle && driven.id.startsWith('mission-veh-')) {
+        this.step.markedVehicleId = driven.id;
+        return;
+      }
+      const v = this.spawnMissionVehicle(st.vehicle, st.x, st.z, st.color, false);
+      this.step.markedVehicleId = v.id;
+      return;
+    }
+    const v = this.spawnMissionVehicle(st.vehicle, st.x, st.z, 0x7f1d1d, true);
+    this.step.chaseVehicleId = v.id;
+  }
+
+  private spawnMissionVehicle(kind: VehicleKind, x: number, z: number, color: number | undefined, fleeing: boolean): VehicleState {
+    const spec = { ...VEHICLE_SPECS[kind] };
+    if (color !== undefined) spec.bodyColor = color;
+    let px = x;
+    let pz = z;
+    if (spec.isWatercraft) {
+      // nearest open water
+      search: for (let r = 0; r < 1500; r += 15) {
+        for (let k = 0; k < 16; k++) {
+          const qx = x + Math.cos((k / 16) * Math.PI * 2) * r;
+          const qz = z + Math.sin((k / 16) * Math.PI * 2) * r;
+          if (isInWaterAt(qx, qz) && isInWaterAt(qx + 8, qz) && isInWaterAt(qx - 8, qz) && isInWaterAt(qx, qz + 8)) {
+            px = qx;
+            pz = qz;
+            break search;
+          }
+        }
+      }
+    } else {
+      const radius = spec.isAircraft ? Math.max(spec.width, spec.length) * 0.7 : 2.4;
+      const col = resolveCircleRectCollisions(x, z, radius, this.buildings, this.props, this.spatialIndex);
+      px = col.x;
+      pz = col.z;
+    }
+    const id = `mission-veh-${this.missionState.levelNumber}-${this.step.idx}-${Math.floor(Math.random() * 1e6)}`;
+    const vehState: VehicleState = {
+      id,
+      spec,
+      x: px,
+      y: spec.isWatercraft ? -0.36 : this.activeGroundY(px, pz),
+      z: pz,
+      vy: 0,
+      heading: fleeing ? Math.random() * Math.PI * 2 : 0,
+      speed: 0,
+      lateralVel: 0,
+      angularVel: 0,
+      steerAngle: 0,
+      wheelSpin: 0,
+      pitchAngle: 0,
+      rollAngle: 0,
+      drifting: false,
+      isPlayerDriven: false,
+      isNpcTraffic: fleeing,
+      isPoliceChaser: false,
+      npcTargetIdx: fleeing ? this.pickTrafficRoute(px, pz, this.step.idx) : 0,
+      headlightsOn: TIME_PRESETS[this.timeOfDay].nightLights,
+      sirenPhase: 0,
+      health: fleeing ? 170 : 160,
+      destroyed: false,
+      respawnTimer: 99999,
+      hasDriver: fleeing,
+      driverEliminated: !fleeing,
+      driverHp: 130,
+      driverPersonality: fleeing ? 'armed' : 'civilian',
+    };
+    const rig = createVehicleMesh(spec, this.textures.contactShadowMap, this.isSoftwareGl);
+    rig.group.position.set(vehState.x, vehState.y, vehState.z);
+    rig.group.rotation.y = vehState.heading;
+    rig.driverHead.visible = fleeing;
+    this.realmGroup().add(rig.group);
+    this.vehicles.push(vehState);
+    this.vehicleRigs.set(vehState.id, rig);
+    return vehState;
+  }
+
+  private stepVehicleOk(need: StepVehicle | undefined, v: VehicleState | null): boolean {
+    switch (need ?? 'any') {
+      case 'any':
+        return true;
+      case 'foot':
+        return !v;
+      case 'marked':
+        return Boolean(v && v.id === this.step.markedVehicleId);
+      case 'car':
+        return Boolean(v && !v.spec.isMotorcycle && !v.spec.isAircraft && !v.spec.isWatercraft && !v.spec.isSpacecraft);
+      case 'bike':
+        return Boolean(v?.spec.isMotorcycle);
+      case 'boat':
+        return Boolean(v?.spec.isWatercraft);
+      case 'aircraft':
+        return Boolean(v?.spec.isAircraft && !v.spec.isSpacecraft);
+      case 'rocket':
+        return v?.spec.spacecraftRole === 'rocket';
+      case 'rover':
+        return v?.spec.spacecraftRole === 'rover';
+    }
+  }
+
+  private failMission(reason: string) {
+    this.stuntBanner = `MISSION FAILED · ${reason} · RETRY`;
+    this.stuntBannerTimer = 3.5;
+    this.audio.playPlayerHurt();
+    this.spawnPoliceMission(this.missionState.levelNumber);
+    this.emitHud();
+  }
+
+  private stepMissionObjective(dt: number) {
     const mission = this.missionState.current;
-    if (
-      mission.type !== 'courier-run' &&
-      mission.type !== 'checkpoint-race' &&
-      mission.type !== 'community-rescue'
-    ) {
+    const st = this.currentStep();
+    if (!mission.steps || !st || this.spaceTrip || this.phase !== 'playing') return;
+    this.trySpawnMissionStep();
+    if (st.kind === 'chase' || st.kind === 'steal') this.syncWaypointBeaconPosition();
+    this.step.elapsed += dt;
+
+    if (this.step.timeLeft > 0) {
+      this.step.timeLeft -= dt;
+      if (this.step.timeLeft <= 0) {
+        this.failMission('OUT OF TIME');
+        return;
+      }
+    }
+
+    const driven = this.player.drivenVehicleId ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) ?? null : null;
+    const marked = this.step.markedVehicleId ? this.vehicles.find((v) => v.id === this.step.markedVehicleId) : null;
+    if (marked?.destroyed) {
+      this.failMission('VEHICLE DESTROYED');
       return;
     }
 
-    const checkpoint = mission.checkpoints[this.missionCheckpointIndex];
-    if (!checkpoint || Math.hypot(this.player.x - checkpoint.x, this.player.z - checkpoint.z) > 10) return;
+    let done = false;
+    const sameRealm = (st.realm ?? 'earth') === this.realm;
+    switch (st.kind) {
+      case 'goto': {
+        if (!sameRealm) break;
+        const radius = st.radius ?? (driven?.spec.isAircraft ? 40 : driven?.spec.spacecraftRole === 'rocket' ? 14 : 10);
+        if (Math.hypot(this.player.x - st.x, this.player.z - st.z) > radius) break;
+        if (!this.stepVehicleOk(st.vehicle, driven)) {
+          if (this.stuntBannerTimer <= 0) {
+            this.stuntBanner = st.vehicle === 'marked' ? 'YOU NEED THE MARKED VEHICLE' : `YOU NEED TO BE IN A ${String(st.vehicle).toUpperCase()}`;
+            this.stuntBannerTimer = 1.5;
+          }
+          break;
+        }
+        if (st.landed && driven) {
+          const agl = driven.y - this.activeGroundY(driven.x, driven.z);
+          if (agl > 1.2 || Math.abs(driven.speed) > 24) {
+            if (this.stuntBannerTimer <= 0) {
+              this.stuntBanner = 'LAND THE PLANE · PRESS [V]';
+              this.stuntBannerTimer = 1.5;
+            }
+            break;
+          }
+        }
+        done = true;
+        break;
+      }
+      case 'steal':
+        done = Boolean(this.step.markedVehicleId && this.player.drivenVehicleId === this.step.markedVehicleId);
+        if (done && st.wanted) this.setWantedStars(st.wanted);
+        break;
+      case 'eliminate':
+        done =
+          this.step.spawned &&
+          !this.peds.some((p) => p.alive && p.missionLevel === this.missionState.levelNumber && p.missionStep === this.step.idx);
+        break;
+      case 'chase': {
+        const cv = this.step.chaseVehicleId ? this.vehicles.find((v) => v.id === this.step.chaseVehicleId) : null;
+        done = Boolean(cv && (cv.destroyed || cv.driverEliminated || cv.isPlayerDriven));
+        break;
+      }
+      case 'lose-wanted':
+        done = this.step.elapsed > 1.5 && this.player.wantedLevel === 0;
+        break;
+      case 'space':
+        done = this.realm === st.realm;
+        break;
+    }
+    if (!done) return;
 
-    this.missionCheckpointIndex += 1;
     this.audio.playPickup();
-    if (this.missionCheckpointIndex >= mission.checkpoints.length) {
+    const next = this.step.idx + 1;
+    if (next >= mission.steps.length) {
       this.completeCurrentPoliceMission();
       return;
     }
-
-    const nextCheckpoint = mission.checkpoints[this.missionCheckpointIndex];
-    this.stuntBanner = `${checkpoint.label.toUpperCase()} REACHED — NEXT: ${nextCheckpoint.label.toUpperCase()}`;
-    this.stuntBannerTimer = 2.5;
+    this.beginMissionStep(next);
+    this.stuntBanner = mission.steps[next].label.toUpperCase();
+    this.stuntBannerTimer = 2.8;
     this.syncWaypointBeaconPosition();
     this.emitHud();
   }
@@ -7107,7 +7356,7 @@ export class GhanaWorldEngine {
       else if (roll < 0.64) this.spawnCombatDrop(ped.x, ped.z, 'armor');
       else this.spawnCombatDrop(ped.x, ped.z, 'ammo');
 
-      if (isMissionTarget) {
+      if (isMissionTarget && !this.missionState.current.steps) {
         const remainingForLvl = this.peds.filter(
           (p) => p.alive && p.missionLevel === this.missionState.levelNumber,
         ).length;
@@ -8742,13 +8991,13 @@ export class GhanaWorldEngine {
         missionType: mission.type,
         enemiesRemaining,
         enemiesTotal: mission.enemyCount,
-        objectiveProgress:
+        objectiveProgress: mission.steps ? this.step.idx :
           mission.type === 'courier-run' ||
           mission.type === 'checkpoint-race' ||
           mission.type === 'community-rescue'
             ? this.missionCheckpointIndex
             : mission.enemyCount - enemiesRemaining,
-        objectiveTotal:
+        objectiveTotal: mission.steps ? mission.steps.length :
           mission.type === 'courier-run' ||
           mission.type === 'checkpoint-race' ||
           mission.type === 'community-rescue'
@@ -8761,7 +9010,7 @@ export class GhanaWorldEngine {
         chaptersTotal: TOTAL_POLICE_CAMPAIGN_LEVELS,
         completed: false,
         reputation: this.story.reputation,
-        chapterTitle:
+        chapterTitle: mission.steps ? mission.title :
           this.realm === 'iss'
             ? 'ISS Orbital Station'
             : this.realm === 'moon'
@@ -8769,7 +9018,14 @@ export class GhanaWorldEngine {
               : mission.title,
         objective: this.customWaypoint
           ? `Follow GPS pin to ${loc.district}`
-          : spaceObjective,
+          : this.currentStep()?.label ?? spaceObjective,
+        actTitle: mission.act ? `Act ${mission.act} · ${mission.actTitle}` : undefined,
+        missionTitle: mission.title,
+        brief: mission.brief,
+        stepTimeLeft: this.step.timeLeft > 0 ? Math.ceil(this.step.timeLeft) : undefined,
+        dialogue: this.missionDialogue ? { speaker: this.missionDialogue.speaker, text: this.missionDialogue.text } : null,
+        autopilot: this.autopilot,
+        canAutopilot: Boolean(activeDriven?.spec.isAircraft && !activeDriven.spec.isSpacecraft),
         locationName: this.realm === 'earth' ? mission.locationName : loc.district,
         targetX: wp ? wp.x : mission.targetX,
         targetZ: wp ? wp.z : mission.targetZ,

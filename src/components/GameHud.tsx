@@ -491,7 +491,9 @@ export const GameHud: React.FC<GameHudProps> = ({
           <div className="pl-3 pr-2.5 py-1.5 md:py-2 rounded-r-lg hud-glass border-l-[3px] border-amber-400 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] md:text-[11px] font-bold tracking-wider text-amber-400 uppercase truncate">
-                LVL {hud.story.levelNumber} · {objectiveLabel} {hud.story.objectiveProgress}/{hud.story.objectiveTotal}
+                {hud.story.missionTitle
+                  ? `${hud.story.missionTitle} · ${hud.story.objectiveProgress + 1}/${hud.story.objectiveTotal}`
+                  : `LVL ${hud.story.levelNumber} · ${objectiveLabel} ${hud.story.objectiveProgress}/${hud.story.objectiveTotal}`}
               </div>
               <div className="text-[11px] md:text-sm font-medium text-[#f5f2eb] truncate">
                 {hud.story.objective}
@@ -518,10 +520,37 @@ export const GameHud: React.FC<GameHudProps> = ({
                   style={{ transform: `rotate(${hud.story.bearingDeg}deg)` }}
                 />
                 <span className="font-mono-tabular text-[11px] md:text-xs font-bold text-amber-400">
-                  {hud.story.distanceMeters}m
+                  {hud.story.distanceMeters >= 1000 ? `${(hud.story.distanceMeters / 1000).toFixed(1)}km` : `${hud.story.distanceMeters}m`}
                 </span>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Mission countdown */}
+      {!flying && hud.phase === 'playing' && hud.story.stepTimeLeft !== undefined && (
+        <div
+          data-testid="mission-timer"
+          className={`absolute left-1/2 -translate-x-1/2 top-[max(10px,env(safe-area-inset-top))] px-4 py-1 rounded-full hud-glass font-mono-tabular font-black tracking-wider text-lg md:text-2xl ${
+            hud.story.stepTimeLeft <= 10 ? 'text-rose-400 animate-pulse' : 'text-white'
+          }`}
+        >
+          {Math.floor(hud.story.stepTimeLeft / 60)}:{String(hud.story.stepTimeLeft % 60).padStart(2, '0')}
+        </div>
+      )}
+
+      {/* Radio / phone dialogue subtitle */}
+      {hud.phase === 'playing' && hud.story.dialogue && (
+        <div
+          data-testid="mission-dialogue"
+          className={`absolute left-1/2 -translate-x-1/2 w-[min(92vw,620px)] text-center ${
+            showTouchControls ? 'bottom-[calc(env(safe-area-inset-bottom)+150px)] landscape:bottom-[calc(env(safe-area-inset-bottom)+64px)] landscape:w-[min(44vw,480px)]' : 'bottom-28'
+          }`}
+        >
+          <div className="inline-block px-4 py-2 rounded-xl bg-black/65 backdrop-blur-sm border border-white/10">
+            <div className="text-[10px] md:text-xs font-bold tracking-[0.18em] text-amber-300 uppercase">{hud.story.dialogue.speaker}</div>
+            <div className="text-[13px] md:text-base text-white leading-snug">{hud.story.dialogue.text}</div>
           </div>
         </div>
       )}

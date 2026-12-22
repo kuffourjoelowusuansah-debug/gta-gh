@@ -184,7 +184,8 @@ export type PoliceMissionType =
   | 'street-brawl'
   | 'courier-run'
   | 'checkpoint-race'
-  | 'community-rescue';
+  | 'community-rescue'
+  | 'story';
 
 export interface MissionCheckpoint {
   x: number;
@@ -209,6 +210,11 @@ export interface PoliceMissionSpec {
   rewardCash: number;
   rewardRep: number;
   rankTitle: string;
+  /** Story campaign: the steps of this mission, its act and briefing. */
+  steps?: import('./campaign').MissionStep[];
+  act?: number;
+  actTitle?: string;
+  brief?: string;
 }
 
 export interface ActiveStoryHud {
@@ -237,6 +243,14 @@ export interface ActiveStoryHud {
   distanceMeters: number;
   bearingDeg: number; // relative to player heading (-180..180)
   pendingBeat: StoryChapter | null;
+  /** Story campaign extras */
+  actTitle?: string;
+  missionTitle?: string;
+  brief?: string;
+  stepTimeLeft?: number;
+  dialogue?: { speaker: string; text: string } | null;
+  autopilot?: boolean;
+  canAutopilot?: boolean;
 }
 
 export interface VehicleSpec {
