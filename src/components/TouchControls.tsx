@@ -58,6 +58,7 @@ interface TouchControlsProps {
   onAction: (action: TouchAction, pressed: boolean) => void;
   onFire: (pressed: boolean) => void;
   onCycleWeapon: () => void;
+  onKick?: () => void;
   onEnterExitVehicle: () => void;
   onInteract: () => void;
   onHorn: () => void;
@@ -115,6 +116,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onAction,
   onFire,
   onCycleWeapon,
+  onKick,
   onEnterExitVehicle,
   onInteract,
   onHorn,
@@ -488,6 +490,21 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               >
                 JUMP
               </button>
+              <div className="flex flex-col items-center gap-2">
+              {onKick && (
+                <button
+                  type="button"
+                  data-testid="touch-kick"
+                  aria-label="Kick"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onKick();
+                  }}
+                  className="w-[64px] h-[64px] landscape:w-[58px] landscape:h-[58px] rounded-full font-black text-[12px] tracking-wide border-2 border-sky-200/70 bg-sky-500/90 active:scale-95 active:bg-sky-300 text-slate-950 touch-none cursor-pointer shadow-lg"
+                >
+                  KICK
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="touch-fire"
@@ -515,6 +532,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               >
                 {weaponId === 'fists' ? 'HIT' : weaponId === 'bomb' ? 'BOMB' : 'FIRE'}
               </button>
+              </div>
             </div>
           </>
         ) : (

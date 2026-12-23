@@ -1858,6 +1858,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         <div className="flex justify-between text-stone-300"><span>Look Camera</span><span className="font-mono-tabular text-white">R Stick</span></div>
                         <div className="flex justify-between text-stone-300"><span>Fire / Lock Target</span><span className="font-mono-tabular text-white">RT / LT</span></div>
                         <div className="flex justify-between text-stone-300"><span>Jump / Dodge</span><span className="font-mono-tabular text-white">A / B</span></div>
+                        <div className="flex justify-between text-stone-300"><span>Kick (sprint = flying kick)</span><span className="font-mono-tabular text-white">R3</span></div>
                         <div className="flex justify-between text-stone-300"><span>Interact / Enter Car</span><span className="font-mono-tabular text-white">X / Y</span></div>
                         <div className="flex justify-between text-stone-300"><span>Cycle Weapons</span><span className="font-mono-tabular text-white">LB / RB</span></div>
                       </div>
@@ -1879,6 +1880,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         <div className="flex justify-between text-stone-300"><span>Move / Drive</span><span className="font-mono-tabular text-white">WASD / Arrows</span></div>
                         <div className="flex justify-between text-stone-300"><span>Sprint / Jump·Drift</span><span className="font-mono-tabular text-white">Shift / Space</span></div>
                         <div className="flex justify-between text-stone-300"><span>Shoot / Weapons</span><span className="font-mono-tabular text-white">Click / 1–5</span></div>
+                        <div className="flex justify-between text-stone-300"><span>Kick (sprint = flying kick)</span><span className="font-mono-tabular text-white">K</span></div>
                         <div className="flex justify-between text-stone-300"><span>Car / Interact</span><span className="font-mono-tabular text-white">F / E</span></div>
                         <div className="flex justify-between text-stone-300"><span>Map / Camera</span><span className="font-mono-tabular text-white">M / C</span></div>
                         <div className="flex justify-between text-stone-300"><span>Pause</span><span className="font-mono-tabular text-white">P or Esc</span></div>

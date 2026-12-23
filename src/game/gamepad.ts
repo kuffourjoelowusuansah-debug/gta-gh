@@ -64,6 +64,8 @@ export interface GamepadGameplayIntent {
   fireHeld: boolean;
   jumpPressed: boolean;
   dodgePressed: boolean;
+  /** On foot: right-stick click kicks. */
+  kickPressed: boolean;
   interactPressed: boolean;
   enterVehiclePressed: boolean;
   lockTargetPressed: boolean;
@@ -286,7 +288,7 @@ export function mapGamepadGameplayIntent(
   return {
     pausePressed: Boolean(justPressed.start),
     mapPressed: Boolean(justPressed.back),
-    cycleCameraPressed: Boolean(justPressed.dpadUp || justPressed.r3),
+    cycleCameraPressed: Boolean(justPressed.dpadUp || (mode !== 'onfoot' && justPressed.r3)),
     toggleRadioPressed: Boolean(justPressed.dpadDown),
     nextRadioPressed: Boolean(mode === 'driving' && (justPressed.rb || justPressed.dpadRight)),
 
@@ -299,6 +301,7 @@ export function mapGamepadGameplayIntent(
     fireHeld: snap.rtValue > 0.35 || b.rt,
     jumpPressed: Boolean(mode === 'onfoot' && justPressed.a),
     dodgePressed: Boolean(mode === 'onfoot' && justPressed.b),
+    kickPressed: Boolean(mode === 'onfoot' && justPressed.r3),
     interactPressed: Boolean(mode === 'onfoot' && justPressed.x),
     enterVehiclePressed: Boolean(justPressed.y),
     lockTargetPressed: Boolean(mode === 'onfoot' && justPressed.lt),

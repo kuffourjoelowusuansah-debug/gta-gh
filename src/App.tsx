@@ -584,6 +584,7 @@ export default function App() {
           onMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
           onAction={(action, pressed) => engineRef.current?.setTouchAction(action, pressed)}
           onFire={(pressed) => engineRef.current?.setTouchFire(pressed)}
+          onKick={() => engineRef.current?.triggerKick()}
           onCycleWeapon={() => engineRef.current?.cycleWeapon(1)}
           onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
           onInteract={() => engineRef.current?.triggerInteract()}

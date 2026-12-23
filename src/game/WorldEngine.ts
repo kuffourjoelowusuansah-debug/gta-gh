@@ -196,6 +196,8 @@ interface PedActor {
   /** Brawling: which punch of the 1-2-hook combo, and time left in the current punch. */
   meleeStep?: number;
   punchTimer?: number;
+  /** Knocked off their feet: seconds until back up. */
+  knockdownTimer?: number;
   meleeTimer: number;
   respawnTimer: number;
   missionLevel?: number;
@@ -733,6 +735,8 @@ export class GhanaWorldEngine {
   private meleeComboTimer = 0;
   /** Seconds left with the hands up after throwing a punch. */
   private fightGuardTimer = 0;
+  /** Length of the current strike animation (punches are quick, kicks slower). */
+  private meleeAnimLen = 0.36;
   private kills = 0;
   private comboCount = 0;
   private comboResetTimer = 0;
@@ -5866,6 +5870,7 @@ export class GhanaWorldEngine {
     if (gpIntent.prevWeaponPressed) this.cycleWeapon(-1);
     if (gpIntent.nextWeaponPressed) this.cycleWeapon(1);
     if (gpIntent.lockTargetPressed) this.lockNearestFrontTarget();
+    if ((this.justPressed.has('KeyK') || gpIntent.kickPressed) && !this.player.drivenVehicleId && !this.spaceTrip && this.phase === 'playing') this.attemptPlayerKick();
     if (this.justPressed.has('KeyC') || gpIntent.cycleCameraPressed) this.cycleCameraMode();
     if (this.justPressed.has('KeyT')) this.cycleTimeOfDay();
     if (gpIntent.dodgePressed && this.lockedTarget) {
@@ -7152,6 +7157,94 @@ export class GhanaWorldEngine {
     }
   }
 
+  public triggerKick() {
+    if (this.phase !== 'playing' || this.player.drivenVehicleId || this.spaceTrip) return;
+    this.audio.unlock();
+    this.attemptPlayerKick();
+  }
+
+  /**
+   * Kicks: front kick (pushes them back), then a roundhouse (sweeps everyone in an arc and
+   * knocks them down). Kick while sprinting for a flying kick that launches you at the target.
+   */
+  private attemptPlayerKick() {
+    if (this.fireCooldown > 0 || this.activeInterior || this.player.dodgeTimer > 0) return;
+    const sprinting = this.player.speed > 5 && this.player.grounded;
+    const step = sprinting ? 7 : this.meleeStep === 5 && this.meleeComboTimer > 0 ? 6 : 5;
+    const dmgMult = CHARACTER_PROFILES[this.characterId].damageMult;
+    const range = step === 7 ? 2.6 : step === 6 ? 2.1 : 1.95;
+
+    // aim: locked target, else the nearest person in front of the camera
+    let aimYaw = this.camState.yaw;
+    const lp = this.lockedTarget?.kind === 'ped' ? this.peds.find((p) => p.id === this.lockedTarget?.id && p.alive) : null;
+    if (lp && Math.hypot(lp.x - this.player.x, lp.z - this.player.z) < range * 1.8) {
+      aimYaw = Math.atan2(lp.x - this.player.x, lp.z - this.player.z);
+    } else {
+      let best = range + (step === 7 ? 3 : 1.2);
+      const cx = Math.sin(this.camState.yaw);
+      const cz = Math.cos(this.camState.yaw);
+      for (const ped of this.peds) {
+        if (!ped.alive) continue;
+        const dx = ped.x - this.player.x;
+        const dz = ped.z - this.player.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.3 || d > best) continue;
+        if ((dx * cx + dz * cz) / d < 0.6) continue;
+        best = d;
+        aimYaw = Math.atan2(dx, dz);
+      }
+    }
+    this.player.heading = aimYaw;
+    const fwdX = Math.sin(aimYaw);
+    const fwdZ = Math.cos(aimYaw);
+
+    this.meleeStep = step;
+    this.meleeComboTimer = 1.0;
+    this.meleeAnimLen = step === 7 ? 0.7 : step === 6 ? 0.62 : 0.5;
+    this.aimAnimTimer = this.meleeAnimLen;
+    this.fireCooldown = step === 7 ? 0.75 : step === 6 ? 0.6 : 0.48;
+    this.fightGuardTimer = 2.6;
+    this.audio.playWeaponFire('fists');
+
+    if (step === 7) {
+      // launch forward and up
+      this.player.dodgeTimer = 0.34;
+      this.player.dodgeDirX = fwdX;
+      this.player.dodgeDirZ = fwdZ;
+      this.player.vy = 4.6;
+      this.player.grounded = false;
+    }
+
+    // the strike lands as the leg extends
+    const hitDelay = step === 7 ? 0.22 : step === 6 ? 0.24 : 0.17;
+    window.setTimeout(() => {
+      if (this.phase !== 'playing' || this.player.drivenVehicleId) return;
+      let landed = false;
+      for (const ped of this.peds) {
+        if (!ped.alive) continue;
+        const dx = ped.x - this.player.x;
+        const dz = ped.z - this.player.z;
+        const d = Math.hypot(dx, dz);
+        if (d > range + 0.35 || d < 0.05) continue;
+        const dot = (dx * fwdX + dz * fwdZ) / d;
+        // roundhouse sweeps a wide arc; front and flying kicks go straight
+        if (dot < (step === 6 ? -0.15 : 0.35)) continue;
+        landed = true;
+        if (step === 7) this.damagePed(ped, Math.round(64 * dmgMult), dx / d, dz / d, true, 1.6, 2.6);
+        else if (step === 6) this.damagePed(ped, Math.round(50 * dmgMult), dx / d, dz / d, true, 1.3, 1.4);
+        else this.damagePed(ped, Math.round(32 * dmgMult), dx / d, dz / d, true, 0, 1.7);
+      }
+      if (landed) {
+        this.audio.playMeleeHit(true);
+        this.camState.trauma = Math.min(1, this.camState.trauma + (step === 5 ? 0.14 : 0.26));
+        if (step >= 6) {
+          this.stuntBanner = step === 7 ? 'FLYING KICK!' : 'ROUNDHOUSE!';
+          this.stuntBannerTimer = 1.1;
+        }
+      }
+    }, hitDelay * 1000);
+  }
+
   private attemptPlayerFire() {
     let wId = this.currentWeapon;
     if (wId !== 'fists' && this.ammo[wId] <= 0) {
@@ -7289,10 +7382,14 @@ export class GhanaWorldEngine {
     this.audio.playWeaponFire(wId);
 
     if (spec.isMelee) {
-      this.meleeStep = (this.meleeStep % 3) + 1;
+      // jab -> cross -> hook -> uppercut (kicks reset the punch count)
+      this.meleeStep = this.meleeStep >= 1 && this.meleeStep <= 3 ? this.meleeStep + 1 : 1;
       this.meleeComboTimer = 0.85;
-      const isFinisher = this.meleeStep === 3;
-      const dmg = Math.round((isFinisher ? 54 : this.meleeStep === 2 ? 38 : spec.damage) * dmgMult);
+      this.meleeAnimLen = this.meleeStep === 4 ? 0.44 : 0.36;
+      this.aimAnimTimer = this.meleeAnimLen;
+      const isFinisher = this.meleeStep >= 3;
+      const knockdown = this.meleeStep === 4;
+      const dmg = Math.round((this.meleeStep === 4 ? 60 : this.meleeStep === 3 ? 46 : this.meleeStep === 2 ? 38 : spec.damage) * dmgMult);
 
       const fwdX = Math.sin(aimYaw);
       const fwdZ = Math.cos(aimYaw);
@@ -7314,7 +7411,7 @@ export class GhanaWorldEngine {
           const dot = (dx * fwdX + dz * fwdZ) / dist;
           if (dot > 0.2) {
             landed = true;
-            this.damagePed(ped, dmg, fwdX, fwdZ, isFinisher);
+            this.damagePed(ped, dmg, fwdX, fwdZ, isFinisher, knockdown ? 1.4 : 0);
           }
         }
       }
@@ -7381,7 +7478,7 @@ export class GhanaWorldEngine {
     }
   }
 
-  private damagePed(ped: PedActor, damage: number, dirX: number, dirZ: number, heavy = false) {
+  private damagePed(ped: PedActor, damage: number, dirX: number, dirZ: number, heavy = false, knockdown = 0, push = 0) {
     if (!ped.alive) return;
     this.lastDamagedTarget = { kind: 'ped', id: ped.id, timer: 4.5 };
     this.audio.playBulletImpactFlesh();
@@ -7398,7 +7495,12 @@ export class GhanaWorldEngine {
     ped.hp -= rem;
     ped.staggerTimer = heavy ? 0.35 : 0.16;
 
-    const pushDist = heavy ? 0.95 : 0.42;
+    const pushDist = push > 0 ? push : heavy ? 0.95 : 0.42;
+    if (knockdown > 0) {
+      ped.knockdownTimer = knockdown + 0.6;
+      ped.heading = Math.atan2(-dirX, -dirZ); // falls on their back, facing the attacker
+      ped.social = null;
+    }
     const col = this.resolveActorWorldAndVehicles(ped.x + dirX * pushDist, ped.z + dirZ * pushDist, 0.44);
     ped.x = col.x;
     ped.z = col.z;
@@ -7522,6 +7624,12 @@ export class GhanaWorldEngine {
         continue;
       }
 
+      if (ped.knockdownTimer && ped.knockdownTimer > 0) {
+        ped.knockdownTimer = Math.max(0, ped.knockdownTimer - dt);
+        if (ped.knockdownTimer === 0 && ped.personality !== 'civilian' && ped.personality !== 'trader') ped.hostile = true;
+        else if (ped.knockdownTimer === 0) ped.fleeing = true;
+        continue;
+      }
       if (ped.staggerTimer > 0) ped.staggerTimer = Math.max(0, ped.staggerTimer - dt);
       if (ped.aimAnimTimer > 0) ped.aimAnimTimer = Math.max(0, ped.aimAnimTimer - dt);
       if (ped.meleeTimer > 0) ped.meleeTimer = Math.max(0, ped.meleeTimer - dt);
@@ -7997,7 +8105,7 @@ export class GhanaWorldEngine {
     rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, targetLShin, 20, dt);
     rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, targetRShin, 20, dt);
 
-    const fighting = unarmed && (punchT >= 0 || guard > 0.05 || (aiming && isMelee));
+    const fighting = (unarmed && (punchT >= 0 || guard > 0.05 || (aiming && isMelee))) || (punchT >= 0 && meleeStep >= 5);
     if (fighting) {
       this.poseFighter(rig, punchT, meleeStep, moving, stride, dt);
     } else if (aiming && longGun) {
@@ -8045,10 +8153,11 @@ export class GhanaWorldEngine {
       rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, rBend, 14, dt);
     }
     if (!fighting) {
-      for (const arm of [rig.leftArm, rig.rightArm]) {
-        arm.rotation.y = THREE.MathUtils.damp(arm.rotation.y, 0, 14, dt);
-        arm.rotation.z = THREE.MathUtils.damp(arm.rotation.z, 0, 14, dt);
+      for (const limb of [rig.leftArm, rig.rightArm, rig.leftLeg, rig.rightLeg]) {
+        limb.rotation.y = THREE.MathUtils.damp(limb.rotation.y, 0, 14, dt);
+        limb.rotation.z = THREE.MathUtils.damp(limb.rotation.z, 0, 14, dt);
       }
+      rig.torso.rotation.z = THREE.MathUtils.damp(rig.torso.rotation.z, 0, 14, dt);
     }
   }
 
@@ -8109,6 +8218,31 @@ export class GhanaWorldEngine {
       rFore = lerp(G.fore, -0.05, ext);
       lFore = G.fore - 0.1; // lead hand stays home protecting the chin
       headY = lerp(-0.22, 0.35, ext);
+    } else if (punchT >= 0 && step === 4) {
+      // Uppercut: dip the knees, then drive the rear fist up under the chin as the body rises
+      torsoY = lerp(0.32, -0.38, ext) + load * 0.1;
+      hipsY = lerp(0.18, -0.2, ext);
+      rArmX = lerp(G.arm, -0.62, ext) + load * 0.25; // drops a little before driving up
+      rArmZ = lerp(-G.inward, -0.32, ext);
+      rFore = lerp(G.fore, -2.15, ext); // fist finishes at chin height, elbow tight
+      headY = lerp(-0.22, 0.2, ext);
+    } else if (punchT >= 0 && step >= 5) {
+      // Kicks keep the hands in a guard; the legs do the work (below)
+      torsoY = step === 6 ? lerp(0.32, -1.0, ext) + load * 0.2 : step === 7 ? 0.1 : 0.15;
+      hipsY = step === 6 ? lerp(0.18, -1.05, ext) : 0.05;
+      if (step === 6) {
+        // lead arm drops and swings back for balance
+        lArmX = lerp(G.arm, 0.35, ext);
+        lFore = lerp(G.fore, -0.5, ext);
+      }
+      if (step === 7) {
+        // arms flung forward / up in the air
+        lArmX = lerp(G.arm, -1.1, ext);
+        lFore = lerp(G.fore, -0.6, ext);
+        rArmX = lerp(G.arm, 0.4, ext);
+        rFore = lerp(G.fore, -0.4, ext);
+      }
+      headY = 0;
     } else if (punchT >= 0) {
       // Hook: rear elbow lifts to shoulder height, forearm level, whole body turns through
       torsoY = lerp(0.32, -0.55, ext) + load * 0.25;
@@ -8130,9 +8264,14 @@ export class GhanaWorldEngine {
     rig.rightArm.rotation.order = 'YXZ';
 
     // guard bob and footwork
-    const bob = moving ? 0 : Math.sin(this.elapsedSec * 6) * 0.012;
-    rig.hips.position.y = damp(rig.hips.position.y, 0.86 + bob - ext * 0.03, 16, dt);
-    rig.torso.rotation.x = damp(rig.torso.rotation.x, 0.14 + ext * 0.08, 14, dt);
+    const kicking = punchT >= 0 && step >= 5;
+    const dip = punchT >= 0 && step === 4 ? load * 0.08 - ext * 0.05 : 0;
+    const bob = moving || kicking ? 0 : Math.sin(this.elapsedSec * 6) * 0.012;
+    rig.hips.position.y = damp(rig.hips.position.y, (kicking ? 0.9 : 0.86) + bob - ext * (kicking ? 0 : 0.03) - dip, 16, dt);
+    // lean back away from a kick, forward into punches
+    const torsoLean = kicking ? (step === 7 ? -0.35 : -0.28) * ext : 0.14 + ext * 0.08;
+    rig.torso.rotation.x = damp(rig.torso.rotation.x, torsoLean, kicking ? 22 : 14, dt);
+    rig.torso.rotation.z = damp(rig.torso.rotation.z, kicking && step === 6 ? -0.4 * ext : 0, 18, dt);
     rig.torso.rotation.y = damp(rig.torso.rotation.y, torsoY, k, dt);
     rig.hips.rotation.y = damp(rig.hips.rotation.y, hipsY, k * 0.8, dt);
     rig.headGroup.rotation.y = damp(rig.headGroup.rotation.y, headY, k * 0.6, dt);
@@ -8143,15 +8282,52 @@ export class GhanaWorldEngine {
     rig.leftForearm.rotation.x = damp(rig.leftForearm.rotation.x, lFore, k, dt);
     rig.rightForearm.rotation.x = damp(rig.rightForearm.rotation.x, rFore, k, dt);
 
-    if (!moving) {
+    if (kicking) {
+      // Rear (right) leg kicks. Chamber: knee lifts high and folded. Strike: the shin snaps out.
+      // Then it folds back and steps down. The standing leg stays soft.
+      const t = punchT;
+      const chamber = t < 0.3 ? t / 0.3 : t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
+      const kk = 34;
+      let legX = 0;
+      let legZ = 0;
+      let shin = 0;
+      if (step === 5) {
+        // front (push) kick: knee up to the chest, foot thrusts straight out at belly height
+        legX = lerp(0.2, -1.55, chamber);
+        shin = lerp(lerp(0.3, 2.0, chamber), 0.08, ext);
+        legX -= ext * 0.05;
+      } else if (step === 6) {
+        // roundhouse: knee lifts out to the side, hips turn over, shin whips round at the head/ribs
+        legX = lerp(0.2, -0.4, chamber);
+        legZ = lerp(0, 1.45, chamber);
+        shin = lerp(lerp(0.3, 1.9, chamber), 0.1, ext);
+      } else {
+        // flying kick: kicking leg straight, the other tucked under
+        legX = lerp(0.1, -1.35, chamber);
+        shin = lerp(1.2, 0.05, ext);
+        rig.leftLeg.rotation.x = damp(rig.leftLeg.rotation.x, -0.9 * chamber, kk, dt);
+        rig.leftShin.rotation.x = damp(rig.leftShin.rotation.x, 2.0 * chamber, kk, dt);
+      }
+      rig.rightLeg.rotation.x = damp(rig.rightLeg.rotation.x, legX, kk, dt);
+      rig.rightLeg.rotation.z = damp(rig.rightLeg.rotation.z, legZ, kk, dt);
+      rig.rightShin.rotation.x = damp(rig.rightShin.rotation.x, shin, kk, dt);
+      if (step !== 7) {
+        rig.leftLeg.rotation.x = damp(rig.leftLeg.rotation.x, -0.1, 18, dt);
+        rig.leftShin.rotation.x = damp(rig.leftShin.rotation.x, 0.22, 18, dt);
+      }
+    } else if (!moving) {
       // staggered stance: lead leg forward, rear leg back, knees bent; rear heel pivots on the cross/hook
-      const pivot = step >= 2 ? ext : 0;
-      rig.leftLeg.rotation.x = damp(rig.leftLeg.rotation.x, -0.32 - ext * 0.06, 14, dt);
-      rig.rightLeg.rotation.x = damp(rig.rightLeg.rotation.x, 0.22 - pivot * 0.1, 14, dt);
-      rig.leftShin.rotation.x = damp(rig.leftShin.rotation.x, 0.34, 14, dt);
-      rig.rightShin.rotation.x = damp(rig.rightShin.rotation.x, 0.26 + pivot * 0.12, 14, dt);
+      const pivot = step >= 2 && step <= 4 ? ext : 0;
+      rig.leftLeg.rotation.x = damp(rig.leftLeg.rotation.x, -0.32 - ext * 0.06 - dip, 14, dt);
+      rig.rightLeg.rotation.x = damp(rig.rightLeg.rotation.x, 0.22 - pivot * 0.1 - dip, 14, dt);
+      rig.leftShin.rotation.x = damp(rig.leftShin.rotation.x, 0.34 + dip * 3, 14, dt);
+      rig.rightShin.rotation.x = damp(rig.rightShin.rotation.x, 0.26 + pivot * 0.12 + dip * 3, 14, dt);
     } else {
       void stride;
+    }
+    if (!kicking) {
+      rig.rightLeg.rotation.z = damp(rig.rightLeg.rotation.z, 0, 14, dt);
+      rig.leftLeg.rotation.z = damp(rig.leftLeg.rotation.z, 0, 14, dt);
     }
   }
 
@@ -8523,6 +8699,14 @@ export class GhanaWorldEngine {
           continue;
         }
 
+        if (ped.knockdownTimer && ped.knockdownTimer > 0) {
+          // flat on the back, then pushing back up for the last 0.6 s
+          const down = ped.knockdownTimer > 0.6;
+          ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + (down ? 0.14 : 0.07), ped.z);
+          ped.rig.group.rotation.y = ped.heading;
+          ped.rig.group.rotation.x = THREE.MathUtils.damp(ped.rig.group.rotation.x, down ? -Math.PI / 2 : 0, down ? 14 : 7, dt);
+          continue;
+        }
         ped.rig.group.rotation.x = 0;
         ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z), ped.z);
         ped.rig.group.rotation.y = ped.heading;
@@ -8694,7 +8878,9 @@ export class GhanaWorldEngine {
       this.player.grounded,
       dt,
       playerSwimming,
-      this.currentWeapon === 'fists' && this.aimAnimTimer > 0 ? THREE.MathUtils.clamp(1 - this.aimAnimTimer / 0.36, 0, 0.999) : -1,
+      (this.currentWeapon === 'fists' || this.meleeStep >= 5) && this.aimAnimTimer > 0
+        ? THREE.MathUtils.clamp(1 - this.aimAnimTimer / this.meleeAnimLen, 0, 0.999)
+        : -1,
       this.currentWeapon === 'fists' && this.fightGuardTimer > 0 ? 1 : 0,
     );
 
