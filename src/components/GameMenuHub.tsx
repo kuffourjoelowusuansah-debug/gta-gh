@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  Check,
+  History,
+  Lock,
   Car,
   Compass,
   Crosshair,
@@ -44,6 +47,7 @@ import {
   TOTAL_POLICE_CAMPAIGN_LEVELS,
 } from '../game/storyData';
 import { getCampaignMission } from '../game/campaign';
+import { loadProgress } from '../game/progress';
 import { TUTORIAL_MODES } from '../game/tutorialData';
 import type {
   CameraMode,
@@ -79,6 +83,7 @@ interface GameMenuHubProps {
   onFastTravel: (cityId: string) => void;
   onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
   onOpenMap: () => void;
+  onResetProgress?: () => void;
   onSelectWeapon: (weaponId: WeaponId) => void;
   onApplyRespray: (colorHex: number) => void;
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
@@ -164,7 +169,7 @@ const CAMERA_OPTIONS: Array<{ id: CameraMode; label: string }> = [
 ];
 
 const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string; note: string }> = [
-  { id: 'fast', label: 'Fast 60FPS', note: 'Lightweight shaders & 1x resolution' },
+  { id: 'fast', label: 'Fast 60FPS', note: 'No shadows, lighter resolution' },
   { id: 'balanced', label: 'Balanced', note: 'Crisp shadows & balanced draw distance' },
   { id: 'high', label: 'High Ultra', note: '2048px shadows & maximum horizon' },
 ];
@@ -234,6 +239,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onFastTravel,
   onTravelSpace,
   onOpenMap,
+  onResetProgress,
   onSelectWeapon,
   onApplyRespray,
   onSetGraphicsQuality,
@@ -264,6 +270,11 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   const [cityBiomeFilter, setCityBiomeFilter] = useState<
     'all' | 'global' | 'spaceports' | 'coast' | 'forest' | 'volta' | 'savanna'
   >('all');
+  // Saved on this device: which missions are passed and when
+  const progress = useMemo(() => loadProgress(), [hud.story.totalLevelsCompleted, hud.story.unlockedLevel, mode]);
+  const unlockedLevel = Math.max(1, hud.story.unlockedLevel ?? progress.unlockedLevel);
+  const passedLevels = useMemo(() => new Set(progress.history.map((r) => r.level)), [progress]);
+  const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
   const [customLevel, setCustomLevel] = useState<number>(
     Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber)),
   );
@@ -278,7 +289,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   }, [hud.story.levelNumber]);
 
   const selectLevel = (level: number) => {
-    const boundedLevel = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, Math.floor(level)));
+    const boundedLevel = Math.min(unlockedLevel, TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, Math.floor(level)));
     setCustomLevel(boundedLevel);
     setLevelPage(Math.floor((boundedLevel - 1) / LEVELS_PER_PAGE));
   };
@@ -910,7 +921,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     BLACK STAR ODYSSEY
                   </h2>
                   <p className="text-xs sm:text-sm text-stone-300 mt-1">
-                    From the streets of Accra across five continents to the Moon · {hud.story.totalLevelsCompleted} missions passed · {hud.story.reputation} reputation
+                    From the streets of Accra across five continents to the Moon · {hud.story.totalLevelsCompleted} missions passed · next unlocked: mission {unlockedLevel}
                   </p>
                 </div>
 
@@ -933,8 +944,9 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   <button
                     type="button"
                     aria-label="Increase selected level"
+                    disabled={customLevel >= unlockedLevel}
                     onClick={() => selectLevel(customLevel + 1)}
-                    className="w-9 h-9 rounded-md bg-white/5 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
+                    className="disabled:opacity-30 disabled:cursor-not-allowed w-9 h-9 rounded-md bg-white/5 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -1003,20 +1015,36 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {levelsOnPage.map((level) => {
                     const cm = getCampaignMission(level);
+                    const locked = level > unlockedLevel;
+                    const passed = passedLevels.has(level);
+                    const best = progress.bestTimes[level];
                     return (
                     <button
                       key={level}
                       type="button"
-                      aria-label={`Select level ${level}`}
+                      data-testid={`level-${level}`}
+                      aria-label={locked ? `Level ${level} locked` : `Select level ${level}`}
                       aria-pressed={customLevel === level}
+                      disabled={locked}
                       onClick={() => selectLevel(level)}
-                      className={`py-2.5 px-3 rounded-lg text-left transition-colors cursor-pointer border ${
-                        customLevel === level
-                          ? 'bg-amber-400 border-amber-200 text-zinc-950'
-                          : 'bg-[#0d0f15] border-white/12 text-stone-200 hover:border-amber-400'
+                      className={`relative py-2.5 px-3 rounded-lg text-left transition-colors border ${
+                        locked
+                          ? 'bg-[#0b0c10] border-white/5 text-stone-500 cursor-not-allowed'
+                          : customLevel === level
+                            ? 'bg-amber-400 border-amber-200 text-zinc-950 cursor-pointer'
+                            : 'bg-[#0d0f15] border-white/12 text-stone-200 hover:border-amber-400 cursor-pointer'
                       }`}
                     >
-                      <div className={`text-[10px] font-bold uppercase tracking-wider ${customLevel === level ? 'text-zinc-800' : 'text-amber-400/80'}`}>
+                      <span className="absolute top-2 right-2">
+                        {locked ? (
+                          <Lock className="w-3.5 h-3.5 text-stone-500" />
+                        ) : passed ? (
+                          <span className={`flex items-center gap-1 text-[10px] font-bold ${customLevel === level ? 'text-zinc-800' : 'text-emerald-400'}`}>
+                            {best ? fmtTime(best) : ''} <Check className="w-3.5 h-3.5" />
+                          </span>
+                        ) : null}
+                      </span>
+                      <div className={`text-[10px] font-bold uppercase tracking-wider pr-14 ${locked ? 'text-stone-600' : customLevel === level ? 'text-zinc-800' : 'text-amber-400/80'}`}>
                         {level} · Act {cm.act} · {cm.actTitle}
                       </div>
                       <div className="text-sm font-bold truncate">{cm.title}</div>
@@ -1025,6 +1053,48 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Mission history saved on this device */}
+              <div data-testid="level-history" className="rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <History className="w-4 h-4 text-amber-400" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-amber-400">Mission History</span>
+                    <span className="text-[11px] text-stone-500">saved on this device</span>
+                  </div>
+                  {onResetProgress && progress.history.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('Erase all saved progress on this device and start again from mission 1?')) onResetProgress();
+                      }}
+                      className="px-2.5 py-1 rounded-md border border-rose-500/40 text-rose-300 text-[11px] font-bold hover:bg-rose-500/15 cursor-pointer"
+                    >
+                      Reset progress
+                    </button>
+                  )}
+                </div>
+                {progress.history.length === 0 ? (
+                  <p className="text-sm text-stone-400">No missions passed yet. Pass mission 1 to unlock mission 2.</p>
+                ) : (
+                  <ol className="flex flex-col divide-y divide-white/5 max-h-64 overflow-y-auto">
+                    {[...progress.history].reverse().slice(0, 50).map((r, i) => (
+                      <li key={`${r.completedAt}-${i}`} className="py-2 flex items-center gap-3 text-sm">
+                        <span className="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-mono-tabular font-bold flex items-center justify-center shrink-0">
+                          {r.level}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block font-semibold text-white truncate">{r.title}</span>
+                          <span className="block text-[11px] text-stone-400">
+                            {new Date(r.completedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {fmtTime(r.timeSec)}
+                          </span>
+                        </span>
+                        <span className="text-emerald-400 font-mono-tabular text-xs shrink-0">+₵{r.rewardCash.toLocaleString()}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </div>
 
               {/* Guided Interactive Tutorial Drills */}

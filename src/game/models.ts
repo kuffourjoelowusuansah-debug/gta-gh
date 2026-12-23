@@ -80,6 +80,8 @@ export interface CharacterRig {
   setWeapon: (weapon: WeaponId) => void;
   /** The weapon currently shown in the hand. */
   heldWeapon: WeaponId;
+  /** 0 = open relaxed hand, 1 = closed fist (set by the animator, read by the skinned body). */
+  fistClench?: number;
   applyProfile: (profile: {
     shirtColor: number;
     pantsColor: number;

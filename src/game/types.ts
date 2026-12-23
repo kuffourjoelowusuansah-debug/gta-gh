@@ -222,6 +222,8 @@ export interface ActiveStoryHud {
   lifeTitle: string;
   levelNumber: number;
   totalLevelsCompleted: number;
+  /** Highest mission the player may start (one past the last passed). */
+  unlockedLevel?: number;
   rankTitle: string;
   missionType: PoliceMissionType;
   enemiesRemaining: number;

@@ -468,6 +468,7 @@ export default function App() {
           onFastTravel={handleFastTravelCity}
           onTravelSpace={handleTravelSpace}
           onOpenMap={() => engineRef.current?.toggleMap()}
+          onResetProgress={() => engineRef.current?.resetProgress()}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onApplyRespray={(hex) => engineRef.current?.applyVehicleRespray(hex)}
           onSetGraphicsQuality={(q) => engineRef.current?.setGraphicsQuality(q)}

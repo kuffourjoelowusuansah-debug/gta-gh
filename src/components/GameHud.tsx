@@ -881,7 +881,9 @@ export const GameHud: React.FC<GameHudProps> = ({
           data-testid="combat-alert-banner"
           className={`absolute text-center text-amber-300 font-display tracking-[0.12em] hud-shadow whitespace-nowrap truncate ${
             showTouchControls
-              ? 'top-[208px] left-1/2 -translate-x-1/2 max-w-[90vw] text-lg landscape:top-[76px] landscape:max-w-[56vw]'
+              ? `top-[208px] left-1/2 -translate-x-1/2 max-w-[90vw] text-lg landscape:max-w-[56vw] ${
+                  hud.story.dialogue ? 'landscape:top-[150px]' : 'landscape:top-[76px]'
+                }`
               : 'top-[17%] left-1/2 -translate-x-1/2 max-w-[min(900px,calc(100vw-3rem))] text-2xl md:text-4xl'
           }`}
         >

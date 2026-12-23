@@ -134,6 +134,7 @@ import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './sp
 import type { CityCulture } from './earthGeo';
 import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
 import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, tickBubble } from './pedSocial';
+import { clearProgress, isLevelUnlocked, loadProgress, recordLevelPass, saveProgress, type SavedProgress } from './progress';
 import { stepTarget } from './campaign';
 import type { MissionStep, StepVehicle } from './campaign';
 import type { PedGesture, PedSocial, SpeechBubble, SpeechKey } from './pedSocial';
@@ -192,6 +193,9 @@ interface PedActor {
   burstLeft: number;
   staggerTimer: number;
   aimAnimTimer: number;
+  /** Brawling: which punch of the 1-2-hook combo, and time left in the current punch. */
+  meleeStep?: number;
+  punchTimer?: number;
   meleeTimer: number;
   respawnTimer: number;
   missionLevel?: number;
@@ -652,6 +656,10 @@ export class GhanaWorldEngine {
   private missionDialogue: { speaker: string; text: string; timer: number } | null = null;
   private autopilot = false;
   private lastCompletedLevel = 0;
+  /** Progress saved on this device: unlocked level, resume level, history. */
+  private progress: SavedProgress = loadProgress();
+  private missionStartSec = 0;
+  private autosaveTimer = 0;
   private lastCompletedTitle = '';
   private lastMissionRewardCash = 0;
   private player = {
@@ -723,6 +731,8 @@ export class GhanaWorldEngine {
   private recoilKick = 0;
   private meleeStep = 0;
   private meleeComboTimer = 0;
+  /** Seconds left with the hands up after throwing a punch. */
+  private fightGuardTimer = 0;
   private kills = 0;
   private comboCount = 0;
   private comboResetTimer = 0;
@@ -792,7 +802,16 @@ export class GhanaWorldEngine {
     this.buildMoonWorld();
     this.buildParticles();
     this.buildProjectiles();
-    this.applyGraphicsQuality(this.isSoftwareGl ? 'fast' : 'balanced');
+    {
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem('ow.graphics');
+      } catch {
+        saved = null;
+      }
+      const q: GraphicsQuality = saved === 'fast' || saved === 'balanced' || saved === 'high' ? saved : 'balanced';
+      this.applyGraphicsQuality(this.isSoftwareGl ? 'fast' : q);
+    }
     this.applyTimeOfDay(this.timeOfDay);
     this.bindEvents();
 
@@ -848,12 +867,12 @@ export class GhanaWorldEngine {
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches ?? false) &&
       Math.min(window.screen?.width ?? 9999, window.screen?.height ?? 9999) < 900;
-    this.shadowsEnabled = !this.isSoftwareGl && !this.isMobileGpu;
+    this.shadowsEnabled = !this.isSoftwareGl;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !this.isMobileGpu,
+      antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(w, h, false);
@@ -888,6 +907,11 @@ export class GhanaWorldEngine {
   }
 
   public setGraphicsQuality(quality: GraphicsQuality) {
+    try {
+      localStorage.setItem('ow.graphics', quality);
+    } catch {
+      // ignore
+    }
     this.applyGraphicsQuality(quality);
     this.emitHud();
   }
@@ -901,7 +925,8 @@ export class GhanaWorldEngine {
   private basePixelRatio(quality = this.graphicsQuality): number {
     if (this.isSoftwareGl) return 1;
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
-    const cap = quality === 'fast' ? 1 : quality === 'balanced' ? (this.isMobileGpu ? 1.15 : 1.35) : this.isMobileGpu ? 1.5 : 1.75;
+    // Phones have small, dense screens: below ~1.7x the picture turns visibly soft / blocky
+    const cap = quality === 'fast' ? (this.isMobileGpu ? 1.5 : 1.25) : quality === 'balanced' ? (this.isMobileGpu ? 2 : 1.6) : 2.25;
     return Math.min(dpr, cap);
   }
 
@@ -2978,12 +3003,16 @@ export class GhanaWorldEngine {
     }
 
     this.applyTimeOfDay(cfg.startingTime);
-    this.spawnPoliceMission(1);
+    // Resume the saved story on this device
+    if (this.progress.cash >= 0) this.player.cash = this.progress.cash;
+    this.story.reputation = this.progress.reputation;
+    this.missionState.totalCompleted = this.progress.totalCompleted;
+    this.spawnPoliceMission(this.progress.currentLevel);
 
     this.streamWorldAround(this.player.x, this.player.z, true);
     this.recycleAmbientCrowdAround(this.player.x, this.player.z, true);
 
-    this.stuntBanner = `MISSION 1 · ${this.missionState.current.title.toUpperCase()}`;
+    this.stuntBanner = `MISSION ${this.missionState.levelNumber} · ${this.missionState.current.title.toUpperCase()}`;
     this.stuntBannerTimer = 3.0;
 
     this.phase = 'playing';
@@ -2995,7 +3024,13 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
-  public startPoliceLevel(level: number) {
+  public startPoliceLevel(level: number): boolean {
+    if (!isLevelUnlocked(this.progress, Math.floor(level))) {
+      this.stuntBanner = `LOCKED · PASS MISSION ${this.progress.unlockedLevel} FIRST`;
+      this.stuntBannerTimer = 2.6;
+      this.emitHud();
+      return false;
+    }
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
     }
@@ -3046,6 +3081,7 @@ export class GhanaWorldEngine {
     this.stuntBannerTimer = 3.0;
     this.onPhaseChange('playing');
     this.emitHud();
+    return true;
   }
 
   public startTutorialMode(mode: TutorialModeId) {
@@ -3149,6 +3185,7 @@ export class GhanaWorldEngine {
     const mission = getPoliceMission(level, this.story.lifePathId);
     this.missionState.levelNumber = level;
     this.missionState.current = mission;
+    this.missionStartSec = this.elapsedSec;
     this.missionCheckpointIndex = 0;
     this.step.markedVehicleId = null;
     this.step.chaseVehicleId = null;
@@ -3255,6 +3292,25 @@ export class GhanaWorldEngine {
     this.lastCompletedLevel = cleared.level;
     this.lastCompletedTitle = cleared.title;
     this.lastMissionRewardCash = rewardCash;
+    this.progress = recordLevelPass(
+      {
+        ...this.progress,
+        cash: this.player.cash,
+        reputation: this.story.reputation,
+        characterId: this.characterId,
+      },
+      {
+        level: cleared.level,
+        title: cleared.title,
+        completedAt: Date.now(),
+        timeSec: Math.max(1, Math.round(this.elapsedSec - this.missionStartSec)),
+        rewardCash,
+        rewardRep: cleared.rewardRep,
+        characterId: this.characterId,
+      },
+      TOTAL_POLICE_CAMPAIGN_LEVELS,
+    );
+    this.missionState.totalCompleted = this.progress.totalCompleted;
 
     const nextLvl = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, this.missionState.levelNumber + 1);
     const shouldPromptDebrief = isActFinale(cleared.level);
@@ -3603,7 +3659,7 @@ export class GhanaWorldEngine {
     this.earthVehicles = this.vehicles;
     this.earthVehicleRigs = this.vehicleRigs;
     this.earthPeds = this.peds;
-    this.spawnPoliceMission(1);
+    this.spawnPoliceMission(this.progress.currentLevel);
   }
 
   private buildIssWorld() {
@@ -5286,6 +5342,8 @@ export class GhanaWorldEngine {
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
     document.addEventListener('visibilitychange', this.handleBlur);
+    window.addEventListener('pagehide', this.saveNow);
+    document.addEventListener('visibilitychange', this.saveNow);
 
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.handlePointerDown);
@@ -5843,6 +5901,7 @@ export class GhanaWorldEngine {
     if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if (this.aimAnimTimer > 0) this.aimAnimTimer = Math.max(0, this.aimAnimTimer - dt);
     if (this.recoilKick > 0) this.recoilKick = Math.max(0, this.recoilKick - dt * 8);
+    if (this.fightGuardTimer > 0) this.fightGuardTimer -= dt;
     if (this.meleeComboTimer > 0) {
       this.meleeComboTimer -= dt;
       if (this.meleeComboTimer <= 0) this.meleeStep = 0;
@@ -7105,7 +7164,8 @@ export class GhanaWorldEngine {
     const spec = WEAPON_SPECS[wId];
     const dmgMult = CHARACTER_PROFILES[this.characterId].damageMult;
     this.fireCooldown = spec.fireInterval;
-    this.aimAnimTimer = spec.isMelee ? 0.28 : 0.55;
+    this.aimAnimTimer = spec.isMelee ? 0.36 : 0.55;
+    if (spec.isMelee) this.fightGuardTimer = 2.4;
     this.recoilKick = spec.isMelee ? 0.6 : 1.0;
 
     if (wId === 'bomb') {
@@ -7521,9 +7581,12 @@ export class GhanaWorldEngine {
         }
 
         ped.fireCooldown -= dt;
+        if (ped.punchTimer && ped.punchTimer > 0) ped.punchTimer -= dt;
         if (distP <= 2.4 && ped.fireCooldown <= 0 && !activeDriven) {
           ped.fireCooldown = 0.75;
-          ped.meleeTimer = 0.3;
+          ped.meleeTimer = 0.9;
+          ped.punchTimer = 0.36;
+          ped.meleeStep = ((ped.meleeStep ?? 0) % 3) + 1;
           this.applyPlayerDamage(12);
           this.audio.playMeleeHit(false);
         } else if (ped.fireCooldown <= 0 && distP < 68 && distP > 2.0 && ped.weapon !== 'fists') {
@@ -7844,7 +7907,13 @@ export class GhanaWorldEngine {
     grounded: boolean,
     dt: number,
     isSwimming = false,
+    /** 0..1 progress through the current punch, or -1 when not punching. */
+    punchT = -1,
+    /** Hands up in a fighting guard (0..1). */
+    guard = 0,
   ) {
+    const unarmed = !rig.weaponGroup.visible || rig.heldWeapon === 'fists';
+    rig.fistClench = THREE.MathUtils.damp(rig.fistClench ?? 0, unarmed && (guard > 0.3 || punchT >= 0 || (aiming && isMelee)) ? 1 : 0, 18, dt);
     if (isSwimming) {
       const moving = speed > 0.2;
       const stroke = Math.sin(walkCycle);
@@ -7928,24 +7997,9 @@ export class GhanaWorldEngine {
     rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, targetLShin, 20, dt);
     rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, targetRShin, 20, dt);
 
-    if (aiming && isMelee) {
-      const twist = meleeStep === 1 ? -0.45 : meleeStep === 2 ? 0.55 : -0.85;
-      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, twist, 18, dt);
-      if (meleeStep === 1) {
-        rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -Math.PI * 0.52, 22, dt);
-        rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.1, 22, dt);
-        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.45, 18, dt);
-        rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -1.2, 18, dt);
-      } else if (meleeStep === 2) {
-        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -Math.PI * 0.55, 22, dt);
-        rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.08, 22, dt);
-        rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.45, 18, dt);
-        rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -1.2, 18, dt);
-      } else {
-        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -Math.PI * 0.78, 24, dt);
-        rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.45, 24, dt);
-        rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -Math.PI * 0.45, 20, dt);
-      }
+    const fighting = unarmed && (punchT >= 0 || guard > 0.05 || (aiming && isMelee));
+    if (fighting) {
+      this.poseFighter(rig, punchT, meleeStep, moving, stride, dt);
     } else if (aiming && longGun) {
       // Shouldered: elbow down and in front, forearm level, stock against the shoulder.
       rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, 0.32, 12, dt);
@@ -7989,6 +8043,115 @@ export class GhanaWorldEngine {
       const rBend = armBend - (moving ? Math.max(0, -stride) * 0.25 : 0);
       rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, lBend, 14, dt);
       rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, rBend, 14, dt);
+    }
+    if (!fighting) {
+      for (const arm of [rig.leftArm, rig.rightArm]) {
+        arm.rotation.y = THREE.MathUtils.damp(arm.rotation.y, 0, 14, dt);
+        arm.rotation.z = THREE.MathUtils.damp(arm.rotation.z, 0, 14, dt);
+      }
+    }
+  }
+
+  /**
+   * Boxing guard and punches. Fists up by the chin, lead (left) foot forward, knees soft.
+   * Step 1 = left jab, 2 = right cross, 3 = right hook. Punches snap out from the guard
+   * with the hips and shoulders turning into them, then return to the guard.
+   */
+  private poseFighter(rig: CharacterRig, punchT: number, step: number, moving: boolean, stride: number, dt: number) {
+    const lerp = THREE.MathUtils.lerp;
+    const damp = THREE.MathUtils.damp;
+    // extension curve: brief load, fast snap out, short hold, slower return
+    let ext = 0;
+    let load = 0;
+    if (punchT >= 0) {
+      const t = punchT;
+      if (t < 0.18) load = t / 0.18;
+      else if (t < 0.42) {
+        const u = (t - 0.18) / 0.24;
+        ext = 1 - (1 - u) * (1 - u) * (1 - u);
+        load = 1 - u;
+      } else if (t < 0.56) ext = 1;
+      else {
+        const u = (t - 0.56) / 0.44;
+        ext = 1 - u * u * (3 - 2 * u);
+      }
+    }
+    const k = punchT >= 0 ? 40 : 14; // snappy while punching, smooth into the guard
+
+    // Guard (both hands): elbows tucked in front of the ribs, forearms up, fists at chin height
+    const G = { arm: -0.42, inward: 0.22, fore: -2.05 };
+    let lArmX = G.arm;
+    let lArmY = 0;
+    let lArmZ = G.inward; // left arm (-x side): +z swings it inward
+    let lFore = G.fore;
+    let rArmX = G.arm;
+    let rArmY = 0;
+    let rArmZ = -G.inward;
+    let rFore = G.fore;
+    let torsoY = 0.32; // lead shoulder (left) slightly forward
+    let hipsY = 0.18;
+    let headY = -0.22;
+
+    if (punchT >= 0 && (step === 1 || step === 0)) {
+      // Jab: lead arm straight to the target at shoulder height, small shoulder turn
+      torsoY = lerp(0.32, 0.5, ext) - load * 0.06;
+      hipsY = lerp(0.18, 0.22, ext);
+      lArmX = lerp(G.arm, -1.52, ext);
+      lArmZ = lerp(G.inward, 0.1, ext);
+      lFore = lerp(G.fore, -0.06, ext);
+      headY = lerp(-0.22, -0.5, ext);
+    } else if (punchT >= 0 && step === 2) {
+      // Cross: rear hand drives straight through as the rear hip and shoulder rotate forward
+      torsoY = lerp(0.32, -0.42, ext) + load * 0.12;
+      hipsY = lerp(0.18, -0.22, ext);
+      rArmX = lerp(G.arm, -1.55, ext);
+      rArmZ = lerp(-G.inward, -0.16, ext);
+      rFore = lerp(G.fore, -0.05, ext);
+      lFore = G.fore - 0.1; // lead hand stays home protecting the chin
+      headY = lerp(-0.22, 0.35, ext);
+    } else if (punchT >= 0) {
+      // Hook: rear elbow lifts to shoulder height, forearm level, whole body turns through
+      torsoY = lerp(0.32, -0.55, ext) + load * 0.25;
+      hipsY = lerp(0.18, -0.3, ext);
+      rArmZ = lerp(-G.inward, 1.3, ext); // abduct: elbow up and out
+      rArmY = lerp(0, -0.75, ext); // swing the upper arm forward (added to the aim yaw below)
+      rArmX = lerp(G.arm, -0.15, ext);
+      rFore = lerp(G.fore, -1.65, ext); // elbow bent ~90 degrees, now horizontal
+      headY = lerp(-0.22, 0.45, ext);
+    }
+
+    // Aim: cancel the shoulder turn so fists travel toward the target in front, converging on the
+    // centre line. Arm yaw is applied last (YXZ) so it swings the raised arm around the vertical.
+    const bodyYaw = torsoY + hipsY;
+    const AIM_IN = 0.14;
+    lArmY += -bodyYaw * 0.9 + AIM_IN;
+    rArmY += -bodyYaw * 0.9 - AIM_IN;
+    rig.leftArm.rotation.order = 'YXZ';
+    rig.rightArm.rotation.order = 'YXZ';
+
+    // guard bob and footwork
+    const bob = moving ? 0 : Math.sin(this.elapsedSec * 6) * 0.012;
+    rig.hips.position.y = damp(rig.hips.position.y, 0.86 + bob - ext * 0.03, 16, dt);
+    rig.torso.rotation.x = damp(rig.torso.rotation.x, 0.14 + ext * 0.08, 14, dt);
+    rig.torso.rotation.y = damp(rig.torso.rotation.y, torsoY, k, dt);
+    rig.hips.rotation.y = damp(rig.hips.rotation.y, hipsY, k * 0.8, dt);
+    rig.headGroup.rotation.y = damp(rig.headGroup.rotation.y, headY, k * 0.6, dt);
+    rig.headGroup.rotation.x = damp(rig.headGroup.rotation.x, -0.05, 12, dt);
+
+    rig.leftArm.rotation.set(damp(rig.leftArm.rotation.x, lArmX, k, dt), damp(rig.leftArm.rotation.y, lArmY, k, dt), damp(rig.leftArm.rotation.z, lArmZ, k, dt));
+    rig.rightArm.rotation.set(damp(rig.rightArm.rotation.x, rArmX, k, dt), damp(rig.rightArm.rotation.y, rArmY, k, dt), damp(rig.rightArm.rotation.z, rArmZ, k, dt));
+    rig.leftForearm.rotation.x = damp(rig.leftForearm.rotation.x, lFore, k, dt);
+    rig.rightForearm.rotation.x = damp(rig.rightForearm.rotation.x, rFore, k, dt);
+
+    if (!moving) {
+      // staggered stance: lead leg forward, rear leg back, knees bent; rear heel pivots on the cross/hook
+      const pivot = step >= 2 ? ext : 0;
+      rig.leftLeg.rotation.x = damp(rig.leftLeg.rotation.x, -0.32 - ext * 0.06, 14, dt);
+      rig.rightLeg.rotation.x = damp(rig.rightLeg.rotation.x, 0.22 - pivot * 0.1, 14, dt);
+      rig.leftShin.rotation.x = damp(rig.leftShin.rotation.x, 0.34, 14, dt);
+      rig.rightShin.rotation.x = damp(rig.rightShin.rotation.x, 0.26 + pivot * 0.12, 14, dt);
+    } else {
+      void stride;
     }
   }
 
@@ -8390,10 +8553,13 @@ export class GhanaWorldEngine {
             ped.hostile || ped.aimAnimTimer > 0 || ped.meleeTimer > 0,
             ped.aimAnimTimer > 0.25 ? 0.8 : 0,
             ped.meleeTimer > 0,
-            1,
+            ped.meleeStep ?? 1,
             ped.staggerTimer > 0,
             true,
             dt,
+            false,
+            ped.punchTimer !== undefined && ped.punchTimer > 0 ? THREE.MathUtils.clamp(1 - ped.punchTimer / 0.36, 0, 0.999) : -1,
+            ped.meleeTimer > 0 || (ped.hostile && ped.rig.heldWeapon === 'fists' && !ped.fleeing) ? 1 : 0,
           );
           applyGesture(ped.rig, socialGesture, this.elapsedSec + ped.id, dt);
         }
@@ -8510,7 +8676,8 @@ export class GhanaWorldEngine {
     // Sync Player Rig
     const playerSwimming =
       !this.activeInterior && !this.player.drivenVehicleId && this.activeInWater(this.player.x, this.player.z);
-    this.playerRig.armorVest.visible = this.player.armor > 0;
+    // The old box-shaped vest doesn't fit the realistic body; armour is shown in the HUD instead
+    this.playerRig.armorVest.visible = false;
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
     this.playerRig.group.rotation.y = this.player.heading;
     const invXZ = 1 / Math.sqrt(this.player.squashY);
@@ -8527,6 +8694,8 @@ export class GhanaWorldEngine {
       this.player.grounded,
       dt,
       playerSwimming,
+      this.currentWeapon === 'fists' && this.aimAnimTimer > 0 ? THREE.MathUtils.clamp(1 - this.aimAnimTimer / 0.36, 0, 0.999) : -1,
+      this.currentWeapon === 'fists' && this.fightGuardTimer > 0 ? 1 : 0,
     );
 
     // Pooled Particles
@@ -9030,7 +9199,8 @@ export class GhanaWorldEngine {
         lifePathId: this.story.lifePathId,
         lifeTitle: lifeCfg.title,
         levelNumber: this.missionState.levelNumber,
-        totalLevelsCompleted: this.missionState.totalCompleted,
+        totalLevelsCompleted: Math.max(this.missionState.totalCompleted, this.progress.totalCompleted),
+        unlockedLevel: this.progress.unlockedLevel,
         rankTitle: getPoliceRank(this.missionState.levelNumber),
         missionType: mission.type,
         enemiesRemaining,
@@ -9192,6 +9362,13 @@ export class GhanaWorldEngine {
     const rawDt = (now - this.lastTimeMs) * 0.001;
     this.lastTimeMs = now;
     this.adaptResolution(rawDt);
+    if (this.phase === 'playing') {
+      this.autosaveTimer += rawDt;
+      if (this.autosaveTimer > 8) {
+        this.autosaveTimer = 0;
+        this.saveNow();
+      }
+    }
     const dt = Math.min(rawDt, 0.05) * this.debugTimeScale;
 
     this.pollGamepadInputs();
@@ -9257,6 +9434,33 @@ export class GhanaWorldEngine {
     }
   };
 
+  private saveNow = () => {
+    if (this.phase === 'title') return;
+    this.progress = {
+      ...this.progress,
+      cash: this.player.cash,
+      reputation: this.story.reputation,
+      characterId: this.characterId,
+      currentLevel: Math.min(this.progress.unlockedLevel, this.missionState.levelNumber),
+    };
+    saveProgress(this.progress);
+  };
+
+  /** Saved progress for the menus (history, unlocked level). */
+  public getProgress(): SavedProgress {
+    return this.progress;
+  }
+
+  /** Wipe saved progress on this device and go back to mission 1. */
+  public resetProgress() {
+    clearProgress();
+    this.progress = loadProgress();
+    this.missionState.totalCompleted = 0;
+    this.story.reputation = 0;
+    if (this.phase !== 'title') this.spawnPoliceMission(1);
+    this.emitHud();
+  }
+
   /** Keep phones near 50-60 fps: render fewer pixels when frames are slow, more when there is headroom. */
   private adaptResolution(rawDt: number) {
     if (this.isSoftwareGl || this.phase !== 'playing' || rawDt <= 0 || rawDt > 0.5) return;
@@ -9265,10 +9469,16 @@ export class GhanaWorldEngine {
     if (this.dynTimer < 1.5) return;
     this.dynTimer = 0;
     let next = this.dynScale;
-    if (this.frameMsAvg > 24) next -= 0.12;
-    else if (this.frameMsAvg > 19) next -= 0.06;
-    else if (this.frameMsAvg < 14.5) next += 0.04;
-    next = THREE.MathUtils.clamp(next, this.isMobileGpu ? 0.55 : 0.7, 1);
+    if (this.frameMsAvg > 26) next -= 0.06;
+    else if (this.frameMsAvg > 21) next -= 0.03;
+    else if (this.frameMsAvg < 15.5) next += 0.04;
+    // Never drop far enough to look pixelated; past the floor, give up shadows instead
+    const floor = 0.82;
+    if (next < floor && this.frameMsAvg > 26 && this.sunLight.castShadow) {
+      this.sunLight.castShadow = false;
+      this.renderer.shadowMap.enabled = false;
+    }
+    next = THREE.MathUtils.clamp(next, floor, 1);
     if (Math.abs(next - this.dynScale) < 0.01) return;
     this.dynScale = next;
     this.renderer.setPixelRatio(this.basePixelRatio() * this.dynScale);
@@ -9288,6 +9498,8 @@ export class GhanaWorldEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
     document.removeEventListener('visibilitychange', this.handleBlur);
+    window.removeEventListener('pagehide', this.saveNow);
+    document.removeEventListener('visibilitychange', this.saveNow);
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
     this.renderer.domElement.removeEventListener('wheel', this.handleWheel);

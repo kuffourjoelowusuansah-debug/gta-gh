@@ -331,6 +331,8 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const GRIP = [1.25, 1.45, 1.0];
   // index finger rests along the trigger guard, half bent
   const TRIGGER = [0.55, 0.75, 0.35];
+  // closed fist: knuckles fully rolled, fingertips tucked into the palm
+  const FIST = [1.55, 1.75, 1.35];
   const fingerBones: Array<{
     i: number;
     plus: boolean;
@@ -338,6 +340,8 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     grip: THREE.Quaternion;
     trigger: THREE.Quaternion;
     support: THREE.Quaternion;
+    fist: THREE.Quaternion;
+    cur: THREE.Quaternion;
   }> = [];
   for (const s of [plusX, minusX]) {
     const hf = handFrame(s);
@@ -349,13 +353,32 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
         let r: number;
         let g: number;
         let tg: number;
+        let fs: number;
+        if (f === 1 && j === 1) {
+          // thumb base swings across the palm in a fist (no change otherwise)
+          const td0 = H(`finger1-2.${s}`).sub(H(`finger1-1.${s}`)).normalize();
+          const ax = new THREE.Vector3().crossVectors(td0, hf.fingerDir).normalize();
+          const id = new THREE.Quaternion();
+          fingerBones.push({
+            i,
+            plus: s === plusX,
+            relax: id,
+            grip: id,
+            trigger: id,
+            support: id,
+            fist: new THREE.Quaternion().setFromAxisAngle(ax, 0.55),
+            cur: new THREE.Quaternion(),
+          });
+          continue;
+        }
         if (f === 1) {
-          if (j === 1) continue;
           const td = H(`finger1-3.${s}`).sub(H(`finger1-1.${s}`)).normalize();
           axis = new THREE.Vector3().crossVectors(td, hf.palm).normalize();
           r = 0.15;
           g = j === 2 ? 0.55 : 0.7;
           tg = g;
+          // thumb folds across the index and middle fingers
+          fs = j === 2 ? 0.95 : 1.05;
         } else {
           const nextName = j < 3 ? `finger${f}-${j + 1}.${s}` : `finger${f}-${j}.${s}`;
           const dir = j < 3 ? H(nextName).sub(H(`finger${f}-${j}.${s}`)).normalize() : hf.fingerDir.clone();
@@ -363,6 +386,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
           r = RELAX[j - 1] * (1 + (f - 2) * 0.12);
           g = GRIP[j - 1];
           tg = f === 2 ? TRIGGER[j - 1] : g;
+          fs = FIST[j - 1];
         }
         fingerBones.push({
           i,
@@ -371,6 +395,8 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
           grip: new THREE.Quaternion().setFromAxisAngle(axis, g),
           trigger: new THREE.Quaternion().setFromAxisAngle(axis, tg),
           support: new THREE.Quaternion().setFromAxisAngle(axis, g * 0.72),
+          fist: new THREE.Quaternion().setFromAxisAngle(axis, fs),
+          cur: new THREE.Quaternion(),
         });
       }
     }
@@ -517,7 +543,13 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     const longGun = gun && held !== 'pistol';
     // the off hand supports a long gun always, and a pistol while it is raised
     const support = gun && (longGun || rig.rightArm.rotation.x < -1.0);
+    const clench = !gun ? THREE.MathUtils.clamp(rig.fistClench ?? 0, 0, 1) : 0;
     for (const fb of fingerBones) {
+      if (!gun && (!armed || held === 'fists')) {
+        // empty hands: relaxed, closing into a fist when fighting
+        fingerCurl[fb.i] = clench > 0.01 ? fb.cur.slerpQuaternions(fb.relax, fb.fist, clench) : fb.relax;
+        continue;
+      }
       fingerCurl[fb.i] = fb.plus
         ? armed
           ? gun
