@@ -63,6 +63,11 @@ export const SPEECH_LINES = {
   bumped: ['Hey, watch it!', 'Excuse you!', 'Oi! Careful!', 'Look where you are going!', 'Ow!'],
   carjackScared: ['My car! Somebody help!', 'Thief! Thief!', 'Please! Not my car!', 'Ahh! Police!'],
   carjackAngry: ['Get out of my car!', "You're dead!", 'Big mistake!'],
+  witness: ['Aaah!', 'He killed him!', 'Oh my God!', 'Run!', 'Somebody help!', 'Murderer!', 'No no no!'],
+  callCops: ['Police? Come quick, there is a killer!', 'Hello, emergency? Hurry!', "I'm calling the police!", 'Officer! Over here!'],
+  fightBack: ['You want trouble?', 'Come on then!', "I'll show you!", 'Not in my street!', 'Big mistake, friend.'],
+  copShout: ['Police! Freeze!', 'Drop your weapon!', 'Get on the ground!', 'Suspect spotted!', 'Hands where I can see them!'],
+  mourn: ['Noooo!', 'Wake up! Please!', 'Somebody call an ambulance!'],
 } as const;
 
 export type SpeechKey = keyof typeof SPEECH_LINES;

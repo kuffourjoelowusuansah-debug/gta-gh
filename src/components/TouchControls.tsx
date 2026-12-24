@@ -434,7 +434,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     <Car className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {nearbyVehicleIsRocket
+                    {nearbyVehicleName.startsWith('Ride ') || nearbyVehicleName.startsWith('Get off')
+                      ? nearbyVehicleName.split(' ')[0] === 'Ride' ? 'Ride' : 'Get off'
+                      : nearbyVehicleIsRocket
                       ? 'Board'
                       : nearbyVehicleIsAircraft
                         ? 'Fly'

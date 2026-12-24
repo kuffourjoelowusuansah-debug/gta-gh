@@ -947,7 +947,10 @@ export class Countryside {
               if (okSpot(tx, tz, 1, 6)) addTree(plants, biome === 'rainforest' || biome === 'savanna' ? (hr() < 0.5 ? 'palm' : 'broadleaf') : biome === 'boreal' ? 'conifer' : biome === 'mediterranean' ? 'olive' : biome === 'desert' ? 'palm' : 'broadleaf', tx, tz, hr, 0.8);
             }
             // household animals
-            if (hr() < 0.18) this.wildlife.add(hr() < 0.6 ? 'dog' : 'cat', placed.doorX, placed.doorZ, key, { roam: 7 });
+            if (hr() < 0.2) {
+              const pets = ['dog', 'dog', 'husky', 'blackLab', 'terrier', 'dalmatian', 'cat', 'gingerCat', 'blackCat', 'tortoise'] as const;
+              this.wildlife.add(pets[Math.floor(hr() * pets.length) % pets.length], placed.doorX, placed.doorZ, key, { roam: 7 });
+            }
             if (rural && hr() < 0.35) {
               const farm: Species = culture === 'south-asia' ? 'cow' : culture === 'middle-east' || culture === 'north-africa' ? 'goat' : hr() < 0.5 ? 'chicken' : 'goat';
               for (let k = 0; k < (farm === 'chicken' ? 4 : 2); k++) this.wildlife.add(farm, hx + (hr() - 0.5) * 12, hz + side * (10 + hr() * 4), key, { roam: 6 });

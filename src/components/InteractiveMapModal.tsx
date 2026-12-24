@@ -4,6 +4,9 @@ import { GameEmblem } from './GameLogo';
 import type { HudSnapshot, WorldRealm } from '../game/types';
 import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, ROAD_SEGMENTS, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
 import { EARTH_LANDMASSES, HOME_REGION_BOX, relocateCorePoint } from '../game/earthGeo';
+import { countryOutlinesWorld } from '../game/borders';
+
+const COUNTRY_OUTLINES = countryOutlinesWorld();
 
 interface InteractiveMapModalProps {
   hud: HudSnapshot;
@@ -166,6 +169,22 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         ctx.fill();
         ctx.stroke();
       }
+      // Country borders
+      ctx.strokeStyle = zoom > 0.002 ? 'rgba(251, 191, 36, 0.55)' : 'rgba(251, 191, 36, 0.3)';
+      ctx.lineWidth = zoom > 0.002 ? 1.4 : 0.8;
+      ctx.setLineDash(zoom > 0.002 ? [6, 4] : []);
+      for (const c of COUNTRY_OUTLINES) {
+        for (const ring of c.rings) {
+          ctx.beginPath();
+          ring.forEach(([lx, lz], k) => {
+            if (k === 0) ctx.moveTo(toMapX(lx), toMapY(lz));
+            else ctx.lineTo(toMapX(lx), toMapY(lz));
+          });
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]);
 
     } else {
       // Lunar Regolith Plains & Major Craters

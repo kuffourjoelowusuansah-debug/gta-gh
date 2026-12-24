@@ -6,6 +6,9 @@ import { GhanaAudioEngine } from './audio';
 import { setKenteRegion } from './bodyShader';
 import { biomeAt } from './biomes';
 import { Countryside } from './countryside';
+import { BorderScenery } from './borderScenery';
+import { AirlineFlight, AirportScenery, airportById, flightPrice, nearestAirportDesk } from './airline';
+import { PET_NAMES, RIDEABLE, speciesInfo, type Animal, type Species } from './wildlife';
 import {
   createDisconnectedGamepadSnapshot,
   createEmptyButtonsState,
@@ -208,6 +211,12 @@ interface PedActor {
   missionStep?: number;
   isBoss?: boolean;
   isAmbient?: boolean;
+  /** How an ordinary citizen reacts to violence. */
+  temper?: 'timid' | 'brave' | 'armed' | 'caller';
+  /** An officer sent to the player by the police dispatch. */
+  dispatched?: boolean;
+  /** Clothes before they were put into a police uniform. */
+  civvies?: { shirt: number; pants: number };
   isAlien?: boolean;
   isAstronaut?: boolean;
   pauseTimer?: number;
@@ -580,6 +589,14 @@ export class GhanaWorldEngine {
   private oceanMesh: THREE.Mesh | null = null;
   private ambientPedCulture = new Map<number, CityCulture>();
   private countryside!: Countryside;
+  private borderScenery: BorderScenery | null = null;
+  private airportScenery: AirportScenery | null = null;
+  /** A commercial flight you are a passenger on. */
+  private airTrip: AirlineFlight | null = null;
+  private airYaw0 = 0;
+  private airFogDensity = 0;
+  /** Departures desk the booking screen is open for. */
+  private bookingAirportId: string | null = null;
   private petsAssigned = false;
   private oceanNormalTex: THREE.Texture | null = null;
   private lastTerrainSnapX = 999999;
@@ -1112,6 +1129,21 @@ export class GhanaWorldEngine {
       emissive: this.textures.facadeEmissive,
     });
     this.worldGroup.add(this.countryside.group);
+    this.borderScenery = new BorderScenery(() => this.earthSpatialIndex);
+    this.worldGroup.add(this.borderScenery.group);
+    this.airportScenery = new AirportScenery();
+    this.worldGroup.add(this.airportScenery.group);
+    this.countryside.wildlife.onAttack = (dmg, a) => {
+      if (this.realm !== 'earth' || this.phase !== 'playing') return;
+      if (this.mount) return this.applyMountDamage(dmg);
+      if (this.player.drivenVehicleId) return;
+      this.applyPlayerDamage(dmg);
+      this.camState.trauma = Math.min(1, this.camState.trauma + 0.3);
+      this.player.staggerTimer = 0.25;
+      this.audio.playMeleeHit(true);
+      this.stuntBanner = `${a.species.replace(/([A-Z])/g, ' $1').toUpperCase()} ATTACK!`;
+      this.stuntBannerTimer = 1.4;
+    };
 
     this.enterableMinimapCache = this.buildings
       .filter((b) => b.enterable || b.shopType === 'garage')
@@ -1577,9 +1609,10 @@ export class GhanaWorldEngine {
         if (relief.valley > 0.82 && !onRoadBed) tmpCol.lerp(colRiver, ((relief.valley - 0.82) / 0.18) * 0.85);
         // Rock on steep high ground, snow on the highest peaks (lower snowline near the poles)
         const hy = wy - relief.lift; // plateaus around canyons are not mountains
-        if (!onRoadBed && hy > 12 && relief.canyon === 0) {
-          tmpCol.lerp(colRock, Math.min(1, (hy - 12) / 8) * 0.8);
-          const snowLine = 24 - Math.min(12, Math.max(0, Math.abs(geo.lat) - 35) * 0.45);
+        // (high plains like the Serengeti or the Ethiopian highlands stay grassy; only real ranges turn to rock)
+        if (!onRoadBed && hy > 26 && relief.canyon === 0) {
+          tmpCol.lerp(colRock, Math.min(1, (hy - 26) / 10) * 0.8);
+          const snowLine = Math.max(20, 46 - Math.max(0, Math.abs(geo.lat) - 35) * 0.9);
           if (hy > snowLine) tmpCol.lerp(colSnow, Math.min(1, (hy - snowLine) / 3));
         }
         // Beaches and the seabed along real coastlines
@@ -1672,6 +1705,8 @@ export class GhanaWorldEngine {
       if (force) this.countryside.fill(focusX, focusZ);
       else this.countryside.update(focusX, focusZ, true);
     }
+    this.borderScenery?.update(focusX, focusZ, force);
+    this.airportScenery?.update(focusX, focusZ);
     if (!force && Math.hypot(focusX - this.lastStreamX, focusZ - this.lastStreamZ) < 48) {
       return;
     }
@@ -3778,6 +3813,8 @@ export class GhanaWorldEngine {
         meleeTimer: 0,
         respawnTimer: 8,
         isAmbient: true,
+        // A city is a mix: most people run, some call the cops, a few fight back, a few carry a gun
+        temper: i % 10 === 3 ? 'armed' : i % 8 === 5 ? 'brave' : i % 5 === 1 ? 'caller' : 'timid',
       });
     }
 
@@ -4366,13 +4403,271 @@ export class GhanaWorldEngine {
 
   private ambientVehCulture = new Map<string, CityCulture>();
 
+  // ---------------------------------------------------------------------------------------------
+  // Riding animals: horses, camels, elephants, llamas and ostriches
+  private mount: Animal | null = null;
+
+  /** Mount an animal if one is closer than any vehicle. */
+  private tryMountOrDismountNearby(): boolean {
+    if (this.realm !== 'earth' || !this.countryside) return false;
+    const a = this.countryside.wildlife.nearestRideable(this.player.x, this.player.z, 2.6);
+    if (!a) return false;
+    const v = this.findNearestVehicle();
+    if (v && Math.hypot(v.x - this.player.x, v.z - this.player.z) < Math.hypot(a.x - this.player.x, a.z - this.player.z)) return false;
+    return this.tryMountOrDismount();
+  }
+
+  private tryMountOrDismount(): boolean {
+    if (this.mount) {
+      const a = this.mount;
+      a.ridden = false;
+      a.speed = 0;
+      a.state = 'idle';
+      a.timer = 4;
+      a.homeX = a.x;
+      a.homeZ = a.z;
+      const side = this.resolveActorWorldAndVehicles(
+        a.x + Math.cos(a.heading) * 1.6,
+        a.z - Math.sin(a.heading) * 1.6,
+        0.48,
+      );
+      this.player.x = side.x;
+      this.player.z = side.z;
+      this.player.y = this.activeGroundY(side.x, side.z);
+      this.mount = null;
+      this.stuntBanner = 'DISMOUNTED';
+      this.stuntBannerTimer = 1.2;
+      this.emitHud();
+      return true;
+    }
+    if (this.realm !== 'earth' || !this.countryside) return false;
+    const a = this.countryside.wildlife.nearestRideable(this.player.x, this.player.z, 2.6);
+    if (!a) return false;
+    a.ridden = true;
+    a.charging = false;
+    a.state = 'idle';
+    this.mount = a;
+    this.player.heading = a.heading;
+    this.player.x = a.x;
+    this.player.z = a.z;
+    this.stuntBanner = `RIDING ${RIDEABLE[a.species]!.name.toUpperCase()} · SHIFT TO GALLOP · F TO GET OFF`;
+    this.stuntBannerTimer = 2.6;
+    this.audio.playPickup();
+    this.emitHud();
+    return true;
+  }
+
+  /** Hits while mounted land on the animal first; a dead mount throws you off. */
+  private applyMountDamage(dmg: number) {
+    const a = this.mount;
+    if (!a) return;
+    this.countryside.wildlife.damage(a, dmg, this.player.x, this.player.z);
+    if (a.dead) {
+      a.ridden = false;
+      this.mount = null;
+      this.player.y = this.activeGroundY(this.player.x, this.player.z);
+      this.stuntBanner = 'YOUR MOUNT WENT DOWN!';
+      this.stuntBannerTimer = 2;
+    } else {
+      this.applyPlayerDamage(Math.round(dmg * 0.3));
+    }
+  }
+
+  /** Straddle pose on top of the walking animal. */
+  private poseRider() {
+    const r = this.playerRig;
+    const a = this.mount;
+    if (!a) return;
+    const saddle = RIDEABLE[a.species]?.saddle ?? 1.3;
+    const bounce = Math.abs(Math.sin(a.phase * 0.5)) * Math.min(0.12, a.speed * 0.012);
+    r.group.position.y = a.y + saddle - 0.95 + bounce;
+    r.hips.rotation.set(0, 0, 0);
+    r.torso.rotation.set(a.speed > 6 ? 0.28 : 0.08, 0, 0);
+    for (const [leg, shin, sgn] of [
+      [r.leftLeg, r.leftShin, 1],
+      [r.rightLeg, r.rightShin, -1],
+    ] as const) {
+      leg.rotation.set(-1.35, 0, sgn * 0.42);
+      shin.rotation.set(1.45, 0, 0);
+    }
+    // hands forward on the reins
+    for (const [arm, fore, sgn] of [
+      [r.leftArm, r.leftForearm, 1],
+      [r.rightArm, r.rightForearm, -1],
+    ] as const) {
+      arm.rotation.set(-0.55, 0, sgn * 0.12);
+      fore.rotation.set(-0.9, 0, 0);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Your own pet: adopt any household dog or cat; it follows you and defends you
+  private playerPet: Animal | null = null;
+  private petBiteCd = 0;
+  private petTarget: PedActor | null = null;
+
+  private tryAdoptPet(): boolean {
+    if (this.realm !== 'earth' || !this.countryside || this.player.drivenVehicleId || this.mount) return false;
+    const a = this.countryside.wildlife.nearestStrayPet(this.player.x, this.player.z, 2.4);
+    if (!a) return false;
+    if (this.playerPet && !this.playerPet.dead) {
+      // the old pet goes home where it is
+      this.playerPet.follow = undefined;
+      this.playerPet.homeX = this.playerPet.x;
+      this.playerPet.homeZ = this.playerPet.z;
+      this.playerPet.group = 'released';
+    }
+    a.group = 'player-pet'; // keeps it when the countryside cell unloads
+    a.state = 'follow';
+    a.follow = () => {
+      if (this.realm !== 'earth' || this.activeInterior || this.player.drivenVehicleId) return null;
+      const t = this.petTarget;
+      if (t && t.alive && t.hostile) return { x: t.x, z: t.z, heading: t.heading, moving: true };
+      const p = this.player;
+      const rideOff = this.mount ? 2.2 : 0;
+      return { x: p.x - Math.cos(p.heading) * rideOff, z: p.z + Math.sin(p.heading) * rideOff, heading: p.heading, moving: p.speed > 0.3 };
+    };
+    this.playerPet = a;
+    this.stuntBanner = `ADOPTED A ${(PET_NAMES[a.species] ?? 'PET').toUpperCase()} — IT FOLLOWS YOU EVERYWHERE`;
+    this.stuntBannerTimer = 2.6;
+    this.audio.playPickup();
+    this.emitHud();
+    return true;
+  }
+
+  /** Your dog goes for anyone attacking you. */
+  private stepPlayerPet(dt: number) {
+    const a = this.playerPet;
+    if (!a) return;
+    if (a.dead) {
+      this.playerPet = null;
+      this.petTarget = null;
+      this.stuntBanner = 'YOUR PET DIED';
+      this.stuntBannerTimer = 2.2;
+      return;
+    }
+    const dog = PET_NAMES[a.species] && !a.species.toLowerCase().includes('cat') && a.species !== 'tortoise';
+    if (!dog) return;
+    this.petBiteCd = Math.max(0, this.petBiteCd - dt);
+    if (!this.petTarget || !this.petTarget.alive || !this.petTarget.hostile) {
+      this.petTarget = null;
+      let best = 14;
+      for (const p of this.peds) {
+        if (!p.alive || !p.hostile) continue;
+        const d = Math.hypot(p.x - this.player.x, p.z - this.player.z);
+        if (d < best) {
+          best = d;
+          this.petTarget = p;
+        }
+      }
+    }
+    const t = this.petTarget;
+    if (t && Math.hypot(t.x - a.x, t.z - a.z) < 1.3 && this.petBiteCd <= 0) {
+      this.petBiteCd = 0.8;
+      const dx = t.x - a.x;
+      const dz = t.z - a.z;
+      const d = Math.hypot(dx, dz) || 1;
+      this.damagePed(t, 14, dx / d, dz / d, false);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Commercial flights
+
+  public closeFlightBooking() {
+    this.bookingAirportId = null;
+    this.emitHud();
+  }
+
+  /** Buy a ticket from the open departures desk and fly as a passenger. */
+  public bookFlight(destId: string): string | null {
+    const from = this.bookingAirportId ? airportById(this.bookingAirportId) : null;
+    const to = airportById(destId);
+    if (!from || !to || from.id === to.id) return 'Pick a destination';
+    if (this.player.wantedLevel > 0) return 'Airport security will not let a wanted person board. Lose the police first.';
+    const price = flightPrice(from, to);
+    if (this.player.cash < price) return `You need ₵${price} for this ticket`;
+    this.player.cash -= price;
+    this.bookingAirportId = null;
+    if (this.mount) this.tryMountOrDismount();
+    this.airTrip = new AirlineFlight(this.scene, from, to, this.textures.contactShadowMap);
+    this.airYaw0 = this.camState.yaw;
+    this.playerRig.group.visible = false;
+    if (this.scene.fog instanceof THREE.FogExp2) this.airFogDensity = this.scene.fog.density;
+    this.camera.far = Math.max(this.camera.far, 6000);
+    this.camera.updateProjectionMatrix();
+    this.stuntBanner = `FLIGHT ${this.airTrip.state.flightNo} TO ${to.city.toUpperCase()} · ₵${price}`;
+    this.stuntBannerTimer = 3;
+    this.audio.playPickup();
+    this.emitHud();
+    return null;
+  }
+
+  public toggleAirTripView() {
+    this.airTrip?.toggleView();
+  }
+
+  public setAirWarp(on: boolean) {
+    this.touchInput.gas = on;
+  }
+
+  private stepAirTrip(dt: number) {
+    const trip = this.airTrip;
+    if (!trip) return;
+    if (this.justPressed.has('KeyC') || this.justPressed.has('KeyV')) trip.toggleView();
+    this.justPressed.clear();
+    const warp = this.keysHeld.has('Space') || this.touchInput.gas || this.touchInput.jump ? 4 : 1;
+    trip.update(dt * warp);
+    const st = trip.state;
+    const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
+    if (st.streamAt) {
+      this.worldGroup.visible = true;
+      this.player.x = st.streamAt.x;
+      this.player.z = st.streamAt.z;
+      this.player.y = this.activeGroundY(st.streamAt.x, st.streamAt.z);
+      this.streamWorldAround(st.streamAt.x, st.streamAt.z);
+      if (fog) fog.density = this.airFogDensity;
+    } else {
+      // above the clouds: the ground is hidden under the cloud deck
+      this.worldGroup.visible = false;
+      if (fog) fog.density = this.airFogDensity * 0.15;
+    }
+    this.audio.updateContinuous(true, st.stage === 'takeoff' || st.stage === 'climb' ? 1 : 0.35, false, 0, false, this.elapsedSec);
+    if (st.stage === 'arrived') this.finishAirTrip();
+  }
+
+  private finishAirTrip() {
+    const trip = this.airTrip;
+    if (!trip) return;
+    const to = trip.state.to;
+    trip.dispose();
+    this.airTrip = null;
+    this.worldGroup.visible = true;
+    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = this.airFogDensity;
+    const g = this.activeGroundY(to.deskX, to.deskZ);
+    this.player.x = to.deskX + 3;
+    this.player.z = to.deskZ + 3;
+    this.player.y = g;
+    this.player.vy = 0;
+    this.player.speed = 0;
+    this.playerRig.group.visible = true;
+    this.camState.yaw = to.heading;
+    this.streamWorldAround(this.player.x, this.player.z, true);
+    this.recycleAmbientCrowdAround(this.player.x, this.player.z, true);
+    this.stuntBanner = `ARRIVED IN ${to.city.toUpperCase()} · ${to.country.toUpperCase()}`;
+    this.stuntBannerTimer = 3.5;
+    this.audio.playPickup();
+    this.emitHud();
+  }
+
   /** Some people in town walk their dog. */
   private assignPetDogs() {
     this.petsAssigned = true;
+    const walkers: Species[] = ['dog', 'husky', 'blackLab', 'terrier', 'dalmatian', 'dog'];
     for (const ped of this.peds) {
-      if (!ped.isAmbient || ped.id % 9 !== 4) continue;
+      if (!ped.isAmbient || ped.id % 7 !== 4) continue;
       const owner = ped;
-      this.countryside.wildlife.add('dog', owner.x, owner.z, 'pets', {
+      this.countryside.wildlife.add(walkers[Math.floor(ped.id / 7) % walkers.length], owner.x, owner.z, 'pets', {
         follow: () => {
           if (!owner.alive || !owner.rig.group.visible || owner.hostile) return null;
           const moving = owner.speed > 0.2 && !owner.social;
@@ -4409,6 +4704,10 @@ export class GhanaWorldEngine {
       kind === 'taxi' && !westAfrica ? { ...base, plainLivery: true, bodyColor: taxiCol } : base;
     if (v.spec.kind === spec.kind && v.spec.plainLivery === spec.plainLivery && v.spec.bodyColor === spec.bodyColor) return;
     v.spec = spec;
+    // a stood-down patrol car goes back to being ordinary traffic
+    v.isNpcTraffic = true;
+    v.isPoliceChaser = false;
+    v.driverPersonality = 'civilian';
     const old = this.vehicleRigs.get(v.id);
     if (old) {
       old.group.removeFromParent();
@@ -5542,6 +5841,15 @@ export class GhanaWorldEngine {
       return;
     }
 
+    if (this.realm === 'earth' && !this.player.drivenVehicleId) {
+      const desk = nearestAirportDesk(this.player.x, this.player.z, 4.5);
+      if (desk) {
+        this.bookingAirportId = desk.id;
+        this.emitHud();
+        return;
+      }
+    }
+
     const nearBuilding = this.findNearestEnterableBuilding();
     if (nearBuilding) {
       this.enterBuildingInterior(nearBuilding);
@@ -5553,6 +5861,8 @@ export class GhanaWorldEngine {
       this.tryTradeWithPed(trader);
       return;
     }
+
+    if (this.tryAdoptPet()) return;
 
     const civ = this.findNearestCivilian(3.2);
     if (civ && !this.player.drivenVehicleId) {
@@ -5935,6 +6245,11 @@ export class GhanaWorldEngine {
       this.tryContextInteract();
       return;
     }
+    if (this.mount) {
+      this.tryMountOrDismount();
+      return;
+    }
+    if (!this.player.drivenVehicleId && this.tryMountOrDismountNearby()) return;
 
     if (this.player.drivenVehicleId) {
       const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
@@ -6588,14 +6903,19 @@ export class GhanaWorldEngine {
           this.touchInput.sprint ||
           this.mergedGamepad.buttons.l3 ||
           analogMag > 0.82;
-        const canSprint = sprinting && this.player.stamina > 4;
+        const mountInfo = this.mount ? speciesInfo(this.mount.species) : null;
+        const canSprint = sprinting && (this.player.stamina > 4 || Boolean(mountInfo));
         const inVoltaNow = !this.activeInterior && this.activeInWater(this.player.x, this.player.z);
-        const moveSpeed = inVoltaNow
-          ? (canSprint ? 2.4 : 1.5) * charProfile.speedMult
-          : (canSprint ? 6.6 : 3.0) * charProfile.speedMult;
+        const moveSpeed = mountInfo
+          ? canSprint
+            ? mountInfo.run
+            : Math.max(mountInfo.walk * 2, mountInfo.run * 0.38)
+          : inVoltaNow
+            ? (canSprint ? 2.4 : 1.5) * charProfile.speedMult
+            : (canSprint ? 6.6 : 3.0) * charProfile.speedMult;
 
         if (Math.abs(forwardInput) > 0.05 || Math.abs(strafeInput) > 0.05) {
-          if (canSprint) this.player.stamina = Math.max(0, this.player.stamina - dt * 18);
+          if (canSprint && !mountInfo) this.player.stamina = Math.max(0, this.player.stamina - dt * 18);
           else this.player.stamina = Math.min(100, this.player.stamina + dt * 16);
 
           const moveAngle = computeCameraRelativeMoveAngle(this.camState.yaw, forwardInput, strafeInput);
@@ -6625,7 +6945,7 @@ export class GhanaWorldEngine {
             this.player.z = col.z;
           }
           this.player.speed = activeSpeed;
-          this.player.heading = dampAngle(this.player.heading, moveAngle, 14, dt);
+          this.player.heading = dampAngle(this.player.heading, moveAngle, mountInfo ? 4 : 14, dt);
 
           this.player.walkCycle += activeSpeed * dt * (inVoltaNow ? 3.2 : canSprint ? 1.62 : 2.75);
           this.player.stepAccum += activeSpeed * dt;
@@ -6652,6 +6972,20 @@ export class GhanaWorldEngine {
         }
       }
 
+      if (this.mount) {
+        const a = this.mount;
+        if (a.dead || a.hidden || this.realm !== 'earth' || this.activeInterior) {
+          a.ridden = false;
+          this.mount = null;
+        } else {
+          a.x = this.player.x;
+          a.z = this.player.z;
+          a.heading = this.player.heading;
+          a.speed = this.player.speed;
+          // trample anything small underfoot at a gallop
+          if (a.speed > 6) this.countryside.wildlife.damageRadius(a.x + Math.sin(a.heading) * 1.2, a.z + Math.cos(a.heading) * 1.2, 0.6, 30);
+        }
+      }
       if ((this.keysHeld.has('Space') || this.touchInput.jump || this.mergedGamepad.buttons.a) && this.player.grounded) {
         this.player.vy = this.realm === 'moon' ? 6.4 : this.realm === 'iss' ? 5.2 : 7.5;
         this.player.grounded = false;
@@ -6756,6 +7090,30 @@ export class GhanaWorldEngine {
       if (this.realm === 'earth' && !this.petsAssigned) this.assignPetDogs();
       const threat = activeDriven ? Math.abs(activeDriven.speed) : Math.abs(this.player.speed) * 1.5;
       this.countryside.wildlife.update(dt, this.player.x, this.player.z, threat, this.elapsedSec, this.realm === 'earth');
+      this.stepPlayerPet(dt);
+      if (activeDriven && this.realm === 'earth' && Math.abs(activeDriven.speed) > 5 && !activeDriven.spec.isWatercraft) {
+        const groundHere = this.activeGroundY(activeDriven.x, activeDriven.z);
+        if (activeDriven.y - groundHere < 2.5) {
+          const hit = this.countryside.wildlife.damageRadius(
+            activeDriven.x,
+            activeDriven.z,
+            Math.max(activeDriven.spec.width, activeDriven.spec.length) * 0.45,
+            Math.abs(activeDriven.speed) * 9,
+          );
+          if (hit.length) {
+            this.audio.playCrash();
+            this.camState.trauma = Math.min(1, this.camState.trauma + 0.15 * hit.length);
+            // big animals stop you dead
+            for (const a of hit) {
+              const h = speciesInfo(a.species).height;
+              if (h > 1.4) {
+                activeDriven.speed *= 0.45;
+                activeDriven.health = Math.max(1, activeDriven.health - Math.round(h * 8));
+              }
+            }
+          }
+        }
+      }
     }
 
     // Step Peds, Combat, Drops & Projectiles
@@ -6969,6 +7327,8 @@ export class GhanaWorldEngine {
           const b = this.vehicles[j];
           if (b.destroyed) continue;
           if (Math.abs(a.x - b.x) > 8.5 || Math.abs(a.z - b.z) > 8.5) continue;
+          // a plane overhead never touches the traffic below it
+          if (a.y > b.y + b.spec.height + 0.3 || b.y > a.y + a.spec.height + 0.3) continue;
           const col = resolveVehicleOBBvsOBB(a, b);
           if (col.hit && iter === 0 && col.impactSpeed > 7) {
             const involvesPlayer = a.isPlayerDriven || b.isPlayerDriven;
@@ -6978,8 +7338,10 @@ export class GhanaWorldEngine {
               const other = a.isPlayerDriven ? b : a;
               this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (other.spec.isPolice ? 26 : 12));
             }
-            a.health = Math.max(0, a.health - Math.round(col.impactSpeed * 0.6));
-            b.health = Math.max(0, b.health - Math.round(col.impactSpeed * 0.6));
+            // traffic fender-benders dent cars but never blow them up on their own
+            const floorHp = (v: VehicleState) => (involvesPlayer || v.isPoliceChaser ? 0 : 1);
+            a.health = Math.max(floorHp(a), a.health - Math.round(col.impactSpeed * 0.6));
+            b.health = Math.max(floorHp(b), b.health - Math.round(col.impactSpeed * 0.6));
             if (a.health <= 0 && !a.destroyed) this.explodeVehicle(a);
             if (b.health <= 0 && !b.destroyed) this.explodeVehicle(b);
           }
@@ -6993,6 +7355,15 @@ export class GhanaWorldEngine {
       this.player.z = pushed.z;
     }
 
+    this.stepPoliceDispatch(dt);
+    if (!policeClose && this.player.wantedLevel > 0) {
+      for (const p of this.peds) {
+        if (p.alive && p.personality === 'police' && p.hostile && (p.x - this.player.x) ** 2 + (p.z - this.player.z) ** 2 < 70 * 70) {
+          policeClose = true;
+          break;
+        }
+      }
+    }
     const wanted = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, policeClose, dt);
     this.player.wantedHeat = wanted.wantedHeat;
     this.player.wantedLevel = wanted.wantedLevel;
@@ -7371,11 +7742,20 @@ export class GhanaWorldEngine {
     const rig = this.vehicleRigs.get(v.id);
     if (rig) rig.paintMat.color.setHex(0x1f2937);
 
-    this.audio.playMassiveExplosion();
-    this.camState.trauma = 0.95;
-    this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 24);
-    this.stuntBanner = `MASSIVE ${v.spec.name.toUpperCase()} EXPLOSION!`;
-    this.stuntBannerTimer = 2.4;
+    // what you feel depends on how far away it is (3D: a plane at altitude barely notices)
+    const dCam = Math.hypot(this.player.x - v.x, this.player.y - v.y, this.player.z - v.z);
+    const near = Math.max(0, 1 - dCam / 140);
+    if (near > 0) {
+      this.audio.playMassiveExplosion();
+      this.camState.trauma = Math.max(this.camState.trauma, 0.95 * near * near);
+    }
+    if (v.isPlayerDriven || this.lastDamagedTarget?.id === v.id) {
+      this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 24);
+    }
+    if (near > 0.3) {
+      this.stuntBanner = `MASSIVE ${v.spec.name.toUpperCase()} EXPLOSION!`;
+      this.stuntBannerTimer = 2.4;
+    }
 
     for (let i = 0; i < 38; i++) {
       const ang = Math.random() * Math.PI * 2;
@@ -7398,24 +7778,25 @@ export class GhanaWorldEngine {
     for (const ped of this.peds) {
       if (!ped.alive) continue;
       const d = Math.hypot(ped.x - v.x, ped.z - v.z);
-      if (d < 13.0) {
+      if (d < 13.0 && v.y - this.activeGroundY(ped.x, ped.z) < 8) {
         const dx = (ped.x - v.x) / (d || 1);
         const dz = (ped.z - v.z) / (d || 1);
         this.damagePed(ped, 190, dx, dz, true);
       }
     }
 
+    this.countryside?.wildlife.damageRadius(v.x, v.z, 12, 400, v.y + 8);
     for (const other of this.vehicles) {
       if (other.id === v.id || other.destroyed) continue;
-      const dV = Math.hypot(other.x - v.x, other.z - v.z);
+      const dV = Math.hypot(other.x - v.x, other.y - v.y, other.z - v.z);
       if (dV < 8.5) {
         other.health = Math.max(0, other.health - 95);
         if (other.health <= 0) this.explodeVehicle(other);
       }
     }
 
-    const dP = Math.hypot(this.player.x - v.x, this.player.z - v.z);
-    if (dP < 12.0) {
+    if (dCam < 12.0) {
+      const dP = dCam;
       const dmg = Math.max(12, Math.round(58 * (1 - dP / 12.0)));
       this.applyPlayerDamage(dmg);
     }
@@ -7573,9 +7954,10 @@ export class GhanaWorldEngine {
           this.damagePed(ped, 350, dx, dz, true);
         }
       }
+      this.countryside?.wildlife.damageRadius(bx, bz, 20, 600, by + 10);
       for (const veh of this.vehicles) {
         if (veh.destroyed) continue;
-        if (Math.hypot(veh.x - bx, veh.z - bz) < 20) {
+        if (Math.hypot(veh.x - bx, veh.y - by, veh.z - bz) < 20) {
           this.explodeVehicle(veh);
         }
       }
@@ -7700,6 +8082,10 @@ export class GhanaWorldEngine {
           }
         }
       }
+      if (this.realm === 'earth' && this.countryside) {
+        const hit = this.countryside.wildlife.meleeHit(this.player.x, this.player.z, fwdX, fwdZ, spec.range + 0.35, dmg);
+        if (hit.length) landed = true;
+      }
       if (landed) {
         this.audio.playMeleeHit(isFinisher);
         this.camState.trauma = Math.min(1, this.camState.trauma + (isFinisher ? 0.22 : 0.1));
@@ -7756,12 +8142,20 @@ export class GhanaWorldEngine {
           ped.rig.setWeapon(ped.weapon === 'fists' ? 'pistol' : ped.weapon);
           ped.fireCooldown = 0.45 + Math.random() * 0.45;
           ped.burstLeft = 2 + (ped.id % 2);
+        } else if (ped.personality === 'civilian' && ped.isAmbient && (ped.temper === 'armed' || ped.temper === 'caller')) {
+          // left to the witness logic: draw, or phone it in
         } else {
           ped.fleeing = true;
         }
       }
     }
+    // gunfire: ordinary citizens react by temperament (throttled so a burst isn't 30 reactions)
+    if (this.elapsedSec - this.lastGunAlertAt > 1.2) {
+      this.lastGunAlertAt = this.elapsedSec;
+      this.alertWitnesses(this.player.x, this.player.z, 40, false, missionTargetsNearby);
+    }
   }
+  private lastGunAlertAt = -99;
 
   private damagePed(ped: PedActor, damage: number, dirX: number, dirZ: number, heavy = false, knockdown = 0, push = 0) {
     if (!ped.alive) return;
@@ -7855,6 +8249,8 @@ export class GhanaWorldEngine {
           this.completeCurrentPoliceMission();
         }
       }
+      // everyone who saw it reacts: screams, runs, phones the police, or fights back
+      this.alertWitnesses(ped.x, ped.z, 48, true, ped.missionLevel !== undefined);
       return;
     }
 
@@ -7869,19 +8265,202 @@ export class GhanaWorldEngine {
       ped.fleeing = true;
     }
 
+    this.alertWitnesses(ped.x, ped.z, 36, false, ped.missionLevel !== undefined, ped.id);
+  }
+
+  private lastCallAt = -99;
+  /**
+   * People near violence react by temperament: most scream and run, some phone the police
+   * (raising your wanted level), brave ones square up, and the odd one pulls a gun.
+   */
+  private alertWitnesses(x: number, z: number, radius: number, killing: boolean, missionFight: boolean, skipId = -1) {
+    let screams = 0;
     for (const other of this.peds) {
-      if (!other.alive || other.id === ped.id || other.hostile) continue;
-      if (Math.hypot(other.x - ped.x, other.z - ped.z) < 36) {
-        if (other.personality === 'police' && ped.missionLevel !== undefined && this.player.wantedLevel === 0) {
-          continue;
+      if (!other.alive || other.id === skipId || other.hostile || other.linkedVehicleId) continue;
+      const d = Math.hypot(other.x - x, other.z - z);
+      if (d >= radius) continue;
+      if (other.personality === 'police' && missionFight && this.player.wantedLevel === 0) continue;
+      other.social = null;
+      if (other.personality === 'armed' || other.personality === 'police' || other.personality === 'enforcer') {
+        other.hostile = true;
+        other.fleeing = false;
+        other.rig.setWeapon(other.weapon === 'fists' ? 'pistol' : other.weapon);
+        other.burstLeft = 2;
+        if (other.personality === 'police') this.pedSay(other, 'copShout', 2.2);
+        continue;
+      }
+      if (other.personality !== 'civilian' || !other.isAmbient) {
+        other.fleeing = true;
+        continue;
+      }
+      const t = other.temper ?? 'timid';
+      if (t === 'armed' && this.player.wantedLevel < 5) {
+        other.hostile = true;
+        other.fleeing = false;
+        other.weapon = 'pistol';
+        other.rig.setWeapon('pistol');
+        other.burstLeft = 2;
+        other.fireCooldown = 0.6;
+        this.pedSay(other, 'fightBack', 2);
+      } else if (t === 'brave' && d < 16 && !killing) {
+        other.hostile = true;
+        other.fleeing = false;
+        other.weapon = 'fists';
+        other.rig.setWeapon('fists');
+        this.pedSay(other, 'fightBack', 2);
+      } else {
+        other.fleeing = true;
+        if (t === 'caller' && this.elapsedSec - this.lastCallAt > 6) {
+          this.lastCallAt = this.elapsedSec;
+          this.pedSay(other, 'callCops', 3);
+          this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (killing ? 8 : 4));
+        } else if (screams < 3 && Math.random() < (killing ? 0.7 : 0.35)) {
+          screams++;
+          this.pedSay(other, d < 8 && killing ? 'mourn' : 'witness', 1.8);
         }
-        if (other.personality === 'armed' || other.personality === 'police' || other.personality === 'enforcer') {
-          other.hostile = true;
-          other.fleeing = false;
-          other.rig.setWeapon(other.weapon === 'fists' ? 'pistol' : other.weapon);
-          other.burstLeft = 2;
-        } else {
-          other.fleeing = true;
+      }
+    }
+    if (screams > 0) this.audio.playPersonShout('pain');
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Police dispatch: wherever you are on Earth, stars bring officers on foot and patrol cars.
+  private dispatchTimer = 0;
+  private readonly POLICE_COLOURS = { shirt: 0x1e3a8a, pants: 0x111827 };
+
+  /** A dispatched officer goes back to being an ordinary citizen. */
+  private standDownOfficer(p: PedActor) {
+    p.dispatched = false;
+    p.personality = 'civilian';
+    p.hostile = false;
+    p.fleeing = false;
+    p.weapon = 'fists';
+    p.rig.setWeapon('fists');
+    p.rig.armorVest.visible = false;
+    if (p.civvies) {
+      p.rig.shirtMat.color.setHex(p.civvies.shirt);
+      p.rig.pantsMat.color.setHex(p.civvies.pants);
+    }
+    p.maxHp = 80;
+    p.hp = Math.min(p.hp, 80);
+    p.armor = 0;
+  }
+
+  private stepPoliceDispatch(dt: number) {
+    if (this.realm !== 'earth' || this.activeInterior) return;
+    const lvl = this.player.wantedLevel;
+    const px = this.player.x;
+    const pz = this.player.z;
+    if (lvl === 0) {
+      // stand the response down
+      for (const p of this.peds) {
+        if (!p.dispatched) continue;
+        this.standDownOfficer(p);
+        // walk off and get recycled
+        p.x = px + 5000 + (p.id % 10) * 5;
+        p.z = pz + 5000;
+      }
+      for (const v of this.vehicles) {
+        if (!v.id.startsWith('ambient-veh-') || !v.spec.isPolice || v.isPlayerDriven) continue;
+        this.ambientVehCulture.delete(v.id);
+        v.isNpcTraffic = true;
+        v.driverPersonality = 'civilian';
+        v.isPoliceChaser = false;
+        v.x = px + 6000;
+        v.z = pz + 6000;
+      }
+      return;
+    }
+    // officers that fell too far behind give up and come back later
+    for (const p of this.peds) {
+      if (p.dispatched && p.alive && (p.x - px) ** 2 + (p.z - pz) ** 2 > 260 * 260) {
+        p.x = px + 5000 + (p.id % 10) * 5;
+        p.z = pz + 5000;
+        p.hostile = false;
+      }
+    }
+    this.dispatchTimer -= dt;
+    if (this.dispatchTimer > 0) return;
+    this.dispatchTimer = Math.max(2.5, 7 - lvl);
+
+    const onScene = this.peds.filter(
+      (p) => p.dispatched && p.alive && (p.x - px) ** 2 + (p.z - pz) ** 2 < 220 * 220,
+    ).length;
+    const wantCops = Math.min(10, lvl * 2);
+    if (onScene < wantCops) {
+      const recruit = this.peds.find(
+        (p) =>
+          p.isAmbient &&
+          !p.dispatched &&
+          !p.linkedVehicleId &&
+          !p.hostile &&
+          p.alive &&
+          (p.x - px) ** 2 + (p.z - pz) ** 2 > 45 * 45,
+      );
+      if (recruit) {
+        // arrive from somewhere you are not looking
+        const camYaw = this.camState.yaw;
+        const ang = camYaw + Math.PI + (Math.random() - 0.5) * 2.2;
+        const r = 70 + Math.random() * 25;
+        const spot = this.resolveActorWorldAndVehicles(px + Math.sin(ang) * r, pz + Math.cos(ang) * r, 0.5);
+        recruit.civvies = { shirt: recruit.rig.shirtMat.color.getHex(), pants: recruit.rig.pantsMat.color.getHex() };
+        recruit.rig.shirtMat.color.setHex(this.POLICE_COLOURS.shirt);
+        recruit.rig.pantsMat.color.setHex(this.POLICE_COLOURS.pants);
+        recruit.rig.armorVest.visible = lvl >= 3;
+        recruit.dispatched = true;
+        recruit.personality = 'police';
+        recruit.weapon = lvl >= 4 ? 'rifle' : lvl >= 3 ? 'smg' : 'pistol';
+        recruit.rig.setWeapon(recruit.weapon);
+        recruit.maxHp = 150;
+        recruit.hp = 150;
+        recruit.armor = lvl >= 3 ? 40 : 0;
+        recruit.x = spot.x;
+        recruit.z = spot.z;
+        recruit.social = null;
+        recruit.fleeing = false;
+        recruit.hostile = true;
+        recruit.burstLeft = 2;
+        recruit.fireCooldown = 1.2;
+        recruit.rig.group.rotation.x = 0;
+        recruit.rig.group.visible = true;
+      }
+    }
+    // patrol cars from two stars up
+    if (lvl >= 2) {
+      const cars = this.vehicles.filter(
+        (v) => v.id.startsWith('ambient-veh-') && v.spec.isPolice && !v.destroyed && !v.isPlayerDriven,
+      ).length;
+      if (cars < Math.min(4, lvl - 1)) {
+        let best: VehicleState | null = null;
+        let bestD = 0;
+        for (const v of this.vehicles) {
+          if (!v.id.startsWith('ambient-veh-') || v.spec.isPolice || v.isPlayerDriven || v.destroyed) continue;
+          if (v.spec.isMotorcycle) continue;
+          const d = (v.x - px) ** 2 + (v.z - pz) ** 2;
+          if (d > 60 * 60 && d < 320 * 320 && d > bestD) {
+            best = v;
+            bestD = d;
+          }
+        }
+        if (best) {
+          const spec = VEHICLE_SPECS.interceptor;
+          best.spec = spec;
+          best.isNpcTraffic = false;
+          best.hasDriver = true;
+          best.driverEliminated = false;
+          best.driverPersonality = 'police';
+          best.driverHp = 140;
+          best.health = 130;
+          best.heading = Math.atan2(px - best.x, pz - best.z);
+          this.ambientVehCulture.set(best.id, 'police' as CityCulture);
+          const old = this.vehicleRigs.get(best.id);
+          if (old) old.group.removeFromParent();
+          const rig = createVehicleMesh(spec, this.textures.contactShadowMap, this.isSoftwareGl);
+          rig.group.position.set(best.x, best.y, best.z);
+          rig.group.rotation.y = best.heading;
+          rig.driverHead.visible = true;
+          this.worldGroup.add(rig.group);
+          this.vehicleRigs.set(best.id, rig);
         }
       }
     }
@@ -7894,6 +8473,7 @@ export class GhanaWorldEngine {
         if (ped.linkedVehicleId) continue;
         ped.respawnTimer -= dt;
         if (ped.respawnTimer <= 0) {
+          if (ped.dispatched) this.standDownOfficer(ped);
           ped.alive = true;
           ped.hp = ped.maxHp;
           ped.armor = ped.personality === 'enforcer' || ped.personality === 'police' ? 40 : 0;
@@ -7923,6 +8503,12 @@ export class GhanaWorldEngine {
       const dzP = this.player.z - ped.z;
       const distP = Math.hypot(dxP, dzP);
 
+      // A citizen who squared up gives up once you are long gone
+      if (ped.hostile && ped.isAmbient && !ped.dispatched && ped.personality === 'civilian' && distP > 110) {
+        ped.hostile = false;
+        ped.weapon = 'fists';
+        ped.rig.setWeapon('fists');
+      }
       // Skip far-away NPC AI when > 155m from player (saves massive CPU!)
       if (distP > 155 && !ped.hostile) continue;
       if (ped.bubble) tickBubble(ped.bubble, dt, null, ped.rig.group.scale.y);
@@ -7950,8 +8536,9 @@ export class GhanaWorldEngine {
       if (ped.hostile && ped.staggerTimer <= 0) {
         ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 10, dt);
 
-        if (distP > 18 && distP < 75) {
-          const moveSpd = 4.2;
+        if (distP > 18 && (distP < 75 || ped.dispatched)) {
+          const moveSpd = ped.dispatched && distP > 40 ? 5.6 : 4.2;
+          if (ped.dispatched && ped.fireCooldown <= 0.05 && distP > 40 && Math.random() < 0.02) this.pedSay(ped, 'copShout', 2);
           const col = this.resolveActorWorldAndVehicles(
             ped.x + Math.sin(ped.heading) * moveSpd * dt,
             ped.z + Math.cos(ped.heading) * moveSpd * dt,
@@ -8247,6 +8834,25 @@ export class GhanaWorldEngine {
         }
       }
       if (hitVeh) continue;
+      if (this.realm === 'earth' && this.countryside) {
+        const an = this.countryside.wildlife.damageAt(proj.x, proj.y, proj.z, proj.damage, proj.x - proj.vx * 0.05, proj.z - proj.vz * 0.05);
+        if (an) {
+          proj.active = false;
+          for (let k = 0; k < 4; k++) {
+            this.spawnParticle(proj.x, proj.y, proj.z, (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3, 0x991b1b, 0.22, 0.35);
+          }
+          this.audio.playBulletImpactFlesh();
+          if (an.dead && proj.fromPlayer) {
+            // shooting someone's pet or livestock in town gets noticed
+            if (an.group === 'pets' || an.species === 'cow' || an.species === 'horse' || an.species === 'dog') {
+              this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 6);
+            }
+            this.stuntBanner = `${an.species.replace(/([A-Z])/g, ' $1').toUpperCase()} DOWN`;
+            this.stuntBannerTimer = 1.2;
+          }
+          continue;
+        }
+      }
 
       if (proj.fromPlayer) {
         for (const ped of this.peds) {
@@ -9168,6 +9774,7 @@ export class GhanaWorldEngine {
         : -1,
       this.currentWeapon === 'fists' && this.fightGuardTimer > 0 ? 1 : 0,
     );
+    if (this.mount) this.poseRider();
 
     // Pooled Particles
     for (let i = 0; i < this.particlePool.length; i++) {
@@ -9619,6 +10226,39 @@ export class GhanaWorldEngine {
       vehicleHeadlightsOn: Boolean(activeDriven?.headlightsOn),
       vehicleDrifting: Boolean(activeDriven?.drifting),
       nearbyVehicleName: near ? near.spec.name : null,
+      nearbyMountName: (() => {
+        if (this.mount || activeDriven || this.realm !== 'earth' || !this.countryside) return null;
+        const a = this.countryside.wildlife.nearestRideable(this.player.x, this.player.z, 2.6);
+        return a ? (RIDEABLE[a.species]?.name ?? null) : null;
+      })(),
+      ridingName: this.mount ? (RIDEABLE[this.mount.species]?.name ?? null) : null,
+      nearbyAirportName:
+        this.realm === 'earth' && !activeDriven && !this.airTrip
+          ? (nearestAirportDesk(this.player.x, this.player.z, 4.5)?.name ?? null)
+          : null,
+      bookingAirportId: this.bookingAirportId,
+      airTrip: this.airTrip
+        ? {
+            stage: this.airTrip.state.stage,
+            label: this.airTrip.state.label,
+            flightNo: this.airTrip.state.flightNo,
+            fromCity: this.airTrip.state.from.city,
+            toCity: this.airTrip.state.to.city,
+            toCountry: this.airTrip.state.to.country,
+            altitudeFt: this.airTrip.state.altitudeFt,
+            speedKmh: this.airTrip.state.speedKmh,
+            progress: this.airTrip.state.progress,
+            remainingSec: this.airTrip.state.remainingSec,
+            fade: this.airTrip.state.fade,
+            view: this.airTrip.state.view,
+          }
+        : null,
+      nearbyPetName: (() => {
+        if (this.mount || activeDriven || this.realm !== 'earth' || !this.countryside || this.activeInterior) return null;
+        const a = this.countryside.wildlife.nearestStrayPet(this.player.x, this.player.z, 2.4);
+        return a ? (PET_NAMES[a.species] ?? null) : null;
+      })(),
+      petName: this.playerPet && !this.playerPet.dead ? (PET_NAMES[this.playerPet.species] ?? null) : null,
       nearbyVehicleNeedsKill: Boolean(near && near.hasDriver && !near.driverEliminated),
       nearbyVehicleIsAircraft: Boolean(near?.spec.isAircraft),
       nearbyVehicleIsWatercraft: Boolean(near?.spec.isWatercraft),
@@ -9851,7 +10491,14 @@ export class GhanaWorldEngine {
       } else {
         this.inSpaceView = false;
       }
-      if (this.phase === 'playing' && this.inSpaceView) {
+      if (this.phase === 'playing' && this.airTrip) {
+        this.stepAirTrip(dt);
+        this.hudAccumSec += dt;
+        if (this.hudAccumSec >= 0.1) {
+          this.hudAccumSec = 0;
+          this.emitHud();
+        }
+      } else if (this.phase === 'playing' && this.inSpaceView) {
         this.audio.updateContinuous(true, this.spaceTrip?.segments[this.spaceTrip.segIndex]?.burn ? 1 : 0.15, false, 0, false, this.elapsedSec);
         this.hudAccumSec += dt;
         if (this.hudAccumSec >= 0.08) {
@@ -9881,6 +10528,11 @@ export class GhanaWorldEngine {
         }
       }
       if (!this.inSpaceView) this.updateSceneVisuals(dt);
+      if (this.airTrip) {
+        this.playerRig.group.visible = false;
+        this.airTrip.placeCamera(this.camera, this.camState.yaw - this.airYaw0, this.elapsedSec);
+      }
+      this.airportScenery?.animate(this.elapsedSec);
     } else {
       this.audio.updateContinuous(false, 0, false, 0, true, this.elapsedSec);
       if (this.physicalGamepad.connected) {

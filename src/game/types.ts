@@ -461,6 +461,33 @@ export interface HudSnapshot {
   vehicleHeadlightsOn: boolean;
   vehicleDrifting: boolean;
   nearbyVehicleName: string | null;
+  /** A horse/camel/elephant close enough to climb on. */
+  nearbyMountName: string | null;
+  /** What the player is riding right now. */
+  ridingName: string | null;
+  /** Standing at an airport's departures desk. */
+  nearbyAirportName: string | null;
+  /** The booking screen is open for this airport. */
+  bookingAirportId: string | null;
+  /** Flying as a passenger on an airliner. */
+  airTrip: {
+    stage: string;
+    label: string;
+    flightNo: string;
+    fromCity: string;
+    toCity: string;
+    toCountry: string;
+    altitudeFt: number;
+    speedKmh: number;
+    progress: number;
+    remainingSec: number;
+    fade: number;
+    view: 'outside' | 'cabin';
+  } | null;
+  /** An ownerless pet close enough to adopt. */
+  nearbyPetName: string | null;
+  /** Your own pet, if you have one. */
+  petName: string | null;
   nearbyVehicleIsAircraft?: boolean;
   nearbyVehicleIsWatercraft?: boolean;
   nearbyVehicleIsSpacecraft?: boolean;

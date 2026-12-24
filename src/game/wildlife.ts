@@ -17,7 +17,14 @@ export type Species =
   | 'pig'
   | 'chicken'
   | 'dog'
+  | 'husky'
+  | 'blackLab'
+  | 'terrier'
+  | 'dalmatian'
   | 'cat'
+  | 'gingerCat'
+  | 'blackCat'
+  | 'tortoise'
   | 'deer'
   | 'moose'
   | 'bear'
@@ -344,6 +351,13 @@ const SPECIES: Record<Species, SpeciesInfo> = {
   chicken: { geo: () => buildQuadruped({ len: 0.36, bodyH: 0.3, bodyW: 0.24, leg: 0.16, legW: 0.015, neck: 0.12, neckTilt: 1.2, head: [0.1, 0.12, 0.12], colors: C(0xb8642a, 0xa9572a, 0xe8a13a, 0xc4472a, 0xe8a13a), tail: 'bushy', biped: true, snout: 0.25 }), walk: 0.5, run: 2.5, stride: 0.2, gait: 'biped', shy: 3, height: 0.45 },
   dog: { geo: () => buildQuadruped({ len: 0.9, bodyH: 0.4, bodyW: 0.32, leg: 0.42, legW: 0.045, neck: 0.22, neckTilt: 0.8, head: [0.2, 0.2, 0.26], colors: C(0xa8743e, 0xd9b98a, 0x9a6a38, 0xa8743e, 0x2b1d12), tail: 'bushy', ears: 'floppy', snout: 0.35 }), walk: 1.3, run: 6, stride: 0.75, gait: 'trot', shy: 0, height: 0.7 },
   cat: { geo: () => buildQuadruped({ len: 0.48, bodyH: 0.24, bodyW: 0.18, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.13, 0.12, 0.12], colors: C(0x9a6b3e, 0xd8c1a0, 0x8a5e35, 0x9a6b3e, 0x2b1d12), pattern: 'tabby', tail: 'long', ears: 'pointy' }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 4, height: 0.35 },
+  husky: { geo: () => buildQuadruped({ len: 1.0, bodyH: 0.44, bodyW: 0.34, leg: 0.48, legW: 0.05, neck: 0.24, neckTilt: 0.8, head: [0.21, 0.2, 0.28], colors: C(0x6b7280, 0xf3f4f6, 0x9ca3af, 0x6b7280, 0x1f2937), tail: 'bushy', ears: 'pointy', snout: 0.35 }), walk: 1.4, run: 7, stride: 0.8, gait: 'trot', shy: 0, height: 0.75 },
+  blackLab: { geo: () => buildQuadruped({ len: 1.0, bodyH: 0.44, bodyW: 0.36, leg: 0.46, legW: 0.05, neck: 0.22, neckTilt: 0.8, head: [0.22, 0.21, 0.28], colors: C(0x1c1917, 0x292524, 0x1c1917, 0x1c1917, 0x0c0a09), tail: 'long', ears: 'floppy', snout: 0.35 }), walk: 1.3, run: 6.5, stride: 0.8, gait: 'trot', shy: 0, height: 0.75 },
+  terrier: { geo: () => buildQuadruped({ len: 0.55, bodyH: 0.26, bodyW: 0.22, leg: 0.24, legW: 0.035, neck: 0.12, neckTilt: 0.9, head: [0.15, 0.15, 0.17], colors: C(0xf5f5f4, 0xfafaf9, 0xe7e5e4, 0xb45309, 0x1c1917), tail: 'short', ears: 'pointy', snout: 0.3 }), walk: 1.0, run: 5, stride: 0.45, gait: 'trot', shy: 0, height: 0.42 },
+  dalmatian: { geo: () => buildQuadruped({ len: 1.05, bodyH: 0.44, bodyW: 0.32, leg: 0.5, legW: 0.045, neck: 0.24, neckTilt: 0.8, head: [0.2, 0.2, 0.28], colors: C(0xfafaf9, 0xfafaf9, 0xf5f5f4, 0xfafaf9, 0x1c1917), pattern: 'cow', tail: 'long', ears: 'floppy', snout: 0.35 }), walk: 1.4, run: 7, stride: 0.85, gait: 'trot', shy: 0, height: 0.78 },
+  gingerCat: { geo: () => buildQuadruped({ len: 0.5, bodyH: 0.25, bodyW: 0.19, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.14, 0.12, 0.12], colors: C(0xd97706, 0xfde68a, 0xc2410c, 0xd97706, 0x431407), pattern: 'tabby', tail: 'long', ears: 'pointy' }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 0, height: 0.35 },
+  blackCat: { geo: () => buildQuadruped({ len: 0.48, bodyH: 0.24, bodyW: 0.18, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.13, 0.12, 0.12], colors: C(0x18181b, 0x27272a, 0x18181b, 0x18181b, 0x09090b), tail: 'long', ears: 'pointy' }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 0, height: 0.35 },
+  tortoise: { geo: () => buildQuadruped({ len: 0.7, bodyH: 0.34, bodyW: 0.55, leg: 0.12, legW: 0.07, neck: 0.12, neckTilt: 0.3, head: [0.12, 0.12, 0.16], colors: C(0x57534e, 0x78716c, 0x84cc16, 0x65a30d, 0x3f6212), hump: 1, tail: 'short' }), walk: 0.18, run: 0.35, stride: 0.2, gait: 'trot', shy: 0, height: 0.4 },
   deer: { geo: () => buildQuadruped({ len: 1.5, bodyH: 0.62, bodyW: 0.42, leg: 0.85, legW: 0.045, neck: 0.55, neckTilt: 1.0, head: [0.2, 0.22, 0.38], colors: C(0x9c6a3d, 0xe8dcc4, 0x8a5c33, 0x9c6a3d), tail: 'short', ears: 'pointy', horns: 'antlers' }), walk: 1.0, run: 11, stride: 1.3, gait: 'trot', shy: 22, height: 1.4 },
   moose: { geo: () => buildQuadruped({ len: 2.6, bodyH: 1.1, bodyW: 0.8, leg: 1.3, legW: 0.09, neck: 0.5, neckTilt: 0.5, head: [0.34, 0.42, 0.78], colors: C(0x3b2a1e, 0x2f2218, 0x5c4a3a, 0x3b2a1e), tail: 'short', ears: 'pointy', horns: 'palmate' }), walk: 1.1, run: 9, stride: 2, gait: 'trot', shy: 16, height: 2.2 },
   bear: { geo: () => buildQuadruped({ len: 1.9, bodyH: 1.0, bodyW: 0.95, leg: 0.6, legW: 0.15, neck: 0.25, neckTilt: 0.3, head: [0.5, 0.46, 0.55], colors: C(0x4a3020, 0x3e2819, 0x3a2418, 0x4a3020, 0x1a110b), tail: 'short', ears: 'round', snout: 0.32 }), walk: 0.9, run: 8, stride: 1.2, gait: 'trot', shy: 0, height: 1.4 },
@@ -438,6 +452,56 @@ export interface Animal {
   /** pets: where the owner is right now (null = owner not around) */
   follow?: () => { x: number; z: number; heading: number; moving: boolean } | null;
   hidden?: boolean;
+  hp?: number;
+  dead?: boolean;
+  deadTimer?: number;
+  /** A player is on its back. */
+  ridden?: boolean;
+  /** Angry: running at the player. */
+  charging?: boolean;
+  attackCd?: number;
+}
+
+/** Health by species (anything not listed: scales with size). */
+const ANIMAL_HP: Partial<Record<Species, number>> = {
+  elephant: 900, bear: 320, polarBear: 360, moose: 280, giraffe: 300, camel: 220, horse: 200, cow: 200,
+  lion: 220, zebra: 170, boar: 120, kangaroo: 110, wolf: 90, deer: 90, reindeer: 100, ostrich: 110,
+};
+/** Animals that fight back when hurt (and a few that hunt you when you get close). */
+const DANGEROUS: Partial<Record<Species, { dmg: number; hunts: number }>> = {
+  lion: { dmg: 26, hunts: 14 },
+  bear: { dmg: 30, hunts: 10 },
+  polarBear: { dmg: 34, hunts: 12 },
+  wolf: { dmg: 14, hunts: 0 },
+  boar: { dmg: 16, hunts: 0 },
+  elephant: { dmg: 45, hunts: 0 },
+  moose: { dmg: 24, hunts: 0 },
+  dog: { dmg: 8, hunts: 0 },
+  husky: { dmg: 10, hunts: 0 },
+  blackLab: { dmg: 9, hunts: 0 },
+  terrier: { dmg: 5, hunts: 0 },
+  dalmatian: { dmg: 9, hunts: 0 },
+};
+/** Animals people keep as pets (and you can adopt). */
+export const PET_SPECIES: Species[] = ['dog', 'husky', 'blackLab', 'terrier', 'dalmatian', 'cat', 'gingerCat', 'blackCat', 'tortoise'];
+export const PET_NAMES: Partial<Record<Species, string>> = {
+  dog: 'Dog', husky: 'Husky', blackLab: 'Labrador', terrier: 'Terrier', dalmatian: 'Dalmatian',
+  cat: 'Tabby Cat', gingerCat: 'Ginger Cat', blackCat: 'Black Cat', tortoise: 'Tortoise',
+};
+const isDog = (sp: Species) => sp === 'dog' || sp === 'husky' || sp === 'blackLab' || sp === 'terrier' || sp === 'dalmatian';
+/** What you can ride, and how high the saddle is. */
+export const RIDEABLE: Partial<Record<Species, { saddle: number; name: string }>> = {
+  horse: { saddle: 1.32, name: 'Horse' },
+  camel: { saddle: 2.05, name: 'Camel' },
+  elephant: { saddle: 3.05, name: 'Elephant' },
+  llama: { saddle: 1.15, name: 'Llama' },
+  ostrich: { saddle: 1.35, name: 'Ostrich' },
+};
+export const SPECIES_NAMES: Record<string, string> = {
+  polarBear: 'Polar bear',
+};
+export function speciesInfo(sp: Species) {
+  return SPECIES[sp];
 }
 
 interface SpeciesMesh {
@@ -597,18 +661,142 @@ export class WildlifeSystem {
   }
 
   /** Per-frame: animal AI, flocks of birds and sea life near the player. */
+  /** Called when an angry animal bites, gores or tramples the player. */
+  onAttack: ((damage: number, a: Animal) => void) | null = null;
+
+  private hitVolume(a: Animal) {
+    const info = SPECIES[a.species];
+    return { r: Math.max(0.45, info.height * 0.42) * a.scale, h: info.height * a.scale };
+  }
+
+  /** A bullet (or anything small) at a point: hits the nearest animal whose body contains it. */
+  damageAt(x: number, y: number, z: number, damage: number, fromX: number, fromZ: number): Animal | null {
+    let best: Animal | null = null;
+    let bestD = Infinity;
+    for (const a of this.animals) {
+      if (a.dead || a.hidden || a.ridden) continue;
+      const dx = a.x - x;
+      const dz = a.z - z;
+      if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
+      const v = this.hitVolume(a);
+      const d = Math.hypot(dx, dz);
+      if (d > v.r || y < a.y - 0.1 || y > a.y + v.h + 0.1) continue;
+      if (d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    if (best) this.damage(best, damage, fromX, fromZ);
+    return best;
+  }
+
+  /** Everything within a radius (explosions, being run over). Returns the animals hit. */
+  damageRadius(x: number, z: number, radius: number, damage: number, maxY = Infinity): Animal[] {
+    const out: Animal[] = [];
+    for (const a of this.animals) {
+      if (a.dead || a.hidden || a.ridden) continue;
+      const dx = a.x - x;
+      const dz = a.z - z;
+      const r = radius + this.hitVolume(a).r * 0.6;
+      if (dx * dx + dz * dz > r * r || a.y > maxY) continue;
+      this.damage(a, damage, x, z);
+      out.push(a);
+    }
+    return out;
+  }
+
+  /** Melee: animals in front of the attacker within reach. */
+  meleeHit(x: number, z: number, fwdX: number, fwdZ: number, reach: number, damage: number): Animal[] {
+    const out: Animal[] = [];
+    for (const a of this.animals) {
+      if (a.dead || a.hidden || a.ridden) continue;
+      const dx = a.x - x;
+      const dz = a.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d > reach + this.hitVolume(a).r || d < 0.01) continue;
+      if ((dx * fwdX + dz * fwdZ) / d < 0.2) continue;
+      this.damage(a, damage, x, z);
+      out.push(a);
+    }
+    return out;
+  }
+
+  damage(a: Animal, damage: number, fromX: number, fromZ: number) {
+    if (a.dead) return;
+    const info = SPECIES[a.species];
+    if (a.hp === undefined) a.hp = ANIMAL_HP[a.species] ?? Math.max(25, Math.round(info.height * 70));
+    a.hp -= damage;
+    if (a.hp <= 0) {
+      a.dead = true;
+      a.deadTimer = 0;
+      a.speed = 0;
+      a.charging = false;
+      a.follow = undefined;
+      a.state = 'idle';
+      return;
+    }
+    // hurt: dangerous animals turn on you, everything else bolts
+    if (DANGEROUS[a.species] && !isDog(a.species)) {
+      a.charging = true;
+      a.timer = 14;
+    } else {
+      a.state = 'flee';
+      a.timer = 6;
+      a.heading = Math.atan2(a.x - fromX, a.z - fromZ);
+      if (a.follow && isDog(a.species)) {
+        // a hurt pet dog defends itself
+        a.charging = true;
+        a.timer = 5;
+      }
+    }
+  }
+
+  /** The nearest pet without an owner (a household dog or cat). */
+  nearestStrayPet(x: number, z: number, maxDist: number): Animal | null {
+    let best: Animal | null = null;
+    let bestD = maxDist;
+    for (const a of this.animals) {
+      if (a.dead || a.hidden || a.follow || !PET_SPECIES.includes(a.species)) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  /** The nearest animal you could climb onto. */
+  nearestRideable(x: number, z: number, maxDist: number): Animal | null {
+    let best: Animal | null = null;
+    let bestD = maxDist;
+    for (const a of this.animals) {
+      if (a.dead || a.hidden || a.ridden || a.follow || !RIDEABLE[a.species]) continue;
+      const d = Math.hypot(a.x - x, a.z - z) - this.hitVolume(a).r;
+      if (d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    return best;
+  }
+
   update(dt: number, px: number, pz: number, threatSpeed: number, elapsed: number, enabled: boolean) {
     this.group.visible = enabled;
     if (!enabled) return;
     const counts = new Map<Species, number>();
     const visR2 = 230 * 230;
     for (const a of this.animals) {
-      if (a.follow) a.hidden = !a.follow();
+      if (a.follow && !a.dead) a.hidden = !a.follow();
       const dx = a.x - px;
       const dz = a.z - pz;
       const d2 = dx * dx + dz * dz;
+      if (a.dead) {
+        a.deadTimer = (a.deadTimer ?? 0) + dt;
+        if (a.deadTimer > 150) a.hidden = true;
+      }
       if (d2 > visR2 || a.hidden) continue;
-      this.stepAnimal(a, dt, px, pz, d2, threatSpeed);
+      if (!a.dead) this.stepAnimal(a, dt, px, pz, d2, threatSpeed);
       const sm = this.speciesMesh(a.species);
       const n = counts.get(a.species) ?? 0;
       if (n >= sm.cap) continue;
@@ -616,6 +804,17 @@ export class WildlifeSystem {
       const info = SPECIES[a.species];
       let hop = 0;
       if (info.gait === 'hop' && a.speed > 0.2) hop = Math.abs(Math.sin(a.phase * 0.5)) * Math.min(0.9, a.speed * 0.09) * info.height;
+      if (a.dead) {
+        // lying on its side
+        const fall = Math.min(1, (a.deadTimer ?? 0) * 2.5);
+        this.dummy.position.set(a.x, a.y + 0.02, a.z);
+        this.dummy.rotation.set(0, a.heading, fall * Math.PI * 0.5, 'YXZ');
+        this.dummy.scale.setScalar(a.scale);
+        this.dummy.updateMatrix();
+        sm.mesh.setMatrixAt(n, this.dummy.matrix);
+        sm.anim.setXYZW(n, 0, 0, 0.3, 0);
+        continue;
+      }
       this.dummy.position.set(a.x, a.y + hop, a.z);
       this.dummy.rotation.set(0, a.heading, 0);
       this.dummy.scale.setScalar(a.scale);
@@ -635,7 +834,47 @@ export class WildlifeSystem {
 
   private stepAnimal(a: Animal, dt: number, px: number, pz: number, d2: number, threatSpeed: number) {
     const info = SPECIES[a.species];
-    a.tailPhase += dt * (a.state === 'flee' ? 9 : 2.2);
+    a.tailPhase += dt * (a.state === 'flee' || a.charging ? 9 : 2.2);
+    if (a.ridden) {
+      // the rider moves it; just keep the legs going
+      a.y = groundHeightAt(a.x, a.z);
+      a.phase += (a.speed / info.stride) * Math.PI * 2 * dt;
+      a.head += (-0.1 - a.head) * Math.min(1, dt * 3);
+      return;
+    }
+    // predators stalk anyone who wanders too close
+    const danger = DANGEROUS[a.species];
+    if (danger && danger.hunts > 0 && !a.charging && !a.follow && d2 < danger.hunts * danger.hunts) {
+      a.charging = true;
+      a.timer = 10;
+    }
+    if (a.charging) {
+      a.timer -= dt;
+      a.attackCd = Math.max(0, (a.attackCd ?? 0) - dt);
+      const ddx = px - a.x;
+      const ddz = pz - a.z;
+      const dist = Math.hypot(ddx, ddz);
+      if (a.timer <= 0 || dist > 70) {
+        a.charging = false;
+        a.state = 'idle';
+        a.timer = 3;
+      } else {
+        a.heading = dampAngle(a.heading, Math.atan2(ddx, ddz), 6, dt);
+        const reach = this.hitVolume(a).r + 0.9;
+        const want = dist > reach ? info.run : 0;
+        a.speed += (want - a.speed) * Math.min(1, dt * 4);
+        if (dist <= reach + 0.3 && (a.attackCd ?? 0) <= 0) {
+          a.attackCd = 1.3;
+          this.onAttack?.(danger?.dmg ?? 10, a);
+        }
+        a.x += Math.sin(a.heading) * a.speed * dt;
+        a.z += Math.cos(a.heading) * a.speed * dt;
+        a.y = groundHeightAt(a.x, a.z);
+        a.phase += (a.speed / info.stride) * Math.PI * 2 * dt;
+        a.head += (-0.2 - a.head) * Math.min(1, dt * 4);
+        return;
+      }
+    }
     if (a.follow) {
       const o = a.follow();
       if (!o) {

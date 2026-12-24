@@ -1,5 +1,6 @@
 import { LANDMARKS } from './landmarks';
 import { CANYONS, VALLEYS, biomeAt, reliefFor } from './biomes';
+import { countryAt } from './borders';
 import type {
   BuildingCollider,
   CityTeleportTarget,
@@ -2592,7 +2593,8 @@ export function getDistrictDetails(x: number, z: number): { district: string; co
       nearest = c;
     }
   }
-  const country = nearest.country ?? 'Ghana';
+  // real borders decide the country (tiny countries missing from the map fall back to the nearest city's)
+  const country = bestDistSq <= 420 * 420 ? (nearest.country ?? 'Ghana') : (countryAt(x, z) ?? nearest.country ?? 'Ghana');
   if (bestDistSq <= 420 * 420) {
     return { district: nearest.name, country };
   }
@@ -3460,7 +3462,8 @@ export function stepWantedSystem(
 ): { wantedHeat: number; wantedLevel: number; cooldownProgress: number } {
   let heat = wantedHeat;
   if (wantedLevel > 0 && !policeInSight) {
-    heat = Math.max(0, heat - dt * 4.5);
+    // stars fade slowly once you are out of sight: you have to actually lose the cops
+    heat = Math.max(0, heat - dt * 1.6);
   }
   const nextLevel =
     heat <= 0
@@ -4207,7 +4210,7 @@ function worldTerrainHeightAt(x: number, z: number): number {
   if (relief.dunes > 0) {
     // crescent dunes: sharp crests, gentle windward slopes, and a second smaller ripple set
     const ph = x * 0.034 + Math.sin(z * 0.009) * 2.4;
-    const saw = (ph / (Math.PI * 2)) % 1;
+    const saw = (((ph / (Math.PI * 2)) % 1) + 1) % 1; // keep it 0..1 west of Greenwich too
     const crest = saw < 0.75 ? Math.pow(saw / 0.75, 1.6) : Math.pow((1 - saw) / 0.25, 2.2);
     const ripple = Math.sin(x * 0.09 + z * 0.05) * 0.35;
     dunes = (crest * 6.5 + ripple + (Math.sin(x * 0.006 - z * 0.004) * 0.5 + 0.5) * 3) * relief.dunes * shoulder;

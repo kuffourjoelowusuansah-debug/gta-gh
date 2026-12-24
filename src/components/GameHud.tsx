@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { LocationToast, SpaceFlightHud } from './SpaceFlightHud';
+import { AirTripHud, LocationToast, SpaceFlightHud } from './SpaceFlightHud';
 import {
   Anchor,
   Camera,
@@ -58,6 +58,8 @@ interface GameHudProps {
   onEnterExitVehicle: () => void;
   onUnlockTarget: () => void;
   onRespawn: () => void;
+  onAirTripView?: () => void;
+  onAirWarp?: (on: boolean) => void;
   onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
   onLaunchRocket: (dest: WorldRealm) => void;
 }
@@ -337,6 +339,8 @@ const MinimapRadar: React.FC<{
 };
 
 export const GameHud: React.FC<GameHudProps> = ({
+  onAirTripView,
+  onAirWarp,
   hud,
   showTouchControls,
   showDesktopGamepad,
@@ -382,7 +386,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const speedPct = Math.min(100, Math.round((hud.speedMph / 135) * 100));
   const lifePct = Math.max(0, Math.min(100, Math.round((hud.health / Math.max(1, hud.maxHealth)) * 100)));
   const gamepadActive = showDesktopGamepad || hud.gamepad.connected;
-  const flying = Boolean(hud.spaceFlight);
+  const flying = Boolean(hud.spaceFlight || hud.airTrip);
 
   return (
     <div className="absolute inset-0 z-10 pointer-events-none select-none">
@@ -398,7 +402,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Center Combat Reticle when armed on foot */}
-      {hud.phase === 'playing' && hud.mode === 'onfoot' && hud.weaponId !== 'fists' && (
+      {hud.phase === 'playing' && hud.mode === 'onfoot' && hud.weaponId !== 'fists' && !hud.airTrip && (
         <div
           aria-hidden="true"
           className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
@@ -418,6 +422,14 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {hud.spaceFlight && hud.phase === 'playing' && <SpaceFlightHud flight={hud.spaceFlight} touch={showTouchControls} />}
+      {hud.airTrip && hud.phase === 'playing' && (
+        <AirTripHud
+          trip={hud.airTrip}
+          touch={showTouchControls}
+          onToggleView={() => onAirTripView?.()}
+          onWarp={(on) => onAirWarp?.(on)}
+        />
+      )}
       {!flying && hud.phase === 'playing' && (
         <LocationToast district={hud.district} country={hud.country} touch={showTouchControls} />
       )}
@@ -541,7 +553,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Radio / phone dialogue subtitle */}
-      {hud.phase === 'playing' && hud.story.dialogue && (
+      {hud.phase === 'playing' && hud.story.dialogue && !hud.airTrip && !hud.bookingAirportId && (
         <div
           data-testid="mission-dialogue"
           className={`absolute left-1/2 -translate-x-1/2 w-[min(92vw,620px)] text-center ${
@@ -1154,7 +1166,34 @@ export const GameHud: React.FC<GameHudProps> = ({
               <span className="text-white">{hud.nearbyTraderName}</span>
             </div>
           )}
-          {hud.mode === 'onfoot' && hud.nearbyVehicleName && (
+          {hud.mode === 'onfoot' && hud.nearbyAirportName && (
+            <div className="px-3.5 py-2 rounded-lg hud-glass border border-sky-400/70 text-sm font-medium text-white shadow-lg">
+              Press <span className="font-mono-tabular font-bold text-sky-300">{gamepadActive ? 'X' : 'E'}</span> to book a flight at{' '}
+              <span className="text-sky-200 font-semibold">{hud.nearbyAirportName}</span>
+            </div>
+          )}
+          {hud.mode === 'onfoot' && hud.nearbyPetName && !hud.nearbyTraderName && !hud.enterableBuildingName && (
+            <div className="px-3.5 py-2 rounded-lg hud-glass border border-pink-400/70 text-sm font-medium text-white shadow-lg">
+              Press <span className="font-mono-tabular font-bold text-pink-300">{gamepadActive ? 'X' : 'E'}</span> to adopt the{' '}
+              <span className="text-pink-200 font-semibold">{hud.nearbyPetName}</span>
+              {hud.petName ? <span className="text-stone-300"> (your {hud.petName} goes home)</span> : null}
+            </div>
+          )}
+          {hud.mode === 'onfoot' && (hud.nearbyMountName || hud.ridingName) && (
+            <div className="px-3.5 py-2 rounded-lg hud-glass border border-emerald-400/70 text-sm font-medium text-white shadow-lg">
+              Press <span className="font-mono-tabular font-bold text-emerald-300">{gamepadActive ? 'Y' : 'F'}</span>{' '}
+              {hud.ridingName ? (
+                <>
+                  to get off the <span className="text-emerald-200 font-semibold">{hud.ridingName}</span> · hold RUN to gallop
+                </>
+              ) : (
+                <>
+                  to Ride the <span className="text-emerald-200 font-semibold">{hud.nearbyMountName}</span>
+                </>
+              )}
+            </div>
+          )}
+          {hud.mode === 'onfoot' && hud.nearbyVehicleName && !hud.nearbyMountName && !hud.ridingName && (
             <div
               className={`px-3.5 py-2 rounded-lg hud-glass border text-sm font-medium text-white shadow-lg ${
                 hud.nearbyVehicleIsRocket || hud.nearbyVehicleIsSpacecraft

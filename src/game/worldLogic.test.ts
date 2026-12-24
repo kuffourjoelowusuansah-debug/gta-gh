@@ -207,7 +207,7 @@ test('wanted system escalates stars and cools down when police are out of sight'
   assert.equal(escalated.wantedLevel, 3);
   assert.equal(escalated.wantedHeat, 50);
 
-  const cooled = stepWantedSystem(10, 1, false, 3.0);
+  const cooled = stepWantedSystem(10, 1, false, 8.0);
   assert.equal(cooled.wantedHeat, 0);
   assert.equal(cooled.wantedLevel, 0);
 });

@@ -12,6 +12,7 @@ import { createEmptyButtonsState } from './game/gamepad';
 import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_POLICE_CAMPAIGN_LEVELS } from './game/storyData';
 import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId, WorldRealm } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
+import { FlightBookingModal } from './components/FlightBookingModal';
 import { GHANA_CITIES, MOON_CITIES, WORLD_CITIES } from './game/worldLogic';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -49,6 +50,13 @@ const INITIAL_HUD: HudSnapshot = {
   vehicleHeadlightsOn: false,
   vehicleDrifting: false,
   nearbyVehicleName: null,
+  nearbyMountName: null,
+  ridingName: null,
+  nearbyAirportName: null,
+  bookingAirportId: null,
+  airTrip: null,
+  nearbyPetName: null,
+  petName: null,
   nearbyVehicleNeedsKill: false,
   nearbyVehicleIsAircraft: false,
   nearbyVehicleIsWatercraft: false,
@@ -411,7 +419,12 @@ export default function App() {
   };
 
   const canInteractTouch = Boolean(
-    hud.enterableBuildingName || hud.nearbyTraderName || hud.nearbySpaceDestPrompt || hud.interior,
+    hud.enterableBuildingName ||
+      hud.nearbyTraderName ||
+      hud.nearbySpaceDestPrompt ||
+      hud.interior ||
+      hud.nearbyPetName ||
+      hud.nearbyAirportName,
   );
   const interactTouchLabel = hud.interior
     ? hud.interior.nearZone === 'exit' || hud.interior.atExitDoor
@@ -425,9 +438,13 @@ export default function App() {
             : 'Use'
     : hud.nearbySpaceDestPrompt
       ? 'Earth'
-      : hud.enterableBuildingName
+      : hud.nearbyAirportName
+        ? 'Fly'
+        : hud.enterableBuildingName
         ? 'Enter'
-        : 'Talk';
+        : hud.nearbyPetName && !hud.nearbyTraderName
+          ? 'Adopt'
+          : 'Talk';
 
   return (
     <main
@@ -487,6 +504,8 @@ export default function App() {
 
       {(phase === 'playing' || phase === 'story-choice' || phase === 'mission-complete' || phase === 'gameover') && (
         <GameHud
+          onAirTripView={() => engineRef.current?.toggleAirTripView()}
+          onAirWarp={(on) => engineRef.current?.setAirWarp(on)}
           hud={hud}
           showTouchControls={showTouchControls}
           showDesktopGamepad={showDesktopGamepad}
@@ -555,13 +574,24 @@ export default function App() {
         />
       )}
 
-      {phase === 'playing' && showTouchControls && (
+      {phase === 'playing' && hud.bookingAirportId && (
+        <FlightBookingModal
+          airportId={hud.bookingAirportId}
+          cash={hud.cash}
+          onBook={(id) => engineRef.current?.bookFlight(id) ?? null}
+          onClose={() => engineRef.current?.closeFlightBooking()}
+        />
+      )}
+
+      {phase === 'playing' && showTouchControls && !hud.airTrip && !hud.bookingAirportId && (
         <TouchControls
           mode={hud.mode}
           realm={hud.realm}
           isSwimming={hud.isSwimming}
-          nearbyVehicleName={hud.nearbyVehicleName}
-          nearbyVehicleNeedsKill={hud.nearbyVehicleNeedsKill}
+          nearbyVehicleName={
+            hud.ridingName ? `Get off ${hud.ridingName}` : hud.nearbyMountName ? `Ride ${hud.nearbyMountName}` : hud.nearbyVehicleName
+          }
+          nearbyVehicleNeedsKill={hud.nearbyVehicleNeedsKill && !hud.nearbyMountName && !hud.ridingName}
           nearbyVehicleIsAircraft={hud.nearbyVehicleIsAircraft}
           nearbyVehicleIsWatercraft={hud.nearbyVehicleIsWatercraft}
           nearbyVehicleIsSpacecraft={hud.nearbyVehicleIsSpacecraft}

@@ -114,3 +114,90 @@ export const LocationToast: React.FC<{ district: string; country: string; touch:
     </div>
   );
 };
+
+type AirTripData = NonNullable<import('../game/types').HudSnapshot['airTrip']>;
+
+const STAGE_NAMES: Record<string, string> = {
+  boarding: 'Boarding',
+  takeoff: 'Takeoff',
+  climb: 'Climb',
+  cruise: 'Cruise',
+  descent: 'Descent',
+  landing: 'Landing',
+  arrived: 'Arrived',
+};
+
+/** In-flight panel while flying as a passenger on an airliner. */
+export const AirTripHud: React.FC<{
+  trip: AirTripData;
+  touch: boolean;
+  onToggleView: () => void;
+  onWarp: (on: boolean) => void;
+}> = ({ trip, touch, onToggleView, onWarp }) => (
+  <>
+    {trip.fade > 0.01 && (
+      <div className="absolute inset-0 pointer-events-none" style={{ background: '#eef2f7', opacity: Math.min(1, trip.fade) }} />
+    )}
+    <div
+      data-testid="air-trip-hud"
+      className={`absolute left-1/2 -translate-x-1/2 ${touch ? 'top-2 w-[92vw]' : 'top-5 w-[min(600px,90vw)]'} pointer-events-none`}
+    >
+      <div className="hud-glass rounded-xl border border-white/10 px-4 py-2.5 shadow-[0_8px_30px_rgba(0,0,0,0.45)]">
+        <div className="flex items-center justify-between text-[10px] tracking-[0.25em] text-white/60 font-semibold">
+          <span>
+            ✈ {trip.flightNo} · {trip.fromCity.toUpperCase()} <span className="text-white/35">→</span> {trip.toCity.toUpperCase()}
+          </span>
+          <span className="font-mono-tabular tracking-normal">{fmtTime(trip.remainingSec)}</span>
+        </div>
+        <div className="mt-1 font-display text-xl md:text-2xl tracking-[0.12em] text-sky-300 hud-shadow truncate">{trip.label}</div>
+        <div className="mt-1.5 grid grid-cols-3 gap-2 text-white">
+          <div>
+            <div className="text-[9px] tracking-[0.2em] text-white/50">ALTITUDE</div>
+            <div className="font-mono-tabular text-sm md:text-base font-bold">{trip.altitudeFt.toLocaleString()} ft</div>
+          </div>
+          <div>
+            <div className="text-[9px] tracking-[0.2em] text-white/50">GROUND SPEED</div>
+            <div className="font-mono-tabular text-sm md:text-base font-bold">{trip.speedKmh} km/h</div>
+          </div>
+          <div>
+            <div className="text-[9px] tracking-[0.2em] text-white/50">PHASE</div>
+            <div className="font-mono-tabular text-sm md:text-base font-bold">{STAGE_NAMES[trip.stage] ?? trip.stage}</div>
+          </div>
+        </div>
+        <div className="mt-2 relative h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-sky-400 via-indigo-400 to-amber-300"
+            style={{ width: `${Math.round(trip.progress * 1000) / 10}%` }}
+          />
+          <div className="absolute -top-1 text-[10px]" style={{ left: `calc(${Math.round(trip.progress * 1000) / 10}% - 6px)` }}>
+            ✈
+          </div>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center justify-center gap-2 text-[11px] text-white/80 hud-shadow">
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onToggleView();
+          }}
+          className="pointer-events-auto px-3 py-1.5 rounded-full hud-glass border border-white/20 font-semibold"
+        >
+          {trip.view === 'cabin' ? 'Outside view' : 'Window seat'} {touch ? '' : '(C)'}
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onWarp(true);
+          }}
+          onPointerUp={() => onWarp(false)}
+          onPointerLeave={() => onWarp(false)}
+          className="pointer-events-auto px-3 py-1.5 rounded-full hud-glass border border-sky-300/40 font-semibold text-sky-200"
+        >
+          Hold to speed up {touch ? '' : '(Space)'}
+        </button>
+      </div>
+    </div>
+  </>
+);
