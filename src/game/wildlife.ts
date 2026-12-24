@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { groundHeightAt } from './worldLogic';
 import { landFactorAt } from './earthGeo';
+import { buildAnimal, buildFlyingBird, buildSeaCreature } from './animalMesh';
+import type { AnimalDef } from './animalMesh';
 
 /**
  * Animals, pets, birds and sea life.
@@ -47,291 +49,12 @@ export type Species =
   | 'coyote'
   | 'wolf';
 
-// ------------------------------------------------------------------ geometry builder
-
-const PART_BODY = 0;
-const PART_FL = 1;
-const PART_FR = 2;
-const PART_BL = 3;
-const PART_BR = 4;
-const PART_HEAD = 5;
-const PART_TAIL = 6;
-const PART_WING_L = 7;
-const PART_WING_R = 8;
-
-class PartBuilder {
-  pos: number[] = [];
-  nor: number[] = [];
-  col: number[] = [];
-  part: number[] = [];
-  pivot: number[] = [];
-  private m = new THREE.Matrix4();
-  private n = new THREE.Matrix3();
-  private v = new THREE.Vector3();
-  private c = new THREE.Color();
-
-  add(
-    src: THREE.BufferGeometry,
-    pos: [number, number, number],
-    scale: [number, number, number],
-    rot: [number, number, number],
-    color: number | ((x: number, y: number, z: number) => number),
-    part = PART_BODY,
-    pivot: [number, number, number] = [0, 0, 0],
-  ) {
-    const g = src.index ? src.toNonIndexed() : src;
-    this.m.compose(
-      new THREE.Vector3(...pos),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2], 'YXZ')),
-      new THREE.Vector3(...scale),
-    );
-    this.n.getNormalMatrix(this.m);
-    const p = g.attributes.position;
-    const nn = g.attributes.normal;
-    for (let i = 0; i < p.count; i++) {
-      this.v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(this.m);
-      this.pos.push(this.v.x, this.v.y, this.v.z);
-      const cx = this.v.x;
-      const cy = this.v.y;
-      const cz = this.v.z;
-      this.v.set(nn.getX(i), nn.getY(i), nn.getZ(i)).applyMatrix3(this.n).normalize();
-      this.nor.push(this.v.x, this.v.y, this.v.z);
-      this.c.setHex(typeof color === 'number' ? color : color(cx, cy, cz));
-      this.col.push(this.c.r, this.c.g, this.c.b);
-      this.part.push(part);
-      this.pivot.push(pivot[0], pivot[1], pivot[2]);
-    }
-  }
-
-  build(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('aPart', new THREE.Float32BufferAttribute(this.part, 1));
-    g.setAttribute('aPivot', new THREE.Float32BufferAttribute(this.pivot, 3));
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
-const SPHERE = new THREE.IcosahedronGeometry(1, 2);
-const SPHERE_LO = new THREE.IcosahedronGeometry(1, 1);
-const CYL = (() => {
-  const g = new THREE.CylinderGeometry(1, 1, 1, 8, 1);
-  g.translate(0, -0.5, 0); // hangs down from the origin
-  return g;
-})();
-const CONE = (() => {
-  const g = new THREE.ConeGeometry(1, 1, 8, 1);
-  g.translate(0, 0.5, 0);
-  return g;
-})();
-const BOX = new THREE.BoxGeometry(1, 1, 1);
-
-interface QuadDef {
-  len: number; // body length (m)
-  bodyH: number;
-  bodyW: number;
-  leg: number; // leg length
-  legW: number;
-  neck: number;
-  neckTilt: number; // radians up from horizontal
-  head: [number, number, number]; // w, h, l
-  colors: { body: number; belly: number; leg: number; head: number; hoof: number };
-  pattern?: 'zebra' | 'giraffe' | 'cow' | 'pinto' | 'tabby';
-  tail?: 'short' | 'long' | 'tuft' | 'bushy' | 'thick' | 'curly';
-  ears?: 'pointy' | 'floppy' | 'round' | 'big' | 'long';
-  horns?: 'antlers' | 'palmate' | 'curved' | 'short' | 'ossicones' | 'tusks';
-  mane?: number; // colour
-  hump?: 1 | 2;
-  wool?: number;
-  trunk?: boolean;
-  biped?: boolean;
-  bodyTilt?: number;
-  snout?: number;
-}
-
-function patternColor(def: QuadDef, base: number, x: number, y: number, z: number): number {
-  switch (def.pattern) {
-    case 'zebra':
-      // narrow black stripes, vertical on the body, bending over the haunches
-      return Math.sin(z * 40 + Math.sin(y * 5) * 1.6 + Math.abs(x) * 4) > 0.05 ? 0x141414 : 0xf4f3ee;
-    case 'giraffe': {
-      // brown patches separated by a net of cream lines
-      const a = Math.sin(z * 12 + Math.sin(y * 10) * 1.5);
-      const b = Math.sin(y * 12 + x * 8 + Math.sin(z * 10) * 1.5);
-      return Math.abs(a) < 0.24 || Math.abs(b) < 0.24 ? 0xf1e3c4 : 0xa0582a;
-    }
-    case 'cow':
-      return Math.sin(z * 5.5 + 1.2) * Math.sin(y * 7 + x * 4) > 0.22 ? 0x161616 : base;
-    case 'pinto':
-      return Math.sin(z * 4 + 0.4) * Math.sin(y * 5 - x * 3) > 0.3 ? 0xf5f1e8 : base;
-    case 'tabby':
-      return Math.sin(z * 30 + y * 6) > 0.5 ? 0x5b3a1e : base;
-    default:
-      return base;
-  }
-}
-
-function buildQuadruped(def: QuadDef): THREE.BufferGeometry {
-  const b = new PartBuilder();
-  const hipY = def.leg;
-  const tilt = def.bodyTilt ?? 0;
-  const bodyY = hipY + def.bodyH * 0.38;
-  const bodyCol = (x: number, y: number, z: number) => {
-    const under = y < bodyY - def.bodyH * 0.25;
-    return patternColor(def, under ? def.colors.belly : def.colors.body, x, y, z);
-  };
-  // body
-  if (def.wool) {
-    b.add(SPHERE_LO, [0, bodyY, 0], [def.bodyW * 0.6, def.bodyH * 0.62, def.len * 0.56], [tilt, 0, 0], def.wool);
-  } else {
-    b.add(SPHERE, [0, bodyY, 0], [def.bodyW * 0.5, def.bodyH * 0.5, def.len * 0.5], [tilt, 0, 0], bodyCol);
-  }
-  if (def.hump) {
-    const hs = def.hump === 2 ? [-0.18, 0.12] : [-0.02];
-    for (const hz of hs) b.add(SPHERE, [0, bodyY + def.bodyH * 0.45, hz * def.len], [def.bodyW * 0.3, def.bodyH * 0.42, def.len * 0.18], [0, 0, 0], def.colors.body);
-  }
-  // legs (pivot at the hip / shoulder)
-  const lx = def.bodyW * 0.3;
-  const lzF = def.len * 0.32;
-  const lzB = -def.len * 0.32;
-  const legs: Array<[number, number, number]> = def.biped
-    ? [
-        [-lx * 0.7, lzB * 0.2, PART_FL],
-        [lx * 0.7, lzB * 0.2, PART_FR],
-      ]
-    : [
-        [-lx, lzF, PART_FL],
-        [lx, lzF, PART_FR],
-        [-lx, lzB, PART_BL],
-        [lx, lzB, PART_BR],
-      ];
-  for (const [x, z, part] of legs) {
-    const piv: [number, number, number] = [x, hipY + def.bodyH * 0.15, z];
-    const legCol = (_x: number, y: number) =>
-      y < def.leg * 0.12
-        ? def.colors.hoof
-        : def.pattern === 'zebra'
-          ? Math.sin(y * 34) > 0.1
-            ? 0x141414
-            : 0xf4f3ee
-          : def.colors.leg;
-    b.add(CYL, [x, hipY + def.bodyH * 0.15, z], [def.legW, def.leg + def.bodyH * 0.15, def.legW], [0, 0, 0], legCol, part, piv);
-    // upper thigh
-    b.add(SPHERE_LO, [x, hipY + def.bodyH * 0.1, z], [def.legW * 1.7, def.bodyH * 0.32, def.legW * 2.1], [0, 0, 0], part === PART_FL || part === PART_FR ? def.colors.body : def.colors.body, part, piv);
-  }
-  // neck + head (pivot at the neck root)
-  const neckRoot: [number, number, number] = [0, bodyY + def.bodyH * 0.18, def.len * 0.42];
-  const nDirY = Math.sin(def.neckTilt);
-  const nDirZ = Math.cos(def.neckTilt);
-  const neckEnd: [number, number, number] = [0, neckRoot[1] + nDirY * def.neck, neckRoot[2] + nDirZ * def.neck];
-  if (def.neck > 0.05) {
-    const mid: [number, number, number] = [0, (neckRoot[1] + neckEnd[1]) / 2, (neckRoot[2] + neckEnd[2]) / 2];
-    const nw = Math.max(def.head[0] * 0.55, def.bodyW * 0.22);
-    b.add(SPHERE, mid, [nw, def.neck * 0.55, nw * 1.1], [Math.PI / 2 - def.neckTilt, 0, 0], (x, y, z) => patternColor(def, def.colors.body, x, y, z), PART_HEAD, neckRoot);
-  }
-  if (def.mane !== undefined) {
-    b.add(SPHERE_LO, [0, neckRoot[1] + 0.05 * def.len, neckRoot[2] + 0.04], [def.bodyW * 0.62, def.bodyH * 0.72, def.len * 0.2], [0, 0, 0], def.mane, PART_HEAD, neckRoot);
-  }
-  const [hw, hh, hl] = def.head;
-  const headC: [number, number, number] = [0, neckEnd[1] + hh * 0.2, neckEnd[2] + hl * 0.3];
-  b.add(SPHERE, headC, [hw * 0.5, hh * 0.5, hl * 0.5], [0.25, 0, 0], (x, y, z) => patternColor(def, def.colors.head, x, y, z), PART_HEAD, neckRoot);
-  if (def.snout) {
-    b.add(SPHERE_LO, [0, headC[1] - hh * 0.12, headC[2] + hl * 0.42], [hw * 0.32, hh * 0.3, hl * def.snout], [0, 0, 0], def.colors.head, PART_HEAD, neckRoot);
-    b.add(SPHERE_LO, [0, headC[1] - hh * 0.05, headC[2] + hl * (0.42 + def.snout * 0.9)], [hw * 0.12, hh * 0.1, hw * 0.06], [0, 0, 0], 0x161616, PART_HEAD, neckRoot);
-  }
-  // eyes
-  for (const s of [-1, 1]) {
-    b.add(SPHERE_LO, [s * hw * 0.42, headC[1] + hh * 0.12, headC[2] + hl * 0.18], [hw * 0.07, hw * 0.07, hw * 0.07], [0, 0, 0], 0x0b0b0b, PART_HEAD, neckRoot);
-  }
-  // ears
-  if (def.ears) {
-    for (const s of [-1, 1]) {
-      const ex = s * hw * 0.38;
-      const ey = headC[1] + hh * 0.42;
-      const ez = headC[2] - hl * 0.15;
-      if (def.ears === 'big') {
-        b.add(SPHERE_LO, [s * hw * 0.75, headC[1] + hh * 0.05, headC[2] - hl * 0.25], [hw * 0.08, hh * 0.85, hl * 0.55], [0, s * 0.3, 0], def.colors.head, PART_HEAD, neckRoot);
-      } else if (def.ears === 'floppy') {
-        b.add(SPHERE_LO, [s * hw * 0.52, headC[1] + hh * 0.1, ez], [hw * 0.12, hh * 0.38, hl * 0.18], [0, 0, s * 0.3], def.colors.leg, PART_HEAD, neckRoot);
-      } else if (def.ears === 'long') {
-        b.add(CONE, [ex, ey, ez], [hw * 0.12, hh * 1.4, hw * 0.08], [0, 0, s * -0.15], def.colors.head, PART_HEAD, neckRoot);
-      } else {
-        const tall = def.ears === 'round' ? 0.22 : 0.42;
-        b.add(CONE, [ex, ey, ez], [hw * 0.16, hh * tall, hw * 0.1], [0, 0, s * -0.3], def.colors.head, PART_HEAD, neckRoot);
-      }
-    }
-  }
-  // horns / antlers
-  const hornCol = 0xd6cbb1;
-  if (def.horns === 'antlers' || def.horns === 'palmate') {
-    for (const s of [-1, 1]) {
-      const base: [number, number, number] = [s * hw * 0.3, headC[1] + hh * 0.45, headC[2] - hl * 0.1];
-      b.add(CONE, base, [0.03, hh * 1.4, 0.03], [-0.3, 0, s * -0.55], 0x8b6b4a, PART_HEAD, neckRoot);
-      if (def.horns === 'palmate') {
-        b.add(SPHERE_LO, [base[0] + s * hh * 0.7, base[1] + hh * 0.85, base[2] - 0.05], [hh * 0.55, hh * 0.08, hh * 0.35], [0, 0, s * 0.3], 0x9c7a55, PART_HEAD, neckRoot);
-      } else {
-        for (let k = 0; k < 3; k++) {
-          b.add(CONE, [base[0] + s * hh * (0.25 + k * 0.25), base[1] + hh * (0.45 + k * 0.28), base[2] - 0.04], [0.02, hh * 0.55, 0.02], [-0.6 + k * 0.15, 0, s * -0.15], 0x8b6b4a, PART_HEAD, neckRoot);
-        }
-      }
-    }
-  } else if (def.horns === 'curved' || def.horns === 'short') {
-    for (const s of [-1, 1]) {
-      const len = def.horns === 'curved' ? hh * 1.1 : hh * 0.45;
-      b.add(CONE, [s * hw * 0.3, headC[1] + hh * 0.4, headC[2] - hl * 0.15], [hw * 0.08, len, hw * 0.08], [def.horns === 'curved' ? -0.9 : -0.2, 0, s * -0.45], hornCol, PART_HEAD, neckRoot);
-    }
-  } else if (def.horns === 'ossicones') {
-    for (const s of [-1, 1]) {
-      b.add(CYL, [s * hw * 0.2, headC[1] + hh * 0.95, headC[2] - hl * 0.2], [hw * 0.07, hh * 0.5, hw * 0.07], [0, 0, 0], 0x5b3a1e, PART_HEAD, neckRoot);
-    }
-  } else if (def.horns === 'tusks') {
-    for (const s of [-1, 1]) {
-      b.add(CONE, [s * hw * 0.22, headC[1] - hh * 0.35, headC[2] + hl * 0.35], [hw * 0.06, hh * 0.9, hw * 0.06], [2.0, 0, 0], 0xf4efe1, PART_HEAD, neckRoot);
-    }
-  }
-  if (def.trunk) {
-    b.add(CYL, [0, headC[1] - hh * 0.05, headC[2] + hl * 0.42], [hw * 0.16, def.leg * 1.05, hw * 0.16], [-0.12, 0, 0], def.colors.head, PART_HEAD, neckRoot);
-  }
-  // tail
-  if (def.tail) {
-    const root: [number, number, number] = [0, bodyY + def.bodyH * 0.15, -def.len * 0.48];
-    const tl =
-      def.tail === 'long' ? def.leg * 0.85 : def.tail === 'tuft' ? def.leg * 0.75 : def.tail === 'thick' ? def.len * 0.75 : def.tail === 'bushy' ? def.len * 0.45 : def.tail === 'curly' ? 0.12 : def.len * 0.12;
-    const tilt2 = def.tail === 'thick' ? -1.15 : def.tail === 'bushy' ? -0.9 : def.tail === 'curly' ? -2.4 : -0.25;
-    const tw = def.tail === 'thick' ? def.bodyW * 0.18 : def.tail === 'bushy' ? def.bodyW * 0.16 : Math.max(0.02, def.legW * 0.35);
-    b.add(CYL, root, [tw, tl, tw], [tilt2, 0, 0], def.tail === 'long' ? (def.mane ?? def.colors.body) : def.colors.body, PART_TAIL, root);
-    if (def.tail === 'tuft') {
-      const ty = root[1] - Math.cos(tilt2) * tl;
-      const tz = root[2] - Math.sin(-tilt2) * tl;
-      b.add(SPHERE_LO, [0, ty, tz], [tw * 2.4, tw * 3.5, tw * 2.4], [0, 0, 0], 0x3b2414, PART_TAIL, root);
-    }
-  }
-  return b.build();
-}
-
-function buildBird(colors: { body: number; wing: number; beak: number; head?: number }, span: number): THREE.BufferGeometry {
-  const b = new PartBuilder();
-  const L = span * 0.45;
-  b.add(SPHERE, [0, 0, 0], [L * 0.22, L * 0.2, L * 0.5], [0, 0, 0], colors.body);
-  b.add(SPHERE_LO, [0, L * 0.1, L * 0.48], [L * 0.16, L * 0.16, L * 0.18], [0, 0, 0], colors.head ?? colors.body);
-  b.add(CONE, [0, L * 0.08, L * 0.62], [L * 0.05, L * 0.2, L * 0.05], [Math.PI / 2, 0, 0], colors.beak);
-  b.add(BOX, [0, 0, -L * 0.55], [L * 0.38, L * 0.03, L * 0.3], [0, 0, 0], colors.wing, PART_TAIL, [0, 0, -L * 0.4]);
-  for (const s of [-1, 1]) {
-    const part = s < 0 ? PART_WING_L : PART_WING_R;
-    const piv: [number, number, number] = [s * L * 0.15, L * 0.05, 0.02];
-    b.add(BOX, [s * (L * 0.15 + span * 0.25), L * 0.05, 0], [span * 0.5, L * 0.03, L * 0.42], [0, 0, 0], colors.wing, part, piv);
-    b.add(BOX, [s * (L * 0.15 + span * 0.46), L * 0.05, -L * 0.06], [span * 0.12, L * 0.025, L * 0.3], [0, s * 0.3, 0], 0x1a1a1a, part, piv);
-  }
-  return b.build();
-}
+// ------------------------------------------------------------------ geometry: see animalMesh.ts
 
 // ------------------------------------------------------------------ species table
 
 interface SpeciesInfo {
-  geo: () => THREE.BufferGeometry;
+  geo: () => (detail: number) => THREE.BufferGeometry;
   walk: number; // m/s
   run: number;
   stride: number; // metres per leg cycle
@@ -342,48 +65,55 @@ interface SpeciesInfo {
 
 const C = (body: number, belly: number, leg: number, head: number, hoof = 0x2b2118) => ({ body, belly, leg, head, hoof });
 
+const animal = (d: AnimalDef) => (detail: number) => buildAnimal(d, detail);
+
 const SPECIES: Record<Species, SpeciesInfo> = {
-  cow: { geo: () => buildQuadruped({ len: 2.2, bodyH: 1.0, bodyW: 0.85, leg: 0.8, legW: 0.11, neck: 0.4, neckTilt: 0.35, head: [0.38, 0.4, 0.58], colors: C(0xf2efe8, 0xe9e2d6, 0xe8e2d6, 0xf0ece4), pattern: 'cow', tail: 'tuft', ears: 'floppy', horns: 'short', snout: 0.25 }), walk: 0.9, run: 4, stride: 1.4, gait: 'trot', shy: 0, height: 1.5 },
-  sheep: { geo: () => buildQuadruped({ len: 1.2, bodyH: 0.7, bodyW: 0.6, leg: 0.42, legW: 0.06, neck: 0.18, neckTilt: 0.6, head: [0.22, 0.26, 0.34], colors: C(0xece6d8, 0xe2dccd, 0x2a2622, 0x2a2622, 0x111111), wool: 0xece6d8, tail: 'short', ears: 'floppy' }), walk: 0.8, run: 3.5, stride: 0.8, gait: 'trot', shy: 6, height: 0.9 },
-  goat: { geo: () => buildQuadruped({ len: 1.1, bodyH: 0.55, bodyW: 0.42, leg: 0.5, legW: 0.05, neck: 0.32, neckTilt: 0.9, head: [0.18, 0.22, 0.34], colors: C(0xd8c7a8, 0xc9b693, 0xbfae8f, 0xcdbb98), pattern: 'pinto', tail: 'short', ears: 'floppy', horns: 'curved' }), walk: 0.9, run: 4, stride: 0.8, gait: 'trot', shy: 5, height: 0.9 },
-  horse: { geo: () => buildQuadruped({ len: 2.1, bodyH: 0.85, bodyW: 0.62, leg: 1.0, legW: 0.08, neck: 0.85, neckTilt: 0.9, head: [0.26, 0.3, 0.68], colors: C(0x6b3f22, 0x5e371e, 0x3a2414, 0x6b3f22, 0x1c120a), mane: 0x1e140d, tail: 'long', ears: 'pointy' }), walk: 1.3, run: 9, stride: 1.8, gait: 'trot', shy: 9, height: 1.7 },
-  pig: { geo: () => buildQuadruped({ len: 1.3, bodyH: 0.7, bodyW: 0.62, leg: 0.32, legW: 0.07, neck: 0.05, neckTilt: 0.1, head: [0.4, 0.38, 0.38], colors: C(0xf0b4a6, 0xe8a597, 0xe8a597, 0xf0b4a6, 0x5b3a2e), tail: 'curly', ears: 'floppy', snout: 0.3 }), walk: 0.6, run: 3, stride: 0.6, gait: 'trot', shy: 4, height: 0.8 },
-  chicken: { geo: () => buildQuadruped({ len: 0.36, bodyH: 0.3, bodyW: 0.24, leg: 0.16, legW: 0.015, neck: 0.12, neckTilt: 1.2, head: [0.1, 0.12, 0.12], colors: C(0xb8642a, 0xa9572a, 0xe8a13a, 0xc4472a, 0xe8a13a), tail: 'bushy', biped: true, snout: 0.25 }), walk: 0.5, run: 2.5, stride: 0.2, gait: 'biped', shy: 3, height: 0.45 },
-  dog: { geo: () => buildQuadruped({ len: 0.9, bodyH: 0.4, bodyW: 0.32, leg: 0.42, legW: 0.045, neck: 0.22, neckTilt: 0.8, head: [0.2, 0.2, 0.26], colors: C(0xa8743e, 0xd9b98a, 0x9a6a38, 0xa8743e, 0x2b1d12), tail: 'bushy', ears: 'floppy', snout: 0.35 }), walk: 1.3, run: 6, stride: 0.75, gait: 'trot', shy: 0, height: 0.7 },
-  cat: { geo: () => buildQuadruped({ len: 0.48, bodyH: 0.24, bodyW: 0.18, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.13, 0.12, 0.12], colors: C(0x9a6b3e, 0xd8c1a0, 0x8a5e35, 0x9a6b3e, 0x2b1d12), pattern: 'tabby', tail: 'long', ears: 'pointy' }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 4, height: 0.35 },
-  husky: { geo: () => buildQuadruped({ len: 1.0, bodyH: 0.44, bodyW: 0.34, leg: 0.48, legW: 0.05, neck: 0.24, neckTilt: 0.8, head: [0.21, 0.2, 0.28], colors: C(0x6b7280, 0xf3f4f6, 0x9ca3af, 0x6b7280, 0x1f2937), tail: 'bushy', ears: 'pointy', snout: 0.35 }), walk: 1.4, run: 7, stride: 0.8, gait: 'trot', shy: 0, height: 0.75 },
-  blackLab: { geo: () => buildQuadruped({ len: 1.0, bodyH: 0.44, bodyW: 0.36, leg: 0.46, legW: 0.05, neck: 0.22, neckTilt: 0.8, head: [0.22, 0.21, 0.28], colors: C(0x1c1917, 0x292524, 0x1c1917, 0x1c1917, 0x0c0a09), tail: 'long', ears: 'floppy', snout: 0.35 }), walk: 1.3, run: 6.5, stride: 0.8, gait: 'trot', shy: 0, height: 0.75 },
-  terrier: { geo: () => buildQuadruped({ len: 0.55, bodyH: 0.26, bodyW: 0.22, leg: 0.24, legW: 0.035, neck: 0.12, neckTilt: 0.9, head: [0.15, 0.15, 0.17], colors: C(0xf5f5f4, 0xfafaf9, 0xe7e5e4, 0xb45309, 0x1c1917), tail: 'short', ears: 'pointy', snout: 0.3 }), walk: 1.0, run: 5, stride: 0.45, gait: 'trot', shy: 0, height: 0.42 },
-  dalmatian: { geo: () => buildQuadruped({ len: 1.05, bodyH: 0.44, bodyW: 0.32, leg: 0.5, legW: 0.045, neck: 0.24, neckTilt: 0.8, head: [0.2, 0.2, 0.28], colors: C(0xfafaf9, 0xfafaf9, 0xf5f5f4, 0xfafaf9, 0x1c1917), pattern: 'cow', tail: 'long', ears: 'floppy', snout: 0.35 }), walk: 1.4, run: 7, stride: 0.85, gait: 'trot', shy: 0, height: 0.78 },
-  gingerCat: { geo: () => buildQuadruped({ len: 0.5, bodyH: 0.25, bodyW: 0.19, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.14, 0.12, 0.12], colors: C(0xd97706, 0xfde68a, 0xc2410c, 0xd97706, 0x431407), pattern: 'tabby', tail: 'long', ears: 'pointy' }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 0, height: 0.35 },
-  blackCat: { geo: () => buildQuadruped({ len: 0.48, bodyH: 0.24, bodyW: 0.18, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.13, 0.12, 0.12], colors: C(0x18181b, 0x27272a, 0x18181b, 0x18181b, 0x09090b), tail: 'long', ears: 'pointy' }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 0, height: 0.35 },
-  tortoise: { geo: () => buildQuadruped({ len: 0.7, bodyH: 0.34, bodyW: 0.55, leg: 0.12, legW: 0.07, neck: 0.12, neckTilt: 0.3, head: [0.12, 0.12, 0.16], colors: C(0x57534e, 0x78716c, 0x84cc16, 0x65a30d, 0x3f6212), hump: 1, tail: 'short' }), walk: 0.18, run: 0.35, stride: 0.2, gait: 'trot', shy: 0, height: 0.4 },
-  deer: { geo: () => buildQuadruped({ len: 1.5, bodyH: 0.62, bodyW: 0.42, leg: 0.85, legW: 0.045, neck: 0.55, neckTilt: 1.0, head: [0.2, 0.22, 0.38], colors: C(0x9c6a3d, 0xe8dcc4, 0x8a5c33, 0x9c6a3d), tail: 'short', ears: 'pointy', horns: 'antlers' }), walk: 1.0, run: 11, stride: 1.3, gait: 'trot', shy: 22, height: 1.4 },
-  moose: { geo: () => buildQuadruped({ len: 2.6, bodyH: 1.1, bodyW: 0.8, leg: 1.3, legW: 0.09, neck: 0.5, neckTilt: 0.5, head: [0.34, 0.42, 0.78], colors: C(0x3b2a1e, 0x2f2218, 0x5c4a3a, 0x3b2a1e), tail: 'short', ears: 'pointy', horns: 'palmate' }), walk: 1.1, run: 9, stride: 2, gait: 'trot', shy: 16, height: 2.2 },
-  bear: { geo: () => buildQuadruped({ len: 1.9, bodyH: 1.0, bodyW: 0.95, leg: 0.6, legW: 0.15, neck: 0.25, neckTilt: 0.3, head: [0.5, 0.46, 0.55], colors: C(0x4a3020, 0x3e2819, 0x3a2418, 0x4a3020, 0x1a110b), tail: 'short', ears: 'round', snout: 0.32 }), walk: 0.9, run: 8, stride: 1.2, gait: 'trot', shy: 0, height: 1.4 },
-  polarBear: { geo: () => buildQuadruped({ len: 2.2, bodyH: 1.0, bodyW: 0.95, leg: 0.7, legW: 0.16, neck: 0.4, neckTilt: 0.25, head: [0.45, 0.42, 0.6], colors: C(0xf3f0e6, 0xe9e5d8, 0xece8dc, 0xf3f0e6, 0x2a2a2a), tail: 'short', ears: 'round', snout: 0.32 }), walk: 0.9, run: 7, stride: 1.3, gait: 'trot', shy: 0, height: 1.5 },
-  fox: { geo: () => buildQuadruped({ len: 0.75, bodyH: 0.3, bodyW: 0.24, leg: 0.34, legW: 0.03, neck: 0.16, neckTilt: 0.6, head: [0.17, 0.16, 0.26], colors: C(0xc4581f, 0xf0e6d8, 0x2b1d12, 0xc4581f), tail: 'bushy', ears: 'pointy', snout: 0.35 }), walk: 1, run: 8, stride: 0.6, gait: 'trot', shy: 18, height: 0.5 },
-  rabbit: { geo: () => buildQuadruped({ len: 0.36, bodyH: 0.26, bodyW: 0.22, leg: 0.1, legW: 0.03, neck: 0.05, neckTilt: 0.8, head: [0.13, 0.13, 0.16], colors: C(0x8b7355, 0xd6c8b4, 0x7a6448, 0x8b7355), tail: 'short', ears: 'long' }), walk: 0.6, run: 7, stride: 0.5, gait: 'hop', shy: 12, height: 0.35 },
-  zebra: { geo: () => buildQuadruped({ len: 2.0, bodyH: 0.8, bodyW: 0.56, leg: 0.9, legW: 0.07, neck: 0.75, neckTilt: 0.85, head: [0.24, 0.28, 0.6], colors: C(0xf2f2ee, 0xf2f2ee, 0xf2f2ee, 0xf2f2ee, 0x111111), pattern: 'zebra', mane: 0x161616, tail: 'tuft', ears: 'pointy' }), walk: 1.2, run: 10, stride: 1.7, gait: 'trot', shy: 20, height: 1.5 },
-  giraffe: { geo: () => buildQuadruped({ len: 2.2, bodyH: 0.9, bodyW: 0.6, leg: 1.85, legW: 0.07, neck: 2.2, neckTilt: 1.15, head: [0.24, 0.28, 0.6], colors: C(0xe8c48a, 0xf1e3c4, 0xf1e3c4, 0xd9a868), pattern: 'giraffe', tail: 'tuft', ears: 'pointy', horns: 'ossicones' }), walk: 1.0, run: 9, stride: 2.4, gait: 'trot', shy: 16, height: 5 },
-  elephant: { geo: () => buildQuadruped({ len: 3.6, bodyH: 2.0, bodyW: 1.7, leg: 1.4, legW: 0.3, neck: 0.25, neckTilt: 0.3, head: [0.95, 1.05, 0.95], colors: C(0x7d7670, 0x6e6863, 0x7a736d, 0x7d7670, 0x5a5550), tail: 'tuft', ears: 'big', horns: 'tusks', trunk: true }), walk: 1.0, run: 5, stride: 2.2, gait: 'trot', shy: 0, height: 3.2 },
-  lion: { geo: () => buildQuadruped({ len: 1.8, bodyH: 0.7, bodyW: 0.55, leg: 0.6, legW: 0.08, neck: 0.25, neckTilt: 0.45, head: [0.36, 0.36, 0.44], colors: C(0xc9a063, 0xe0c494, 0xc39a5d, 0xc9a063), mane: 0x7a4a1f, tail: 'tuft', ears: 'round', snout: 0.3 }), walk: 1.0, run: 13, stride: 1.4, gait: 'trot', shy: 0, height: 1.2 },
-  antelope: { geo: () => buildQuadruped({ len: 1.3, bodyH: 0.55, bodyW: 0.36, leg: 0.8, legW: 0.035, neck: 0.42, neckTilt: 1.0, head: [0.16, 0.2, 0.32], colors: C(0xb77a3e, 0xf3ece0, 0xa86f39, 0xb77a3e), tail: 'short', ears: 'pointy', horns: 'curved' }), walk: 1.1, run: 14, stride: 1.4, gait: 'trot', shy: 24, height: 1.2 },
-  camel: { geo: () => buildQuadruped({ len: 2.4, bodyH: 0.95, bodyW: 0.7, leg: 1.35, legW: 0.08, neck: 0.95, neckTilt: 0.55, head: [0.28, 0.3, 0.55], colors: C(0xc8a06a, 0xbf9660, 0xc39b66, 0xc8a06a, 0x6b5638), hump: 1, tail: 'tuft', ears: 'round' }), walk: 1.1, run: 6, stride: 2, gait: 'trot', shy: 0, height: 2.2 },
-  kangaroo: { geo: () => buildQuadruped({ len: 1.0, bodyH: 0.75, bodyW: 0.45, leg: 0.45, legW: 0.08, neck: 0.3, neckTilt: 1.3, head: [0.2, 0.22, 0.3], colors: C(0xa8683f, 0xd6b48c, 0x985c36, 0xa8683f), tail: 'thick', ears: 'long', biped: true, bodyTilt: -0.7 }), walk: 1.2, run: 12, stride: 2.5, gait: 'hop', shy: 18, height: 1.5 },
-  reindeer: { geo: () => buildQuadruped({ len: 1.7, bodyH: 0.72, bodyW: 0.52, leg: 0.85, legW: 0.06, neck: 0.5, neckTilt: 0.85, head: [0.22, 0.26, 0.42], colors: C(0x7a6450, 0xe8e0d2, 0x5c4a3a, 0x8b7560), tail: 'short', ears: 'pointy', horns: 'antlers' }), walk: 1.0, run: 10, stride: 1.4, gait: 'trot', shy: 14, height: 1.5 },
-  boar: { geo: () => buildQuadruped({ len: 1.3, bodyH: 0.7, bodyW: 0.5, leg: 0.4, legW: 0.07, neck: 0.05, neckTilt: 0.1, head: [0.32, 0.36, 0.48], colors: C(0x3b2e24, 0x30251d, 0x2b211a, 0x3b2e24), tail: 'short', ears: 'pointy', horns: 'tusks', snout: 0.3 }), walk: 0.8, run: 8, stride: 0.8, gait: 'trot', shy: 14, height: 0.9 },
-  llama: { geo: () => buildQuadruped({ len: 1.5, bodyH: 0.75, bodyW: 0.55, leg: 0.85, legW: 0.07, neck: 0.85, neckTilt: 1.25, head: [0.2, 0.24, 0.36], colors: C(0xe9e0d0, 0xe0d6c4, 0xd8ccb8, 0xe9e0d0), wool: 0xe6dccb, tail: 'short', ears: 'long' }), walk: 1.0, run: 6, stride: 1.2, gait: 'trot', shy: 8, height: 1.8 },
-  ostrich: { geo: () => buildQuadruped({ len: 1.1, bodyH: 0.8, bodyW: 0.7, leg: 1.1, legW: 0.05, neck: 0.95, neckTilt: 1.4, head: [0.12, 0.12, 0.2], colors: C(0x1d1a18, 0x1d1a18, 0xe0b8a0, 0xc9a48d, 0xc9a48d), tail: 'bushy', biped: true, snout: 0.4 }), walk: 1.3, run: 14, stride: 2, gait: 'biped', shy: 22, height: 2.4 },
-  penguin: { geo: () => buildQuadruped({ len: 0.45, bodyH: 0.75, bodyW: 0.38, leg: 0.06, legW: 0.05, neck: 0.05, neckTilt: 1.5, head: [0.2, 0.2, 0.2], colors: C(0x15171a, 0xf4f4f0, 0xe8a13a, 0x15171a, 0xe8a13a), biped: true, bodyTilt: -1.35, snout: 0.35 }), walk: 0.35, run: 0.9, stride: 0.14, gait: 'biped', shy: 3, height: 0.8 },
-  monkey: { geo: () => buildQuadruped({ len: 0.6, bodyH: 0.4, bodyW: 0.3, leg: 0.32, legW: 0.04, neck: 0.1, neckTilt: 0.9, head: [0.2, 0.2, 0.18], colors: C(0x5b4632, 0x8a7258, 0x4a3828, 0xc9a88a), tail: 'long', ears: 'round' }), walk: 0.9, run: 6, stride: 0.5, gait: 'trot', shy: 8, height: 0.6 },
-  coyote: { geo: () => buildQuadruped({ len: 1.0, bodyH: 0.38, bodyW: 0.3, leg: 0.48, legW: 0.04, neck: 0.2, neckTilt: 0.55, head: [0.2, 0.2, 0.3], colors: C(0x9c8463, 0xd6c4a6, 0x8a7457, 0x9c8463), tail: 'bushy', ears: 'pointy', snout: 0.4 }), walk: 1.1, run: 10, stride: 0.8, gait: 'trot', shy: 20, height: 0.65 },
-  wolf: { geo: () => buildQuadruped({ len: 1.2, bodyH: 0.45, bodyW: 0.34, leg: 0.55, legW: 0.05, neck: 0.22, neckTilt: 0.55, head: [0.22, 0.22, 0.34], colors: C(0x6b6b6b, 0xcfcac0, 0x5a5a5a, 0x7a7a7a), tail: 'bushy', ears: 'pointy', snout: 0.4 }), walk: 1.2, run: 11, stride: 0.95, gait: 'trot', shy: 20, height: 0.8 },
+  cow: { geo: () => animal({ len: 2.2, bodyH: 1.0, bodyW: 0.85, leg: 0.8, legW: 0.11, neck: 0.4, neckTilt: 0.35, head: [0.38, 0.4, 0.58], colors: C(0xf2efe8, 0xe9e2d6, 0xe8e2d6, 0xf0ece4), pattern: 'cow', tail: 'tuft', ears: 'floppy', horns: 'short', snout: 0.25, feet: 'hoof', muzzle: 1.05 }), walk: 0.9, run: 4, stride: 1.4, gait: 'trot', shy: 0, height: 1.5 },
+  sheep: { geo: () => animal({ len: 1.2, bodyH: 0.7, bodyW: 0.6, leg: 0.42, legW: 0.06, neck: 0.18, neckTilt: 0.6, head: [0.22, 0.26, 0.34], colors: C(0xece6d8, 0xe2dccd, 0x2a2622, 0x2a2622, 0x111111), wool: 0xece6d8, tail: 'short', ears: 'floppy', feet: 'hoof' }), walk: 0.8, run: 3.5, stride: 0.8, gait: 'trot', shy: 6, height: 0.9 },
+  goat: { geo: () => animal({ len: 1.1, bodyH: 0.55, bodyW: 0.42, leg: 0.5, legW: 0.05, neck: 0.32, neckTilt: 0.9, head: [0.18, 0.22, 0.34], colors: C(0xd8c7a8, 0xc9b693, 0xbfae8f, 0xcdbb98), pattern: 'pinto', tail: 'short', ears: 'floppy', horns: 'curved', feet: 'hoof' }), walk: 0.9, run: 4, stride: 0.8, gait: 'trot', shy: 5, height: 0.9 },
+  horse: { geo: () => animal({ len: 2.1, bodyH: 0.85, bodyW: 0.62, leg: 1.0, legW: 0.08, neck: 0.85, neckTilt: 0.9, head: [0.26, 0.3, 0.68], colors: C(0x6b3f22, 0x5e371e, 0x3a2414, 0x6b3f22, 0x1c120a), mane: 0x1e140d, tail: 'long', ears: 'pointy', feet: 'hoof', hairTail: true, muzzle: 0.8 }), walk: 1.3, run: 9, stride: 1.8, gait: 'trot', shy: 9, height: 1.7 },
+  pig: { geo: () => animal({ len: 1.3, bodyH: 0.7, bodyW: 0.62, leg: 0.32, legW: 0.07, neck: 0.05, neckTilt: 0.1, head: [0.4, 0.38, 0.38], colors: C(0xf0b4a6, 0xe8a597, 0xe8a597, 0xf0b4a6, 0x5b3a2e), tail: 'curly', ears: 'floppy', snout: 0.3, feet: 'hoof', muzzle: 1.25 }), walk: 0.6, run: 3, stride: 0.6, gait: 'trot', shy: 4, height: 0.8 },
+  chicken: { geo: () => animal({ len: 0.36, bodyH: 0.3, bodyW: 0.24, leg: 0.16, legW: 0.015, neck: 0.12, neckTilt: 1.2, head: [0.1, 0.12, 0.12], colors: C(0xb8642a, 0xa9572a, 0xe8a13a, 0xc4472a, 0xe8a13a), tail: 'bushy', biped: true, snout: 0.25, feet: 'claw', bird: true }), walk: 0.5, run: 2.5, stride: 0.2, gait: 'biped', shy: 3, height: 0.45 },
+  dog: { geo: () => animal({ len: 0.9, bodyH: 0.4, bodyW: 0.32, leg: 0.42, legW: 0.045, neck: 0.22, neckTilt: 0.8, head: [0.2, 0.2, 0.26], colors: C(0xa8743e, 0xd9b98a, 0x9a6a38, 0xa8743e, 0x2b1d12), tail: 'bushy', ears: 'floppy', snout: 0.35, feet: 'paw' }), walk: 1.3, run: 6, stride: 0.75, gait: 'trot', shy: 0, height: 0.7 },
+  cat: { geo: () => animal({ len: 0.48, bodyH: 0.24, bodyW: 0.18, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.13, 0.12, 0.12], colors: C(0x9a6b3e, 0xd8c1a0, 0x8a5e35, 0x9a6b3e, 0x2b1d12), pattern: 'tabby', tail: 'long', ears: 'pointy', feet: 'paw', snout: 0.12 }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 4, height: 0.35 },
+  husky: { geo: () => animal({ len: 1.0, bodyH: 0.44, bodyW: 0.34, leg: 0.48, legW: 0.05, neck: 0.24, neckTilt: 0.8, head: [0.21, 0.2, 0.28], colors: C(0x6b7280, 0xf3f4f6, 0x9ca3af, 0x6b7280, 0x1f2937), tail: 'bushy', ears: 'pointy', snout: 0.35, feet: 'paw' }), walk: 1.4, run: 7, stride: 0.8, gait: 'trot', shy: 0, height: 0.75 },
+  blackLab: { geo: () => animal({ len: 1.0, bodyH: 0.44, bodyW: 0.36, leg: 0.46, legW: 0.05, neck: 0.22, neckTilt: 0.8, head: [0.22, 0.21, 0.28], colors: C(0x1c1917, 0x292524, 0x1c1917, 0x1c1917, 0x0c0a09), tail: 'long', ears: 'floppy', snout: 0.35, feet: 'paw' }), walk: 1.3, run: 6.5, stride: 0.8, gait: 'trot', shy: 0, height: 0.75 },
+  terrier: { geo: () => animal({ len: 0.55, bodyH: 0.26, bodyW: 0.22, leg: 0.24, legW: 0.035, neck: 0.12, neckTilt: 0.9, head: [0.15, 0.15, 0.17], colors: C(0xf5f5f4, 0xfafaf9, 0xe7e5e4, 0xb45309, 0x1c1917), tail: 'short', ears: 'pointy', snout: 0.3, feet: 'paw' }), walk: 1.0, run: 5, stride: 0.45, gait: 'trot', shy: 0, height: 0.42 },
+  dalmatian: { geo: () => animal({ len: 1.05, bodyH: 0.44, bodyW: 0.32, leg: 0.5, legW: 0.045, neck: 0.24, neckTilt: 0.8, head: [0.2, 0.2, 0.28], colors: C(0xfafaf9, 0xfafaf9, 0xf5f5f4, 0xfafaf9, 0x1c1917), tail: 'long', ears: 'floppy', snout: 0.35, feet: 'paw', pattern: 'spots' }), walk: 1.4, run: 7, stride: 0.85, gait: 'trot', shy: 0, height: 0.78 },
+  gingerCat: { geo: () => animal({ len: 0.5, bodyH: 0.25, bodyW: 0.19, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.14, 0.12, 0.12], colors: C(0xd97706, 0xfde68a, 0xc2410c, 0xd97706, 0x431407), pattern: 'tabby', tail: 'long', ears: 'pointy', feet: 'paw', snout: 0.12 }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 0, height: 0.35 },
+  blackCat: { geo: () => animal({ len: 0.48, bodyH: 0.24, bodyW: 0.18, leg: 0.22, legW: 0.025, neck: 0.08, neckTilt: 0.8, head: [0.13, 0.12, 0.12], colors: C(0x18181b, 0x27272a, 0x18181b, 0x18181b, 0x09090b), tail: 'long', ears: 'pointy', feet: 'paw', snout: 0.12 }), walk: 0.6, run: 4, stride: 0.35, gait: 'trot', shy: 0, height: 0.35 },
+  tortoise: { geo: () => animal({ len: 0.7, bodyH: 0.34, bodyW: 0.55, leg: 0.12, legW: 0.07, neck: 0.12, neckTilt: 0.3, head: [0.12, 0.12, 0.16], colors: C(0x57534e, 0x78716c, 0x7c7a52, 0x8a8a5a, 0x4a4a32), tail: 'short', feet: 'pad', shell: true }), walk: 0.18, run: 0.35, stride: 0.2, gait: 'trot', shy: 0, height: 0.4 },
+  deer: { geo: () => animal({ len: 1.5, bodyH: 0.62, bodyW: 0.42, leg: 0.85, legW: 0.045, neck: 0.55, neckTilt: 1.0, head: [0.2, 0.22, 0.38], colors: C(0x9c6a3d, 0xe8dcc4, 0x8a5c33, 0x9c6a3d), tail: 'short', ears: 'pointy', horns: 'antlers', feet: 'hoof' }), walk: 1.0, run: 11, stride: 1.3, gait: 'trot', shy: 22, height: 1.4 },
+  moose: { geo: () => animal({ len: 2.6, bodyH: 1.1, bodyW: 0.8, leg: 1.3, legW: 0.09, neck: 0.5, neckTilt: 0.5, head: [0.34, 0.42, 0.78], colors: C(0x3b2a1e, 0x2f2218, 0x5c4a3a, 0x3b2a1e), tail: 'short', ears: 'pointy', horns: 'palmate', feet: 'hoof', muzzle: 1.0 }), walk: 1.1, run: 9, stride: 2, gait: 'trot', shy: 16, height: 2.2 },
+  bear: { geo: () => animal({ len: 1.9, bodyH: 1.0, bodyW: 0.95, leg: 0.6, legW: 0.15, neck: 0.25, neckTilt: 0.3, head: [0.5, 0.46, 0.55], colors: C(0x4a3020, 0x3e2819, 0x3a2418, 0x4a3020, 0x1a110b), tail: 'short', ears: 'round', snout: 0.32, feet: 'paw' }), walk: 0.9, run: 8, stride: 1.2, gait: 'trot', shy: 0, height: 1.4 },
+  polarBear: { geo: () => animal({ len: 2.2, bodyH: 1.0, bodyW: 0.95, leg: 0.7, legW: 0.16, neck: 0.4, neckTilt: 0.25, head: [0.45, 0.42, 0.6], colors: C(0xf3f0e6, 0xe9e5d8, 0xece8dc, 0xf3f0e6, 0x2a2a2a), tail: 'short', ears: 'round', snout: 0.32, feet: 'paw' }), walk: 0.9, run: 7, stride: 1.3, gait: 'trot', shy: 0, height: 1.5 },
+  fox: { geo: () => animal({ len: 0.75, bodyH: 0.3, bodyW: 0.24, leg: 0.34, legW: 0.03, neck: 0.16, neckTilt: 0.6, head: [0.17, 0.16, 0.26], colors: C(0xc4581f, 0xf0e6d8, 0x2b1d12, 0xc4581f), tail: 'bushy', ears: 'pointy', snout: 0.35, feet: 'paw' }), walk: 1, run: 8, stride: 0.6, gait: 'trot', shy: 18, height: 0.5 },
+  rabbit: { geo: () => animal({ len: 0.36, bodyH: 0.26, bodyW: 0.22, leg: 0.1, legW: 0.03, neck: 0.05, neckTilt: 0.8, head: [0.13, 0.13, 0.16], colors: C(0x8b7355, 0xd6c8b4, 0x7a6448, 0x8b7355), tail: 'short', ears: 'long', feet: 'paw', snout: 0.1 }), walk: 0.6, run: 7, stride: 0.5, gait: 'hop', shy: 12, height: 0.35 },
+  zebra: { geo: () => animal({ len: 2.0, bodyH: 0.8, bodyW: 0.56, leg: 0.9, legW: 0.07, neck: 0.75, neckTilt: 0.85, head: [0.24, 0.28, 0.6], colors: C(0xf2f2ee, 0xf2f2ee, 0xf2f2ee, 0xf2f2ee, 0x111111), pattern: 'zebra', mane: 0x161616, tail: 'tuft', ears: 'pointy', feet: 'hoof', muzzle: 0.85 }), walk: 1.2, run: 10, stride: 1.7, gait: 'trot', shy: 20, height: 1.5 },
+  giraffe: { geo: () => animal({ len: 2.2, bodyH: 0.9, bodyW: 0.6, leg: 1.85, legW: 0.07, neck: 2.2, neckTilt: 1.15, head: [0.24, 0.28, 0.6], colors: C(0xe8c48a, 0xf1e3c4, 0xf1e3c4, 0xd9a868), pattern: 'giraffe', tail: 'tuft', ears: 'pointy', horns: 'ossicones', feet: 'hoof' }), walk: 1.0, run: 9, stride: 2.4, gait: 'trot', shy: 16, height: 5 },
+  elephant: { geo: () => animal({ len: 3.6, bodyH: 2.0, bodyW: 1.7, leg: 1.4, legW: 0.3, neck: 0.25, neckTilt: 0.3, head: [0.95, 1.05, 0.95], colors: C(0x7d7670, 0x6e6863, 0x7a736d, 0x7d7670, 0x5a5550), tail: 'tuft', ears: 'big', horns: 'tusks', trunk: true, feet: 'pad' }), walk: 1.0, run: 5, stride: 2.2, gait: 'trot', shy: 0, height: 3.2 },
+  lion: { geo: () => animal({ len: 1.8, bodyH: 0.7, bodyW: 0.55, leg: 0.6, legW: 0.08, neck: 0.25, neckTilt: 0.45, head: [0.36, 0.36, 0.44], colors: C(0xc9a063, 0xe0c494, 0xc39a5d, 0xc9a063), mane: 0x7a4a1f, tail: 'tuft', ears: 'round', snout: 0.3, feet: 'paw', ruff: true }), walk: 1.0, run: 13, stride: 1.4, gait: 'trot', shy: 0, height: 1.2 },
+  antelope: { geo: () => animal({ len: 1.3, bodyH: 0.55, bodyW: 0.36, leg: 0.8, legW: 0.035, neck: 0.42, neckTilt: 1.0, head: [0.16, 0.2, 0.32], colors: C(0xb77a3e, 0xf3ece0, 0xa86f39, 0xb77a3e), tail: 'short', ears: 'pointy', horns: 'curved', feet: 'hoof' }), walk: 1.1, run: 14, stride: 1.4, gait: 'trot', shy: 24, height: 1.2 },
+  camel: { geo: () => animal({ len: 2.4, bodyH: 0.95, bodyW: 0.7, leg: 1.35, legW: 0.08, neck: 0.95, neckTilt: 0.55, head: [0.28, 0.3, 0.55], colors: C(0xc8a06a, 0xbf9660, 0xc39b66, 0xc8a06a, 0x6b5638), hump: 1, tail: 'tuft', ears: 'round', feet: 'hoof', muzzle: 0.8 }), walk: 1.1, run: 6, stride: 2, gait: 'trot', shy: 0, height: 2.2 },
+  kangaroo: { geo: () => animal({ len: 1.0, bodyH: 0.75, bodyW: 0.45, leg: 0.45, legW: 0.08, neck: 0.3, neckTilt: 1.3, head: [0.2, 0.22, 0.3], colors: C(0xa8683f, 0xd6b48c, 0x985c36, 0xa8683f), tail: 'thick', ears: 'long', biped: true, bodyTilt: -0.7, feet: 'paw', snout: 0.2 }), walk: 1.2, run: 12, stride: 2.5, gait: 'hop', shy: 18, height: 1.5 },
+  reindeer: { geo: () => animal({ len: 1.7, bodyH: 0.72, bodyW: 0.52, leg: 0.85, legW: 0.06, neck: 0.5, neckTilt: 0.85, head: [0.22, 0.26, 0.42], colors: C(0x7a6450, 0xe8e0d2, 0x5c4a3a, 0x8b7560), tail: 'short', ears: 'pointy', horns: 'antlers', feet: 'hoof' }), walk: 1.0, run: 10, stride: 1.4, gait: 'trot', shy: 14, height: 1.5 },
+  boar: { geo: () => animal({ len: 1.3, bodyH: 0.7, bodyW: 0.5, leg: 0.4, legW: 0.07, neck: 0.05, neckTilt: 0.1, head: [0.32, 0.36, 0.48], colors: C(0x3b2e24, 0x30251d, 0x2b211a, 0x3b2e24), tail: 'short', ears: 'pointy', horns: 'tusks', snout: 0.3, feet: 'hoof', muzzle: 1.25 }), walk: 0.8, run: 8, stride: 0.8, gait: 'trot', shy: 14, height: 0.9 },
+  llama: { geo: () => animal({ len: 1.5, bodyH: 0.75, bodyW: 0.55, leg: 0.85, legW: 0.07, neck: 0.85, neckTilt: 1.25, head: [0.2, 0.24, 0.36], colors: C(0xe9e0d0, 0xe0d6c4, 0xd8ccb8, 0xe9e0d0), wool: 0xe6dccb, tail: 'short', ears: 'long', feet: 'hoof' }), walk: 1.0, run: 6, stride: 1.2, gait: 'trot', shy: 8, height: 1.8 },
+  ostrich: { geo: () => animal({ len: 1.1, bodyH: 0.8, bodyW: 0.7, leg: 1.1, legW: 0.05, neck: 0.95, neckTilt: 1.4, head: [0.12, 0.12, 0.2], colors: C(0x1d1a18, 0x1d1a18, 0xe0b8a0, 0xc9a48d, 0xc9a48d), tail: 'bushy', biped: true, snout: 0.4, feet: 'claw', bird: true }), walk: 1.3, run: 14, stride: 2, gait: 'biped', shy: 22, height: 2.4 },
+  penguin: { geo: () => animal({ len: 0.72, bodyH: 0.42, bodyW: 0.4, leg: 0.06, legW: 0.05, neck: 0.05, neckTilt: 1.5, head: [0.2, 0.2, 0.2], colors: C(0x15171a, 0xf4f4f0, 0xe8a13a, 0x15171a, 0xe8a13a), biped: true, bodyTilt: -1.35, snout: 0.35, feet: 'claw', bird: true }), walk: 0.35, run: 0.9, stride: 0.14, gait: 'biped', shy: 3, height: 0.8 },
+  monkey: { geo: () => animal({ len: 0.6, bodyH: 0.4, bodyW: 0.3, leg: 0.32, legW: 0.04, neck: 0.1, neckTilt: 0.9, head: [0.2, 0.2, 0.18], colors: C(0x5b4632, 0x8a7258, 0x4a3828, 0xc9a88a), tail: 'long', ears: 'round', feet: 'paw', snout: 0.1 }), walk: 0.9, run: 6, stride: 0.5, gait: 'trot', shy: 8, height: 0.6 },
+  coyote: { geo: () => animal({ len: 1.0, bodyH: 0.38, bodyW: 0.3, leg: 0.48, legW: 0.04, neck: 0.2, neckTilt: 0.55, head: [0.2, 0.2, 0.3], colors: C(0x9c8463, 0xd6c4a6, 0x8a7457, 0x9c8463), tail: 'bushy', ears: 'pointy', snout: 0.4, feet: 'paw' }), walk: 1.1, run: 10, stride: 0.8, gait: 'trot', shy: 20, height: 0.65 },
+  wolf: { geo: () => animal({ len: 1.2, bodyH: 0.45, bodyW: 0.34, leg: 0.55, legW: 0.05, neck: 0.22, neckTilt: 0.55, head: [0.22, 0.22, 0.34], colors: C(0x6b6b6b, 0xcfcac0, 0x5a5a5a, 0x7a7a7a), tail: 'bushy', ears: 'pointy', snout: 0.4, feet: 'paw' }), walk: 1.2, run: 11, stride: 0.95, gait: 'trot', shy: 20, height: 0.8 },
 };
 
 // ------------------------------------------------------------------ shared animated material
 
-function patchAnimShader(mat: THREE.MeshStandardMaterial, gait: 'trot' | 'hop' | 'biped' | 'bird') {
+const SPECIES_PATTERN: Partial<Record<Species, string>> = {
+  zebra: 'zebra', giraffe: 'giraffe', cow: 'cow', goat: 'pinto', cat: 'tabby', gingerCat: 'tabby', dalmatian: 'spots',
+};
+const PATTERN_ID: Record<string, number> = { zebra: 1, giraffe: 2, cow: 3, pinto: 4, tabby: 5, spots: 6 };
+
+function patchAnimShader(mat: THREE.MeshStandardMaterial, gait: 'trot' | 'hop' | 'biped' | 'bird', pattern = 0) {
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -391,7 +121,13 @@ function patchAnimShader(mat: THREE.MeshStandardMaterial, gait: 'trot' | 'hop' |
         `#include <common>
 attribute float aPart;
 attribute vec3 aPivot;
+attribute float aWeight;
+attribute vec4 aKnee;
+attribute float aPat;
 attribute vec4 aAnim; // x: leg phase, y: swing, z: head pitch, w: tail / wing phase
+varying vec3 vFurPos;
+varying float vPat;
+varying float vUpN;
 mat3 rotX(float a) { float c = cos(a); float s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 rotY(float a) { float c = cos(a); float s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
 mat3 rotZ(float a) { float c = cos(a); float s = sin(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }
@@ -400,31 +136,89 @@ mat3 rotZ(float a) { float c = cos(a); float s = sin(a); return mat3(c, s, 0.0, 
       .replace(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
-mat3 animR = mat3(1.0);
 int part = int(aPart + 0.5);
 float ph = aAnim.x;
+float ang = 0.0;
+float kneeA = 0.0;
+int axis = 0;
 ${
   gait === 'bird'
-    ? `if (part == 7) animR = rotZ(sin(aAnim.w) * aAnim.y);
-else if (part == 8) animR = rotZ(-sin(aAnim.w) * aAnim.y);
-else if (part == 6) animR = rotX(sin(aAnim.w * 0.5) * 0.15);`
+    ? `if (part == 7) { ang = sin(aAnim.w) * aAnim.y; axis = 2; }
+else if (part == 8) { ang = -sin(aAnim.w) * aAnim.y; axis = 2; }
+else if (part == 6) { ang = sin(aAnim.w * 0.5) * 0.15; }`
     : `float off = ${gait === 'hop' ? '0.0' : '3.14159'};
-if (part == 1) animR = rotX(sin(ph) * aAnim.y);
-else if (part == 2) animR = rotX(sin(ph + off) * aAnim.y);
-else if (part == 3) animR = rotX(sin(ph + off) * aAnim.y${gait === 'hop' ? ' * 1.4' : ''});
-else if (part == 4) animR = rotX(sin(ph) * aAnim.y${gait === 'hop' ? ' * 1.4' : ''});
-else if (part == 5) animR = rotX(aAnim.z + sin(ph * 2.0) * aAnim.y * 0.08);
-else if (part == 6) animR = rotY(sin(aAnim.w) * 0.35);`
+float hopK = ${gait === 'hop' ? '1.4' : '1.0'};
+if (part == 1) { ang = sin(ph) * aAnim.y; kneeA = max(0.0, cos(ph)) * aAnim.y * 1.7; }
+else if (part == 2) { ang = sin(ph + off) * aAnim.y; kneeA = max(0.0, cos(ph + off)) * aAnim.y * 1.7; }
+else if (part == 3) { ang = sin(ph + off) * aAnim.y * hopK; kneeA = max(0.0, cos(ph + off)) * aAnim.y * 1.4; }
+else if (part == 4) { ang = sin(ph) * aAnim.y * hopK; kneeA = max(0.0, cos(ph)) * aAnim.y * 1.4; }
+else if (part == 5) { ang = aAnim.z + sin(ph * 2.0) * aAnim.y * 0.08; }
+else if (part == 6) { ang = sin(aAnim.w) * 0.35; axis = 1; }`
 }
-objectNormal = animR * objectNormal;
+float wa = ang * aWeight;
+mat3 animR = axis == 0 ? rotX(wa) : axis == 1 ? rotY(wa) : rotZ(wa);
+mat3 kneeR = rotX(-kneeA * aKnee.w);
+vUpN = objectNormal.y;
+objectNormal = animR * (kneeR * objectNormal);
 `,
       )
       .replace(
         '#include <begin_vertex>',
-        `vec3 transformed = animR * (position - aPivot) + aPivot;`,
+        `vec3 transformed = position;
+if (aKnee.w > 0.001) transformed = kneeR * (transformed - aKnee.xyz) + aKnee.xyz;
+transformed = animR * (transformed - aPivot) + aPivot;
+vFurPos = position;
+vPat = aPat;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vFurPos;
+varying float vPat;
+varying float vUpN;
+float wlHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+vec3 wlLin(vec3 c) { return pow(c, vec3(2.2)); }
+`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec3 fp = vFurPos;
+  const int PAT = ${pattern};
+  if (vPat > 0.5 && PAT > 0) {
+    if (PAT == 1) {
+      float st = vPat > 1.5 ? sin(fp.y * 34.0) : sin(fp.z * 40.0 + sin(fp.y * 5.0) * 1.6 + abs(fp.x) * 4.0);
+      if (st > 0.05) diffuseColor.rgb = wlLin(vec3(0.07));
+    } else if (PAT == 2) {
+      float a = sin(fp.z * 12.0 + sin(fp.y * 10.0) * 1.5);
+      float b = sin(fp.y * 12.0 + fp.x * 8.0 + sin(fp.z * 10.0) * 1.5);
+      if (!(abs(a) < 0.22 || abs(b) < 0.22) && fp.y > 0.9) diffuseColor.rgb = wlLin(vec3(0.6, 0.33, 0.15)) * (0.85 + 0.15 * sin(fp.x * 30.0));
+    } else if (PAT == 3) {
+      float n = sin(fp.z * 5.5 + 1.2) * sin(fp.y * 7.0 + fp.x * 4.0) + 0.3 * sin(fp.x * 11.0 + fp.z * 9.0);
+      if (n > 0.25) diffuseColor.rgb = wlLin(vec3(0.08));
+    } else if (PAT == 4) {
+      if (sin(fp.z * 4.0 + 0.4) * sin(fp.y * 5.0 - fp.x * 3.0) > 0.3) diffuseColor.rgb = wlLin(vec3(0.95, 0.93, 0.88));
+    } else if (PAT == 5) {
+      if (sin(fp.z * 30.0 + fp.y * 6.0 + sin(fp.x * 20.0) * 0.8) > 0.45) diffuseColor.rgb *= 0.5;
+    } else if (PAT == 6) {
+      vec3 q = fp * 8.0;
+      vec3 c = floor(q);
+      vec3 f = fract(q);
+      float h = wlHash(c);
+      vec3 o = vec3(wlHash(c + 1.3), wlHash(c + 2.1), wlHash(c + 3.7)) * 0.6 + 0.2;
+      if (h > 0.4 && length(f - o) < 0.16 + 0.12 * h) diffuseColor.rgb = wlLin(vec3(0.07));
+    }
+  }
+  // fine fur grain, and shade the underside the way a real coat falls into shadow
+  float g = wlHash(floor(fp * vec3(150.0, 150.0, 60.0)));
+  diffuseColor.rgb *= 0.9 + 0.16 * g;
+  diffuseColor.rgb *= mix(0.68, 1.0, smoothstep(-0.75, 0.35, vUpN));
+}`,
       );
   };
-  mat.customProgramCacheKey = () => `wildlife-${gait}`;
+  mat.customProgramCacheKey = () => `wildlife2-${gait}-${pattern}`;
 }
 
 // ------------------------------------------------------------------ the system
@@ -560,7 +354,7 @@ const BIRD_DEFS: Record<Flock['kind'], { colors: { body: number; wing: number; b
 export class WildlifeSystem {
   readonly group = new THREE.Group();
   private animals: Animal[] = [];
-  private meshes = new Map<Species, SpeciesMesh>();
+  private meshes = new Map<string, SpeciesMesh>();
   private nextId = 1;
   private dummy = new THREE.Object3D();
   private birdMeshes = new Map<Flock['kind'], SpeciesMesh>();
@@ -576,17 +370,19 @@ export class WildlifeSystem {
     this.group.name = 'wildlife';
   }
 
-  private speciesMesh(sp: Species): SpeciesMesh {
-    let m = this.meshes.get(sp);
+  private speciesMesh(sp: Species, far = false): SpeciesMesh {
+    const lod = far || this.lowEnd;
+    const key = lod ? `${sp}:lo` : sp;
+    let m = this.meshes.get(key);
     if (m) return m;
     const info = SPECIES[sp];
-    const geo = info.geo();
+    const geo = info.geo()(lod ? 0.5 : 1);
     const cap = sp === 'chicken' || sp === 'sheep' ? 48 : 32;
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
     anim.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAnim', anim);
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-    patchAnimShader(mat, info.gait);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+    patchAnimShader(mat, info.gait, PATTERN_ID[SPECIES_PATTERN[sp] ?? ''] ?? 0);
     const mesh = new THREE.InstancedMesh(geo, mat, cap);
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -594,7 +390,7 @@ export class WildlifeSystem {
     mesh.receiveShadow = true;
     this.group.add(mesh);
     m = { mesh, anim, cap };
-    this.meshes.set(sp, m);
+    this.meshes.set(key, m);
     return m;
   }
 
@@ -602,7 +398,7 @@ export class WildlifeSystem {
     let m = this.birdMeshes.get(kind);
     if (m) return m;
     const def = BIRD_DEFS[kind];
-    const geo = buildBird(def.colors, def.span);
+    const geo = buildFlyingBird(def.colors, def.span);
     const cap = 24;
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
     anim.setUsage(THREE.DynamicDrawUsage);
@@ -784,7 +580,7 @@ export class WildlifeSystem {
   update(dt: number, px: number, pz: number, threatSpeed: number, elapsed: number, enabled: boolean) {
     this.group.visible = enabled;
     if (!enabled) return;
-    const counts = new Map<Species, number>();
+    const counts = new Map<SpeciesMesh, number>();
     const visR2 = 230 * 230;
     for (const a of this.animals) {
       if (a.follow && !a.dead) a.hidden = !a.follow();
@@ -797,10 +593,10 @@ export class WildlifeSystem {
       }
       if (d2 > visR2 || a.hidden) continue;
       if (!a.dead) this.stepAnimal(a, dt, px, pz, d2, threatSpeed);
-      const sm = this.speciesMesh(a.species);
-      const n = counts.get(a.species) ?? 0;
+      const sm = this.speciesMesh(a.species, d2 > 45 * 45);
+      const n = counts.get(sm) ?? 0;
       if (n >= sm.cap) continue;
-      counts.set(a.species, n + 1);
+      counts.set(sm, n + 1);
       const info = SPECIES[a.species];
       let hop = 0;
       if (info.gait === 'hop' && a.speed > 0.2) hop = Math.abs(Math.sin(a.phase * 0.5)) * Math.min(0.9, a.speed * 0.09) * info.height;
@@ -823,8 +619,8 @@ export class WildlifeSystem {
       const swing = info.gait === 'hop' ? Math.min(0.9, a.speed * 0.25) : Math.min(0.75, a.speed / Math.max(0.5, info.walk) * 0.32);
       sm.anim.setXYZW(n, a.phase, a.speed > 0.05 ? swing : 0, a.head, a.tailPhase);
     }
-    for (const [sp, sm] of this.meshes) {
-      sm.mesh.count = counts.get(sp) ?? 0;
+    for (const sm of this.meshes.values()) {
+      sm.mesh.count = counts.get(sm) ?? 0;
       sm.mesh.instanceMatrix.needsUpdate = true;
       sm.anim.needsUpdate = true;
     }
@@ -1115,42 +911,24 @@ export class WildlifeSystem {
   private seaMat(key: string, color: number) {
     let m = this.seaMats[key];
     if (!m) {
-      m = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.05 });
+      m = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.05, vertexColors: key === 'sea' });
       this.seaMats[key] = m;
     }
     return m;
   }
 
+  private seaGeo: Partial<Record<SeaCreature['kind'], { body: THREE.BufferGeometry; fluke?: THREE.BufferGeometry }>> = {};
+
   private makeSeaMesh(kind: SeaCreature['kind']): { obj: THREE.Object3D; spout?: THREE.Mesh } {
+    const geo = (this.seaGeo[kind] ??= buildSeaCreature(kind));
+    const mat = this.seaMat('sea', 0xffffff) as THREE.MeshStandardMaterial;
     const g = new THREE.Group();
-    if (kind === 'dolphin') {
-      const body = new THREE.Mesh(SPHERE, this.seaMat('dolphin', 0x6b7a88));
-      body.scale.set(0.32, 0.32, 1.25);
-      const belly = new THREE.Mesh(SPHERE_LO, this.seaMat('belly', 0xd5dde3));
-      belly.scale.set(0.26, 0.2, 1.0);
-      belly.position.y = -0.1;
-      const fin = new THREE.Mesh(CONE, this.seaMat('dolphin', 0x6b7a88));
-      fin.scale.set(0.06, 0.38, 0.22);
-      fin.position.set(0, 0.22, -0.1);
-      fin.rotation.x = -0.4;
-      const beak = new THREE.Mesh(SPHERE_LO, this.seaMat('dolphin', 0x6b7a88));
-      beak.scale.set(0.1, 0.08, 0.3);
-      beak.position.set(0, -0.05, 1.25);
-      const fluke = new THREE.Mesh(BOX, this.seaMat('dolphin', 0x6b7a88));
-      fluke.scale.set(0.7, 0.04, 0.22);
-      fluke.position.set(0, 0, -1.3);
-      g.add(body, belly, fin, beak, fluke);
-    } else if (kind === 'whale') {
-      const body = new THREE.Mesh(SPHERE, this.seaMat('whale', 0x2f3a45));
-      body.scale.set(2.0, 1.6, 7.5);
-      const fluke = new THREE.Mesh(BOX, this.seaMat('whale', 0x2f3a45));
-      fluke.scale.set(4.2, 0.2, 1.3);
-      fluke.position.set(0, 0.2, -7.6);
+    g.add(new THREE.Mesh(geo.body, mat));
+    if (kind === 'whale') {
+      const fluke = new THREE.Mesh(geo.fluke!, mat);
+      fluke.position.set(0, 0, -7.5);
       fluke.name = 'fluke';
-      const fin = new THREE.Mesh(CONE, this.seaMat('whale', 0x2f3a45));
-      fin.scale.set(0.25, 0.7, 0.6);
-      fin.position.set(0, 1.4, -3);
-      g.add(body, fluke, fin);
+      g.add(fluke);
       const spout = new THREE.Mesh(
         new THREE.ConeGeometry(0.9, 5, 10, 1, true),
         new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false }),
@@ -1160,32 +938,6 @@ export class WildlifeSystem {
       spout.visible = false;
       g.add(spout);
       return { obj: g, spout };
-    } else if (kind === 'shark') {
-      const fin = new THREE.Mesh(CONE, this.seaMat('shark', 0x4a5561));
-      fin.scale.set(0.08, 0.75, 0.45);
-      fin.rotation.x = -0.35;
-      const back = new THREE.Mesh(SPHERE_LO, this.seaMat('shark', 0x4a5561));
-      back.scale.set(0.45, 0.25, 1.6);
-      back.position.y = -0.2;
-      const tail = new THREE.Mesh(CONE, this.seaMat('shark', 0x4a5561));
-      tail.scale.set(0.05, 0.45, 0.22);
-      tail.position.set(0, -0.05, -1.7);
-      tail.rotation.x = -0.6;
-      g.add(fin, back, tail);
-    } else {
-      const shell = new THREE.Mesh(SPHERE, this.seaMat('turtle', 0x5b6b2f));
-      shell.scale.set(0.5, 0.18, 0.62);
-      const head = new THREE.Mesh(SPHERE_LO, this.seaMat('turtleSkin', 0x8a8f5a));
-      head.scale.set(0.12, 0.1, 0.16);
-      head.position.set(0, 0.02, 0.7);
-      for (const s of [-1, 1]) {
-        const flipper = new THREE.Mesh(BOX, this.seaMat('turtleSkin', 0x8a8f5a));
-        flipper.scale.set(0.5, 0.03, 0.18);
-        flipper.position.set(s * 0.5, -0.02, 0.25);
-        flipper.rotation.y = s * 0.4;
-        g.add(flipper);
-      }
-      g.add(shell, head);
     }
     return { obj: g };
   }
