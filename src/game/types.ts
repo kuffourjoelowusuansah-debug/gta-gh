@@ -258,6 +258,8 @@ export interface ActiveStoryHud {
 export interface VehicleSpec {
   kind: VehicleKind;
   name: string;
+  /** Drop the Ghanaian taxi quarter-panel paint (taxis outside West Africa). */
+  plainLivery?: boolean;
   bodyColor: number;
   accentColor: number;
   maxSpeed: number; // m/s

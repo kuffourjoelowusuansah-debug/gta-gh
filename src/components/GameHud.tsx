@@ -806,7 +806,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             className="px-2.5 py-1 rounded-lg bg-[#0d1e2b]/92 border border-cyan-400/55 text-cyan-200 text-[10px] font-bold tracking-wider uppercase flex items-center gap-1.5 shadow-md"
           >
             <Waves className="w-3.5 h-3.5 text-cyan-300" />
-            <span>Swimming · Volta River</span>
+            <span>Swimming{hud.country === 'Ghana' && /volta/i.test(hud.district ?? '') ? ' · Volta River' : ''}</span>
           </div>
         )}
       </div>

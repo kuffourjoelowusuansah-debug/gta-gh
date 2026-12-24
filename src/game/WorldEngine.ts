@@ -3,6 +3,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GhanaAudioEngine } from './audio';
+import { setKenteRegion } from './bodyShader';
+import { biomeAt } from './biomes';
+import { Countryside } from './countryside';
 import {
   createDisconnectedGamepadSnapshot,
   createEmptyButtonsState,
@@ -102,6 +105,7 @@ import {
   nearestCityCulture,
   ROAD_SEGMENTS,
   roadSegmentsNear,
+  reliefInfoAt,
   SpatialIndex,
   speedToGear,
   stepVehiclePhysics,
@@ -113,7 +117,7 @@ import {
   WORLD_BOUNDS,
   WORLD_CITIES,
 } from './worldLogic';
-import { CORE_WORLD_BOXES, EARTH_LANDMASSES, GEO_CITIES, HOME_REGION_BOX, landFactorAt, relocateCorePoint, toCoreSource, worldToGeo } from './earthGeo';
+import { CITY_FOOTPRINT_HALF, CORE_WORLD_BOXES, EARTH_LANDMASSES, GEO_CITIES, HOME_REGION_BOX, landFactorAt, relocateCorePoint, toCoreSource, worldToGeo } from './earthGeo';
 import {
   createSpaceScene,
   EARTH_LANDING_LATLON,
@@ -133,7 +137,7 @@ import {
 import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './spaceFlight';
 import type { CityCulture } from './earthGeo';
 import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
-import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, tickBubble } from './pedSocial';
+import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, setSpeechCulture, tickBubble } from './pedSocial';
 import { clearProgress, isLevelUnlocked, loadProgress, recordLevelPass, saveProgress, type SavedProgress } from './progress';
 import { stepTarget } from './campaign';
 import type { MissionStep, StepVehicle } from './campaign';
@@ -397,46 +401,117 @@ const CLIMATE_COLORS = {
   redDesert: new THREE.Color(0xc4733f),
   rainforest: new THREE.Color(0x2c6a2e),
 };
-const inGeo = (lat: number, lon: number, la0: number, la1: number, lo0: number, lo1: number) =>
-  lat >= la0 && lat <= la1 && lon >= lo0 && lon <= lo1;
 function climateGroundColor(lat: number, lon: number, out: THREE.Color): THREE.Color {
-  const a = Math.abs(lat);
-  const C = CLIMATE_COLORS;
-  if (inGeo(lat, lon, 60, 84, -73, -12) || a > 72) return out.copy(C.ice);
-  if (a > 64) return out.copy(C.tundra);
-  // Hot deserts
-  if (
-    inGeo(lat, lon, 16, 31, -17, 34) || // Sahara
-    inGeo(lat, lon, 13, 32, 34, 60) || // Arabia
-    inGeo(lat, lon, 25, 38, 50, 70) || // Iran & Afghanistan
-    inGeo(lat, lon, 24, 30, 68, 76) || // Thar
-    inGeo(lat, lon, 36, 46, 75, 112) || // Taklamakan & Gobi
-    inGeo(lat, lon, -28, -17, 12, 25) || // Namib & Kalahari
-    inGeo(lat, lon, -28, -14, -73, -68) || // Atacama
-    inGeo(lat, lon, 27, 37, -118, -103) // Mojave & Sonora
-  ) {
-    return out.copy(C.desert);
+  return out.copy(CLIMATE_COLORS[biomeAt(lat, lon)]);
+}
+
+/**
+ * Merge a static building's many small meshes into one mesh per material: same look, a
+ * fraction of the draw calls. Meshes with array materials, skinning or instancing stay as they are.
+ */
+const _mergeInv = new THREE.Matrix4();
+const _mergeRel = new THREE.Matrix4();
+const _mergeCol = new THREE.Color();
+const mergedMatCache = new Map<string, THREE.Material>();
+const texId = (t: THREE.Texture | null | undefined) => (t ? t.uuid : '-');
+/** Materials that look the same apart from their colour share one merged material (colour goes into vertices). */
+function mergeKey(m: THREE.Material): string | null {
+  const sm = m as THREE.MeshStandardMaterial & { clearcoat?: number; isMeshBasicMaterial?: boolean };
+  if (!(sm as THREE.MeshStandardMaterial).isMeshStandardMaterial && !sm.isMeshBasicMaterial) return null;
+  const parts = [
+    m.type,
+    texId(sm.map),
+    texId(sm.emissiveMap),
+    texId(sm.bumpMap),
+    texId(sm.normalMap),
+    texId(sm.roughnessMap),
+    texId(sm.alphaMap),
+    m.transparent ? `t${m.opacity.toFixed(2)}` : 'o',
+    m.side,
+    m.depthWrite ? 1 : 0,
+    m.alphaTest,
+    sm.isMeshBasicMaterial ? '' : `${Math.round(sm.roughness * 10)}:${Math.round(sm.metalness * 10)}:${sm.emissive.getHexString()}:${sm.emissiveIntensity.toFixed(2)}:${sm.bumpScale ?? 0}:${sm.clearcoat ?? 0}:${sm.flatShading ? 1 : 0}`,
+  ];
+  return parts.join('|');
+}
+
+/**
+ * Merge a static building's many small meshes into a few: parts that differ only in colour are
+ * combined with the colour baked into the vertices, so a building costs a handful of draw calls.
+ */
+function mergeStaticGroup(group: THREE.Group) {
+  group.updateMatrixWorld(true);
+  _mergeInv.copy(group.matrixWorld).invert();
+  const buckets = new Map<string, { mat: THREE.Material; meshes: THREE.Mesh[]; bake: boolean }>();
+  group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || (m as THREE.InstancedMesh).isInstancedMesh) return;
+    if (Array.isArray(m.material) || !m.visible) return;
+    const g = m.geometry;
+    if (!g.attributes.position || !g.attributes.normal) return;
+    const k = mergeKey(m.material);
+    const sig = `${k ?? m.material.uuid}|${g.attributes.uv ? 'uv' : ''}`;
+    let b = buckets.get(sig);
+    if (!b) {
+      b = { mat: m.material, meshes: [], bake: k !== null };
+      buckets.set(sig, b);
+    }
+    b.meshes.push(m);
+  });
+  for (const [sig, { mat, meshes, bake }] of buckets) {
+    if (meshes.length < 2 && !bake) continue;
+    const geos: THREE.BufferGeometry[] = [];
+    let cast = false;
+    let receive = false;
+    for (const m of meshes) {
+      const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const name of Object.keys(src.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color') src.deleteAttribute(name);
+      }
+      src.morphAttributes = {};
+      const mm = m.material as THREE.MeshStandardMaterial;
+      if (bake) {
+        // colour (x any existing vertex colour) into a fresh colour attribute
+        const n = src.attributes.position.count;
+        const cols = new Float32Array(n * 3);
+        const had = mm.vertexColors && src.attributes.color ? (src.attributes.color as THREE.BufferAttribute) : null;
+        _mergeCol.copy(mm.color);
+        for (let i = 0; i < n; i++) {
+          cols[i * 3] = _mergeCol.r * (had ? had.getX(i) : 1);
+          cols[i * 3 + 1] = _mergeCol.g * (had ? had.getY(i) : 1);
+          cols[i * 3 + 2] = _mergeCol.b * (had ? had.getZ(i) : 1);
+        }
+        src.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      } else if (src.attributes.color) {
+        src.deleteAttribute('color');
+      }
+      _mergeRel.multiplyMatrices(_mergeInv, m.matrixWorld);
+      src.applyMatrix4(_mergeRel);
+      geos.push(src);
+      cast ||= m.castShadow;
+      receive ||= m.receiveShadow;
+    }
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    for (const m of meshes) m.removeFromParent();
+    let outMat = mat;
+    if (bake) {
+      let cached = mergedMatCache.get(sig);
+      if (!cached) {
+        const c = mat.clone() as THREE.MeshStandardMaterial;
+        c.color.set(0xffffff);
+        c.vertexColors = true;
+        cached = c;
+        mergedMatCache.set(sig, cached);
+      }
+      outMat = cached;
+    }
+    const out = new THREE.Mesh(merged, outMat);
+    out.castShadow = cast;
+    out.receiveShadow = receive;
+    group.add(out);
   }
-  if (inGeo(lat, lon, -32, -18, 117, 143)) return out.copy(C.redDesert); // Australian outback
-  // Wet tropics
-  if (
-    inGeo(lat, lon, -6, 6, 9, 31) || // Congo basin
-    inGeo(lat, lon, -12, 5, -76, -46) || // Amazon
-    inGeo(lat, lon, -10, 10, 95, 152) || // Indonesia, Malaysia, New Guinea
-    inGeo(lat, lon, 4, 8, -12, 1) // Upper Guinea forest (incl. southern Ghana)
-  ) {
-    return out.copy(C.rainforest);
-  }
-  if (a < 16) return out.copy(C.savanna);
-  if (a < 23) return out.copy(lon > -20 && lon < 60 && lat > 0 ? C.steppe : C.savanna);
-  if (inGeo(lat, lon, 30, 45, -10, 40) || inGeo(lat, lon, -38, -30, 15, 30) || inGeo(lat, lon, 32, 42, -124, -116)) {
-    return out.copy(C.mediterranean);
-  }
-  if (inGeo(lat, lon, 40, 55, 45, 90) || inGeo(lat, lon, 35, 50, -110, -97) || inGeo(lat, lon, -40, -30, -70, -62)) {
-    return out.copy(C.steppe);
-  }
-  if (a > 52) return out.copy(C.boreal);
-  return out.copy(C.temperate);
 }
 
 const MOON_SKY_EARTH_DIR = new THREE.Vector3(0.4, 0.92, 0.7).normalize();
@@ -504,6 +579,8 @@ export class GhanaWorldEngine {
   private localTerrainMesh!: THREE.Mesh;
   private oceanMesh: THREE.Mesh | null = null;
   private ambientPedCulture = new Map<number, CityCulture>();
+  private countryside!: Countryside;
+  private petsAssigned = false;
   private oceanNormalTex: THREE.Texture | null = null;
   private lastTerrainSnapX = 999999;
   private lastTerrainSnapZ = 999999;
@@ -1029,6 +1106,12 @@ export class GhanaWorldEngine {
     this.earthBuildings = this.buildings;
     this.earthProps = this.props;
     this.earthSpatialIndex = this.spatialIndex;
+    // Villages, suburbs, farms, forests and wildlife between the cities (streamed around you)
+    this.countryside = new Countryside(() => this.earthSpatialIndex, this.isSoftwareGl || this.isMobileGpu, {
+      map: this.textures.facadeMap,
+      emissive: this.textures.facadeEmissive,
+    });
+    this.worldGroup.add(this.countryside.group);
 
     this.enterableMinimapCache = this.buildings
       .filter((b) => b.enterable || b.shopType === 'garage')
@@ -1389,6 +1472,7 @@ export class GhanaWorldEngine {
     this.buildMarketStallsAndKiosks();
     this.buildStreetLamps();
     this.buildStreetDetails();
+    this.registerNearInstances();
 
     this.waypointBeacon = createWaypointBeacon();
     this.worldGroup.add(this.waypointBeacon);
@@ -1420,6 +1504,9 @@ export class GhanaWorldEngine {
     const colSeabed = new THREE.Color(0x2f4f4f);
     const colRock = new THREE.Color(0x77736b);
     const colSnow = new THREE.Color(0xf4f7fa);
+    const colStrataA = new THREE.Color(0xb4532a);
+    const colStrataB = new THREE.Color(0xd99a5b);
+    const colRiver = new THREE.Color(0x2f6f73);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -1480,11 +1567,20 @@ export class GhanaWorldEngine {
           const w = Math.min(1, (340 - d) / 140);
           tmpCol.lerp(colCity, w * 0.55);
         }
+        // Canyon walls: banded red / buff rock strata, with a green river floor
+        const relief = reliefInfoAt(wx, wz);
+        if (relief.canyon > 0 && !onRoadBed) {
+          const band = Math.sin(wy * 1.7) * 0.5 + 0.5;
+          tmpCol.lerp(band > 0.5 ? colStrataA : colStrataB, Math.min(1, relief.canyon * 2.2));
+          if (relief.canyon > 0.88) tmpCol.lerp(colRiver, (relief.canyon - 0.88) / 0.12);
+        }
+        if (relief.valley > 0.82 && !onRoadBed) tmpCol.lerp(colRiver, ((relief.valley - 0.82) / 0.18) * 0.85);
         // Rock on steep high ground, snow on the highest peaks (lower snowline near the poles)
-        if (!onRoadBed && wy > 7) {
-          tmpCol.lerp(colRock, Math.min(1, (wy - 7) / 8) * 0.8);
-          const snowLine = 18 - Math.min(10, Math.max(0, Math.abs(geo.lat) - 35) * 0.4);
-          if (wy > snowLine) tmpCol.lerp(colSnow, Math.min(1, (wy - snowLine) / 3));
+        const hy = wy - relief.lift; // plateaus around canyons are not mountains
+        if (!onRoadBed && hy > 12 && relief.canyon === 0) {
+          tmpCol.lerp(colRock, Math.min(1, (hy - 12) / 8) * 0.8);
+          const snowLine = 24 - Math.min(12, Math.max(0, Math.abs(geo.lat) - 35) * 0.45);
+          if (hy > snowLine) tmpCol.lerp(colSnow, Math.min(1, (hy - snowLine) / 3));
         }
         // Beaches and the seabed along real coastlines
         const land = landFactorAt(wx, wz);
@@ -1511,6 +1607,49 @@ export class GhanaWorldEngine {
     this.localTerrainMesh.position.set(snapX, 0, snapZ);
   }
 
+  /**
+   * The world's trees, lamps and stalls are instanced across every city on Earth. Drawing all of
+   * them every frame (over a million triangles) is wasted work, so only the copies within about a
+   * kilometre of the player are kept in each instanced mesh.
+   */
+  private lastCullX = 1e9;
+  private lastCullZ = 1e9;
+  private nearInstanced: Array<{ mesh: THREE.InstancedMesh; mats: Float32Array; cols: Float32Array | null; total: number }> = [];
+
+  private registerNearInstances() {
+    for (const child of this.worldGroup.children) {
+      if (!(child instanceof THREE.InstancedMesh) || child.count < 48 || child === this.cloudInst) continue;
+      this.nearInstanced.push({
+        mesh: child,
+        mats: (child.instanceMatrix.array as Float32Array).slice(0, child.count * 16),
+        cols: child.instanceColor ? (child.instanceColor.array as Float32Array).slice(0, child.count * 3) : null,
+        total: child.count,
+      });
+    }
+    this.cullInstancesAround(this.player.x, this.player.z);
+  }
+
+  private cullInstancesAround(x: number, z: number) {
+    const r2 = 1050 * 1050;
+    for (const e of this.nearInstanced) {
+      const dst = e.mesh.instanceMatrix.array as Float32Array;
+      const dcol = e.mesh.instanceColor ? (e.mesh.instanceColor.array as Float32Array) : null;
+      let n = 0;
+      for (let i = 0; i < e.total; i++) {
+        const tx = e.mats[i * 16 + 12];
+        const tz = e.mats[i * 16 + 14];
+        if ((tx - x) * (tx - x) + (tz - z) * (tz - z) > r2) continue;
+        dst.set(e.mats.subarray(i * 16, i * 16 + 16), n * 16);
+        if (dcol && e.cols) dcol.set(e.cols.subarray(i * 3, i * 3 + 3), n * 3);
+        n++;
+      }
+      e.mesh.count = n;
+      e.mesh.instanceMatrix.needsUpdate = true;
+      if (e.mesh.instanceColor) e.mesh.instanceColor.needsUpdate = true;
+      e.mesh.frustumCulled = false;
+    }
+  }
+
   private streamWorldAround(focusX: number, focusZ: number, force = false) {
     if (this.realm !== 'earth') {
       if (this.oceanMesh) this.oceanMesh.visible = false;
@@ -1529,11 +1668,20 @@ export class GhanaWorldEngine {
       this.oceanMesh.position.x = Math.round(focusX / 400) * 400;
       this.oceanMesh.position.z = Math.round(focusZ / 400) * 400;
     }
+    if (this.countryside) {
+      if (force) this.countryside.fill(focusX, focusZ);
+      else this.countryside.update(focusX, focusZ, true);
+    }
     if (!force && Math.hypot(focusX - this.lastStreamX, focusZ - this.lastStreamZ) < 48) {
       return;
     }
     this.lastStreamX = focusX;
     this.lastStreamZ = focusZ;
+    if (this.nearInstanced.length && (force || Math.hypot(focusX - this.lastCullX, focusZ - this.lastCullZ) > 200)) {
+      this.lastCullX = focusX;
+      this.lastCullZ = focusZ;
+      this.cullInstancesAround(focusX, focusZ);
+    }
 
     const mountDistSq = 440 * 440;
     const unmountDistSq = 540 * 540;
@@ -1558,6 +1706,7 @@ export class GhanaWorldEngine {
       const cz = (b.minZ + b.maxZ) * 0.5;
       if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 <= (b.style === 'landmark' ? landmarkMountSq : mountDistSq)) {
         const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
+        mergeStaticGroup(group);
         this.worldGroup.add(group);
         this.activeBuildingGroups.set(b.id, group);
       }
@@ -1985,8 +2134,19 @@ export class GhanaWorldEngine {
       const poles = new THREE.InstancedMesh(poleGeo, poleMat, stalls.length);
 
       const canopyGeo = new THREE.ConeGeometry(2.05, 0.8, 6);
+      // Kente canopies belong to West African markets; elsewhere plain canvas in local colours
+      const isWA = stalls.map((st) => nearestCityCulture(st.x, st.z) === 'west-africa');
+      const nWA = isWA.filter(Boolean).length;
       const canopyMat = new THREE.MeshStandardMaterial({ map: this.textures.kenteMap, roughness: 0.55 });
-      const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, stalls.length);
+      const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, Math.max(1, nWA));
+      canopies.count = nWA;
+      const canvasMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+      const canvases = new THREE.InstancedMesh(canopyGeo, canvasMat, Math.max(1, stalls.length - nWA));
+      canvases.count = stalls.length - nWA;
+      const canvasCols = [0xb91c1c, 0x1d4ed8, 0x15803d, 0xf8fafc, 0xea580c, 0x374151, 0x7c2d12];
+      const tmpC = new THREE.Color();
+      let ia = 0;
+      let ib = 0;
 
       const dummy = new THREE.Object3D();
       stalls.forEach((s, i) => {
@@ -2000,27 +2160,36 @@ export class GhanaWorldEngine {
 
         dummy.position.set(s.x, y + 2.55, s.z);
         dummy.updateMatrix();
-        canopies.setMatrixAt(i, dummy.matrix);
+        if (isWA[i]) {
+          canopies.setMatrixAt(ia++, dummy.matrix);
+        } else {
+          canvases.setMatrixAt(ib, dummy.matrix);
+          canvases.setColorAt(ib++, tmpC.setHex(canvasCols[i % canvasCols.length]));
+        }
       });
       tables.instanceMatrix.needsUpdate = true;
       poles.instanceMatrix.needsUpdate = true;
       canopies.instanceMatrix.needsUpdate = true;
+      canvases.instanceMatrix.needsUpdate = true;
+      if (canvases.instanceColor) canvases.instanceColor.needsUpdate = true;
       tables.computeBoundingSphere();
       poles.computeBoundingSphere();
       canopies.computeBoundingSphere();
-      this.worldGroup.add(tables, poles, canopies);
+      canvases.computeBoundingSphere();
+      this.worldGroup.add(tables, poles, canopies, canvases);
     }
 
     const kiosks = this.props.filter((p) => p.kind === 'kiosk');
     if (kiosks.length > 0) {
       const bodyGeo = new THREE.BoxGeometry(1.5, 2.3, 1.4);
       bodyGeo.translate(0, 1.15, 0);
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
       const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, kiosks.length);
+      const kCol = new THREE.Color();
 
       const roofGeo = new THREE.BoxGeometry(1.85, 0.24, 1.85);
       roofGeo.translate(0, 2.4, 0);
-      const roofMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
       const roofs = new THREE.InstancedMesh(roofGeo, roofMat, kiosks.length);
 
       const dummy = new THREE.Object3D();
@@ -2032,7 +2201,12 @@ export class GhanaWorldEngine {
         dummy.updateMatrix();
         bodies.setMatrixAt(i, dummy.matrix);
         roofs.setMatrixAt(i, dummy.matrix);
+        const wa = nearestCityCulture(k.x, k.z) === 'west-africa';
+        bodies.setColorAt(i, kCol.setHex(wa ? 0xfacc15 : [0x166534, 0x1e3a8a, 0x9f1239, 0x334155][i % 4]));
+        roofs.setColorAt(i, kCol.setHex(wa ? 0x0284c7 : 0xe5e7eb));
       });
+      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+      if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
       bodies.instanceMatrix.needsUpdate = true;
       roofs.instanceMatrix.needsUpdate = true;
       bodies.computeBoundingSphere();
@@ -3219,14 +3393,16 @@ export class GhanaWorldEngine {
         isBoss ? 0xfacc15 : 0xf43f5e,
       );
       if (isBoss) {
+        // Crime bosses dress local: kente & crown only in West Africa, a dark tunic elsewhere
+        const westAfrican = nearestCityCulture(cx, cz) === 'west-africa';
         rig.applyProfile({
           ...CHARACTER_PROFILES.nana,
-          shirtColor: 0x991b1b,
+          shirtColor: westAfrican ? 0x991b1b : 0x1f2937,
           pantsColor: 0x090d16,
           accentColor: 0xfacc15,
-          headgear: 'crown',
+          headgear: westAfrican ? 'crown' : 'none',
           headgearColor: 0xfacc15,
-          outfitStyle: 'kente-robe',
+          outfitStyle: westAfrican ? 'kente-robe' : 'tunic',
           hasChain: true,
           buildScale: 1.16,
         });
@@ -4078,12 +4254,50 @@ export class GhanaWorldEngine {
   }
 
   private recycleAmbientCrowdAround(focusX: number, focusZ: number, force = false) {
+    // Out in the countryside people only appear where people live: village streets and doorsteps
+    const inTown =
+      this.realm !== 'earth' ||
+      Boolean(toCoreSource(focusX, focusZ)) ||
+      Boolean(cityBlockAt(focusX, focusZ, CITY_FOOTPRINT_HALF + 60));
+    let spots: Array<{ x: number; z: number; dir: number }> | null = null;
     // 1. Keep ambient citizens (Earth) or Moon explorers/aliens populated around the player
     for (let i = 0; i < this.peds.length; i++) {
       const p = this.peds[i];
       if (!p.isAmbient || p.hostile || p.linkedVehicleId) continue;
       const distSq = (p.x - focusX) ** 2 + (p.z - focusZ) ** 2;
       if (!force && distSq <= 145 * 145) continue;
+
+      if (!inTown) {
+        if (!spots) spots = this.countryside ? this.countryside.spotsNear(focusX, focusZ, 135) : [];
+        // only a share of the crowd lives out here; the rest wait off-stage
+        if (spots.length === 0 || p.id % 4 >= Math.min(4, 1 + Math.floor(spots.length / 12))) {
+          if (distSq < 900 * 900 || force) {
+            p.x = focusX + 5000 + (p.id % 10) * 5;
+            p.z = focusZ + 5000;
+          }
+          continue;
+        }
+        const sp = spots[(p.id * 7 + Math.floor(this.elapsedSec / 30)) % spots.length];
+        const off = ((p.id % 5) - 2) * 1.2;
+        const sx = sp.x + Math.cos(sp.dir + Math.PI / 2) * off;
+        const sz = sp.z + Math.sin(sp.dir + Math.PI / 2) * off;
+        p.alive = true;
+        p.hp = p.maxHp;
+        if (this.realm === 'earth') this.restyleAmbientPed(p, focusX, focusZ);
+        p.x = sx;
+        p.z = sz;
+        p.spawnX = sx;
+        p.spawnZ = sz;
+        const len = 20 + (p.id % 4) * 8;
+        const sgn = p.id % 2 === 0 ? 1 : -1;
+        p.route = [
+          [sx, sz],
+          [sx + Math.sin(sp.dir) * len * sgn, sz + Math.cos(sp.dir) * len * sgn],
+        ];
+        p.waypointIdx = 0;
+        p.rig.group.rotation.x = 0;
+        continue;
+      }
 
       const ang = ((p.id * 1.7 + this.elapsedSec) % (Math.PI * 2));
       const r = 18 + (p.id % 7) * 10;
@@ -4146,7 +4360,69 @@ export class GhanaWorldEngine {
       v.heading = Math.atan2(dx, dz) + (i % 2 === 0 ? 0 : Math.PI);
       v.speed = 0;
       v.lateralVel = 0;
+      this.regionalizeAmbientVehicle(v, i, nearestCityCulture(rx, rz));
     }
+  }
+
+  private ambientVehCulture = new Map<string, CityCulture>();
+
+  /** Some people in town walk their dog. */
+  private assignPetDogs() {
+    this.petsAssigned = true;
+    for (const ped of this.peds) {
+      if (!ped.isAmbient || ped.id % 9 !== 4) continue;
+      const owner = ped;
+      this.countryside.wildlife.add('dog', owner.x, owner.z, 'pets', {
+        follow: () => {
+          if (!owner.alive || !owner.rig.group.visible || owner.hostile) return null;
+          const moving = owner.speed > 0.2 && !owner.social;
+          return { x: owner.x, z: owner.z, heading: owner.heading, moving };
+        },
+      });
+    }
+  }
+
+  /** Local traffic: trotros & okadas in West Africa, black cabs in London, yellow cabs in New York… */
+  private regionalizeAmbientVehicle(v: VehicleState, i: number, culture: CityCulture) {
+    if (this.ambientVehCulture.get(v.id) === culture) return;
+    this.ambientVehCulture.set(v.id, culture);
+    const westAfrica = culture === 'west-africa';
+    const lists: Record<string, Array<keyof typeof VEHICLE_SPECS>> = {
+      wa: ['taxi', 'trotro', 'okada', 'sedan', 'superbike', 'sedan', 'cruiser'],
+      asia: ['taxi', 'sedan', 'okada', 'sedan', 'superbike', 'okada', 'cruiser'],
+      default: ['taxi', 'sedan', 'cruiser', 'sedan', 'superbike', 'sedan', 'banshee'],
+    };
+    const motorbikeLands = culture === 'south-asia' || culture === 'southeast-asia' || culture === 'east-africa';
+    const list = westAfrica ? lists.wa : motorbikeLands ? lists.asia : lists.default;
+    const kind = list[i % list.length];
+    const geo = worldToGeo(v.x, v.z);
+    // Real taxi colours by place
+    let taxiCol = 0xfacc15;
+    if (culture === 'europe') taxiCol = geo.lon < 2 && geo.lat > 50 ? 0x111111 : 0xf1f5f9;
+    else if (culture === 'east-asia') taxiCol = geo.lon > 128 ? 0x1f2937 : 0xf59e0b;
+    else if (culture === 'middle-east' || culture === 'north-africa') taxiCol = 0xf8fafc;
+    else if (culture === 'latin-america') taxiCol = 0xfde047;
+    else if (culture === 'oceania') taxiCol = 0xf8fafc;
+    else if (culture === 'southern-africa') taxiCol = 0xf8fafc;
+    const base = VEHICLE_SPECS[kind];
+    const spec: typeof base =
+      kind === 'taxi' && !westAfrica ? { ...base, plainLivery: true, bodyColor: taxiCol } : base;
+    if (v.spec.kind === spec.kind && v.spec.plainLivery === spec.plainLivery && v.spec.bodyColor === spec.bodyColor) return;
+    v.spec = spec;
+    const old = this.vehicleRigs.get(v.id);
+    if (old) {
+      old.group.removeFromParent();
+    }
+    const rig = createVehicleMesh(spec, this.textures.contactShadowMap, this.isSoftwareGl);
+    if (kind === 'sedan' || kind === 'superbike' || kind === 'cruiser' || kind === 'banshee') {
+      const realPaints = [0xf5f5f5, 0xeeeeee, 0x0d0d0d, 0xbfc3c7, 0x9ea3a8, 0x5f6368, 0x1d2b4f, 0x8b1a1a, 0xc8b89a, 0x1f3b2c];
+      rig.paintMat.color.setHex(realPaints[(i * 7 + 3) % realPaints.length]);
+    }
+    rig.group.position.set(v.x, v.y, v.z);
+    rig.group.rotation.y = v.heading;
+    rig.driverHead.visible = true;
+    this.worldGroup.add(rig.group);
+    this.vehicleRigs.set(v.id, rig);
   }
 
   /** Re-dress a recycled pedestrian so crowds match the region the player is in. */
@@ -4423,6 +4699,7 @@ export class GhanaWorldEngine {
     for (const v of this.vehicles) {
       v.headlightsOn = p.nightLights;
     }
+    this.countryside?.setNightGlow(p.nightLights ? 1.1 : 0);
   }
 
   private updateShadowFrustumCenter() {
@@ -6475,6 +6752,11 @@ export class GhanaWorldEngine {
       this.rebuildMoonTerrain(this.player.x, this.player.z);
     }
     this.recycleAmbientCrowdAround(this.player.x, this.player.z);
+    if (this.countryside) {
+      if (this.realm === 'earth' && !this.petsAssigned) this.assignPetDogs();
+      const threat = activeDriven ? Math.abs(activeDriven.speed) : Math.abs(this.player.speed) * 1.5;
+      this.countryside.wildlife.update(dt, this.player.x, this.player.z, threat, this.elapsedSec, this.realm === 'earth');
+    }
 
     // Step Peds, Combat, Drops & Projectiles
     this.stepPedsAndCombat(dt, activeDriven);
@@ -6808,6 +7090,9 @@ export class GhanaWorldEngine {
           if (d < best) best = d;
         }
         this.ambientCityDist = best;
+        const here = nearestCityCulture(px, pz);
+        setKenteRegion(this.realm === 'earth' && here === 'west-africa');
+        setSpeechCulture(here);
       }
       const nearCity = this.ambientCityDist;
       const airborne = Boolean(activeDriven?.spec.isAircraft) && this.player.airtime > 0.5;

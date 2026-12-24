@@ -757,7 +757,7 @@ export function createVehicleMesh(
   const style: CarStyle = isTrotro ? 'van' : isSuv ? 'suv' : isSport ? 'sport' : 'sedan';
   const wheelZFront = halfL * 0.62;
   const wheelZRear = -halfL * 0.62;
-  const livery = isTaxi
+  const livery = isTaxi && !spec.plainLivery
     ? (x: number, y: number, z: number, beltY: number) =>
         Math.abs(z) > halfL * 0.42 && y < beltY - 0.02 && y > groundClearance + 0.12 ? 0xf97316 : null
     : isTrotro

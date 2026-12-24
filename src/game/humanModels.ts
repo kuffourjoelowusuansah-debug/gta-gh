@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CharacterRig } from './models';
 import { BUTT_POINTS, GRIP_POINTS, SUPPORT_POINTS } from './weaponModels';
-import { makeSurfaceUniforms, patchBodyShader, patternForColor } from './bodyShader';
+import { kenteRegionOn, makeSurfaceUniforms, patchBodyShader, patternForColor } from './bodyShader';
 import type { BodyLandmarks } from './bodyShader';
 
 /**
@@ -499,8 +499,9 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     tints[3].copy(pantsSrc);
     tints[5].copy(hairSrc);
     const shirtHex = shirtSrc.getHex();
-    if (shirtHex !== lastShirt) {
-      lastShirt = shirtHex;
+    const shirtKey = shirtHex * 2 + (kenteRegionOn() ? 1 : 0);
+    if (shirtKey !== lastShirt) {
+      lastShirt = shirtKey;
       surface.uPattern.value = patternForColor(shirtHex);
       // second colour: the outfit's accent, or a contrasting shade of the shirt
       const acc = rig.accentMat.color;

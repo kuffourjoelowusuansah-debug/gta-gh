@@ -1,4 +1,5 @@
 import { LANDMARKS } from './landmarks';
+import { CANYONS, VALLEYS, biomeAt, reliefFor } from './biomes';
 import type {
   BuildingCollider,
   CityTeleportTarget,
@@ -389,7 +390,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
 export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   banshee: {
     kind: 'banshee',
-    name: 'Osu Phantom V8',
+    name: 'Phantom V8 Roadster',
     bodyColor: 0xe11d48,
     accentColor: 0x181c24,
     maxSpeed: 38,
@@ -403,7 +404,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   cheetah: {
     kind: 'cheetah',
-    name: 'Black Star GT',
+    name: 'Vortex GT Supercar',
     bodyColor: 0xf59e0b,
     accentColor: 0x111827,
     maxSpeed: 42,
@@ -417,7 +418,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   cruiser: {
     kind: 'cruiser',
-    name: 'Kantanka Omama 4x4',
+    name: 'Ranger 4x4 SUV',
     bodyColor: 0x059669,
     accentColor: 0x1f2937,
     maxSpeed: 31,
@@ -431,7 +432,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   interceptor: {
     kind: 'interceptor',
-    name: 'GPS Police Patrol',
+    name: 'Police Patrol Car',
     bodyColor: 0x1e3a8a,
     accentColor: 0xf8fafc,
     maxSpeed: 40,
@@ -446,7 +447,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   airplane: {
     kind: 'airplane',
-    name: 'Kotoka Skyhawk Propeller',
+    name: 'Skyhawk Propeller Plane',
     bodyColor: 0xf8fafc,
     accentColor: 0x0284c7,
     maxSpeed: 84,
@@ -461,7 +462,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   jetliner: {
     kind: 'jetliner',
-    name: 'Black Star Skybus Jet',
+    name: 'Skybus Jetliner',
     bodyColor: 0xf8fafc,
     accentColor: 0xdc2626,
     maxSpeed: 98,
@@ -476,7 +477,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   boat: {
     kind: 'boat',
-    name: 'Volta Speedboat',
+    name: 'Coastal Speedboat',
     bodyColor: 0xf8fafc,
     accentColor: 0x0284c7,
     maxSpeed: 22,
@@ -491,7 +492,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   ship: {
     kind: 'ship',
-    name: 'Black Star Ferry Ship',
+    name: 'Harbour Ferry',
     bodyColor: 0xb91c1c,
     accentColor: 0xf8fafc,
     maxSpeed: 12,
@@ -506,7 +507,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   sedan: {
     kind: 'sedan',
-    name: 'Kantanka Mensa Sedan',
+    name: 'Meridian Sedan',
     bodyColor: 0x38bdf8,
     accentColor: 0xe2e8f0,
     maxSpeed: 31,
@@ -520,7 +521,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   taxi: {
     kind: 'taxi',
-    name: 'Accra Yellow-Black Taxi',
+    name: 'City Taxi',
     bodyColor: 0xfacc15,
     accentColor: 0x111827,
     maxSpeed: 31,
@@ -534,7 +535,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   trotro: {
     kind: 'trotro',
-    name: '207 Sprinter Trotro',
+    name: 'Trotro Minibus',
     bodyColor: 0xf8fafc,
     accentColor: 0xdc2626,
     maxSpeed: 25,
@@ -548,7 +549,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   okada: {
     kind: 'okada',
-    name: 'Accra Okada 250',
+    name: 'Street Bike 250',
     bodyColor: 0x22c55e,
     accentColor: 0x111827,
     maxSpeed: 28,
@@ -563,7 +564,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   superbike: {
     kind: 'superbike',
-    name: 'Black Star Superbike',
+    name: 'Velocity Superbike',
     bodyColor: 0xd97706,
     accentColor: 0x18181b,
     maxSpeed: 46,
@@ -578,7 +579,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   rocket: {
     kind: 'rocket',
-    name: 'Black Star Orbital Rocket',
+    name: 'Orbital Rocket',
     bodyColor: 0xf8fafc,
     accentColor: 0xf59e0b,
     maxSpeed: 120,
@@ -799,8 +800,8 @@ export function roadSegmentsNear(x: number, z: number): RoadSegment[] {
   return roadCells.get(`${Math.floor(x / ROAD_CELL)},${Math.floor(z / ROAD_CELL)}`) ?? [];
 }
 
-/** Distance (m) from the point to the nearest road centre-line in its cell, or Infinity. */
-function distanceToNearestRoadEdge(x: number, z: number): number {
+/** Distance (m) from the point to the nearest road edge in its cell, or Infinity. */
+export function distanceToNearestRoadEdge(x: number, z: number): number {
   let best = Infinity;
   for (const seg of roadSegmentsNear(x, z)) {
     const sdx = seg.x2 - seg.x1;
@@ -963,6 +964,21 @@ const CITY_LOOK_OVERRIDES: Record<string, Partial<CityLook>> = {
   sydney: { towerChance: 0.5, tower: [60, 140] },
   'kuala-lumpur': { towerChance: 0.6, tower: [70, 170] },
   bangkok: { towerChance: 0.45, tower: [60, 140] },
+};
+
+export const CULTURE_PALETTES: Record<CityCulture, { walls: number[]; accents: number[] }> = {
+  'west-africa': { walls: [0xf3e9d2, 0xe9d8a6, 0xfde68a, 0xd6ccc2, 0xffd6a5, 0xcfe1b9], accents: [0xb45309, 0x7c2d12, 0x334155] },
+  'north-africa': { walls: [0xe8d4b0, 0xd9bf8f, 0xf2e6cf, 0xc9a978, 0xf5f0e6], accents: [0x0d9488, 0x92400e] },
+  'east-africa': { walls: [0xf3e9d2, 0xe7e5e4, 0xfef3c7, 0xd6d3d1, 0xbae6fd], accents: [0x991b1b, 0x334155] },
+  'southern-africa': { walls: [0xf5f5f4, 0xe7e5e4, 0xfde68a, 0xd6d3d1, 0xfecaca], accents: [0x7f1d1d, 0x1f2937] },
+  europe: { walls: [0xe7dcc8, 0xd9c3a5, 0xb4553f, 0x9a4a36, 0xf1ece2, 0xc9b79c, 0xcbd5e1], accents: [0x7a3b2e, 0x3f4a55] },
+  'north-america': { walls: [0xb9a58c, 0x9c6b54, 0xd6d3cc, 0xe8e2d4, 0x94a3b8], accents: [0x374151, 0x7f1d1d] },
+  'latin-america': { walls: [0xf4a261, 0xe76f51, 0x2a9d8f, 0xe9c46a, 0xf1faee, 0xa78bfa, 0x93c5fd], accents: [0x9a3412, 0x1e3a8a] },
+  'middle-east': { walls: [0xe8d4b0, 0xd9bf8f, 0xf2e6cf, 0xc9a978, 0xf5f5f4], accents: [0x92400e, 0x0f766e] },
+  'south-asia': { walls: [0xf5deb3, 0xe9c46a, 0xd4a373, 0xfefae0, 0x8ecae6, 0xffb4a2], accents: [0x9a3412, 0x065f46] },
+  'east-asia': { walls: [0xd4d4d8, 0xe5e7eb, 0xa8a29e, 0xf5f5f4, 0xcbd5e1], accents: [0x1f2937, 0x7f1d1d] },
+  'southeast-asia': { walls: [0xf5f5f4, 0xfef9c3, 0xd1fae5, 0xe0f2fe, 0xfde2e4], accents: [0x9a3412, 0x1f2937] },
+  oceania: { walls: [0xf5f5f4, 0xe7e5e4, 0xfde68a, 0xd6d3cc, 0xbfdbfe], accents: [0x374151, 0x7f1d1d] },
 };
 
 /** How a city's blocks look: its culture's architecture, plus its own famous skyline. */
@@ -1762,20 +1778,6 @@ function authored_createWorldBuildings(): BuildingCollider[] {
   ];
 
   // Real-world architecture palettes: [facade colours], [roof / trim accents]
-  const CULTURE_PALETTES: Record<CityCulture, { walls: number[]; accents: number[] }> = {
-    'west-africa': { walls: [0xf3e9d2, 0xe9d8a6, 0xfde68a, 0xd6ccc2, 0xffd6a5, 0xcfe1b9], accents: [0xb45309, 0x7c2d12, 0x334155] },
-    'north-africa': { walls: [0xe8d4b0, 0xd9bf8f, 0xf2e6cf, 0xc9a978, 0xf5f0e6], accents: [0x0d9488, 0x92400e] },
-    'east-africa': { walls: [0xf3e9d2, 0xe7e5e4, 0xfef3c7, 0xd6d3d1, 0xbae6fd], accents: [0x991b1b, 0x334155] },
-    'southern-africa': { walls: [0xf5f5f4, 0xe7e5e4, 0xfde68a, 0xd6d3d1, 0xfecaca], accents: [0x7f1d1d, 0x1f2937] },
-    europe: { walls: [0xe7dcc8, 0xd9c3a5, 0xb4553f, 0x9a4a36, 0xf1ece2, 0xc9b79c, 0xcbd5e1], accents: [0x7a3b2e, 0x3f4a55] },
-    'north-america': { walls: [0xb9a58c, 0x9c6b54, 0xd6d3cc, 0xe8e2d4, 0x94a3b8], accents: [0x374151, 0x7f1d1d] },
-    'latin-america': { walls: [0xf4a261, 0xe76f51, 0x2a9d8f, 0xe9c46a, 0xf1faee, 0xa78bfa, 0x93c5fd], accents: [0x9a3412, 0x1e3a8a] },
-    'middle-east': { walls: [0xe8d4b0, 0xd9bf8f, 0xf2e6cf, 0xc9a978, 0xf5f5f4], accents: [0x92400e, 0x0f766e] },
-    'south-asia': { walls: [0xf5deb3, 0xe9c46a, 0xd4a373, 0xfefae0, 0x8ecae6, 0xffb4a2], accents: [0x9a3412, 0x065f46] },
-    'east-asia': { walls: [0xd4d4d8, 0xe5e7eb, 0xa8a29e, 0xf5f5f4, 0xcbd5e1], accents: [0x1f2937, 0x7f1d1d] },
-    'southeast-asia': { walls: [0xf5f5f4, 0xfef9c3, 0xd1fae5, 0xe0f2fe, 0xfde2e4], accents: [0x9a3412, 0x1f2937] },
-    oceania: { walls: [0xf5f5f4, 0xe7e5e4, 0xfde68a, 0xd6d3cc, 0xbfdbfe], accents: [0x374151, 0x7f1d1d] },
-  };
 
   // 20 ring slots in a band 234-290 m out from the centre, leaving the central avenues clear
   const RING_SLOTS: Array<{ ox: number; oz: number; inner: boolean; corner: boolean }> = [];
@@ -2198,7 +2200,8 @@ function authored_createWorldProps(): PropCollider[] {
       city.biome === 'savanna' ? 'baobab' : city.biome === 'volta' ? 'pine' : 'palm';
 
     props.push({ id: `stall-${pid++}`, x: city.x + 14, z: city.z + 16, radius: 1.4, height: 2.8, kind: 'stall', label: `${city.name} Market Stall` });
-    props.push({ id: `kiosk-${pid++}`, x: city.x - 14, z: city.z - 16, radius: 0.85, height: 2.5, kind: 'kiosk', label: `${city.name} MoMo Kiosk` });
+    const kioskName = !city.country || city.culture === 'west-africa' ? 'MoMo Kiosk' : 'News Kiosk';
+    props.push({ id: `kiosk-${pid++}`, x: city.x - 14, z: city.z - 16, radius: 0.85, height: 2.5, kind: 'kiosk', label: `${city.name} ${kioskName}` });
 
     const treeOffsets: Array<[number, number]> = [
       [-95, -95], [95, -95], [-95, 95], [95, 95],
@@ -2601,7 +2604,28 @@ export function getDistrictDetails(x: number, z: number): { district: string; co
       country: far ? 'International Waters' : country,
     };
   }
-  return { district: `${nearest.name} Highway`, country };
+  const dist = Math.sqrt(bestDistSq);
+  if (dist < 1300) return { district: `${nearest.name} Suburbs`, country };
+  if (distanceToNearestRoadEdge(x, z) < 12) return { district: `${nearest.name} Highway`, country };
+  // Out in the wild: name the landscape
+  const relief = reliefInfoAt(x, z);
+  if (relief.canyon > 0) return { district: `Canyon country · near ${nearest.name}`, country };
+  if (relief.valley > 0) return { district: `River valley · near ${nearest.name}`, country };
+  const lat = 5.556 - z / 2000;
+  const lon = -0.197 + x / 2000;
+  const BIOME_NAMES: Record<string, string> = {
+    ice: 'Ice fields',
+    tundra: 'Tundra',
+    boreal: 'Boreal forest',
+    temperate: 'Countryside',
+    mediterranean: 'Hill country',
+    steppe: 'Steppe',
+    savanna: 'Savanna',
+    desert: 'Desert',
+    redDesert: 'Outback',
+    rainforest: 'Rainforest',
+  };
+  return { district: `${BIOME_NAMES[biomeAt(lat, lon)]} · near ${nearest.name}`, country };
 }
 
 export function getDistrictName(x: number, z: number): string {
@@ -2698,6 +2722,71 @@ export function buildSpatialIndex(buildings: BuildingCollider[], props: PropColl
   }
 
   return { cellSize, buildingCells, propCells, buildings, props };
+}
+
+/** Add streamed-in colliders (countryside houses, tree trunks) to a live spatial index. */
+export function addCollidersToIndex(index: SpatialIndex, buildings: BuildingCollider[], props: PropCollider[]) {
+  const cs = index.cellSize;
+  for (const b of buildings) {
+    for (let cx = Math.floor(b.minX / cs); cx <= Math.floor(b.maxX / cs); cx++) {
+      for (let cz = Math.floor(b.minZ / cs); cz <= Math.floor(b.maxZ / cs); cz++) {
+        const k = cellKey(cx, cz);
+        const list = index.buildingCells.get(k);
+        if (list) list.push(b);
+        else index.buildingCells.set(k, [b]);
+      }
+    }
+  }
+  for (const p of props) {
+    const k = cellKey(Math.floor(p.x / cs), Math.floor(p.z / cs));
+    const list = index.propCells.get(k);
+    if (list) list.push(p);
+    else index.propCells.set(k, [p]);
+  }
+}
+
+/** True when any indexed building overlaps the rectangle (grown by pad). */
+export function anyBuildingOverlaps(index: SpatialIndex, minX: number, maxX: number, minZ: number, maxZ: number, pad = 0): boolean {
+  const cs = index.cellSize;
+  for (let cx = Math.floor((minX - pad) / cs); cx <= Math.floor((maxX + pad) / cs); cx++) {
+    for (let cz = Math.floor((minZ - pad) / cs); cz <= Math.floor((maxZ + pad) / cs); cz++) {
+      const list = index.buildingCells.get(cellKey(cx, cz));
+      if (!list) continue;
+      for (const b of list) {
+        if (b.minX - pad < maxX && b.maxX + pad > minX && b.minZ - pad < maxZ && b.maxZ + pad > minZ) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Remove colliders previously added with addCollidersToIndex. */
+export function removeCollidersFromIndex(index: SpatialIndex, buildings: BuildingCollider[], props: PropCollider[]) {
+  const cs = index.cellSize;
+  const bset = new Set(buildings);
+  const pset = new Set(props);
+  const touched = new Set<number>();
+  for (const b of buildings) {
+    for (let cx = Math.floor(b.minX / cs); cx <= Math.floor(b.maxX / cs); cx++) {
+      for (let cz = Math.floor(b.minZ / cs); cz <= Math.floor(b.maxZ / cs); cz++) touched.add(cellKey(cx, cz));
+    }
+  }
+  for (const k of touched) {
+    const list = index.buildingCells.get(k);
+    if (!list) continue;
+    const kept = list.filter((b) => !bset.has(b));
+    if (kept.length) index.buildingCells.set(k, kept);
+    else index.buildingCells.delete(k);
+  }
+  const ptouched = new Set<number>();
+  for (const p of props) ptouched.add(cellKey(Math.floor(p.x / cs), Math.floor(p.z / cs)));
+  for (const k of ptouched) {
+    const list = index.propCells.get(k);
+    if (!list) continue;
+    const kept = list.filter((p) => !pset.has(p));
+    if (kept.length) index.propCells.set(k, kept);
+    else index.propCells.delete(k);
+  }
 }
 
 function getCachedIndex(buildings: BuildingCollider[], props: PropCollider[]): SpatialIndex | null {
@@ -4003,6 +4092,95 @@ function mountainHeightAt(x: number, z: number): number {
   return peak * (0.62 * ridge * ridge + 0.28 * fine * fine * ridge + 0.1);
 }
 
+interface CarvedFeature { x1: number; z1: number; x2: number; z2: number; depth: number; width: number }
+const toCarved = (f: { lat: number; lon: number; len: number; dir: number; depth: number; width: number }): CarvedFeature => {
+  const cx = (f.lon + 0.197) * 2000;
+  const cz = -(f.lat - 5.556) * 2000;
+  const half = f.len * 1000;
+  return {
+    x1: cx - Math.cos(f.dir) * half,
+    z1: cz - Math.sin(f.dir) * half,
+    x2: cx + Math.cos(f.dir) * half,
+    z2: cz + Math.sin(f.dir) * half,
+    depth: f.depth,
+    width: f.width,
+  };
+};
+const CARVED_CANYONS = CANYONS.map(toCarved);
+const CARVED_VALLEYS = VALLEYS.map(toCarved);
+
+/** Distance from a meandering centre-line between the feature's two ends (Infinity when far). */
+function carvedDistance(f: CarvedFeature, x: number, z: number, pad: number): number {
+  const minX = Math.min(f.x1, f.x2) - pad;
+  const maxX = Math.max(f.x1, f.x2) + pad;
+  const minZ = Math.min(f.z1, f.z2) - pad;
+  const maxZ = Math.max(f.z1, f.z2) + pad;
+  if (x < minX || x > maxX || z < minZ || z > maxZ) return Infinity;
+  const dx = f.x2 - f.x1;
+  const dz = f.z2 - f.z1;
+  const len = Math.hypot(dx, dz) || 1;
+  const t = Math.max(0, Math.min(1, ((x - f.x1) * dx + (z - f.z1) * dz) / (len * len)));
+  // meander sideways along the course, tapering to the ends
+  const along = t * len;
+  const taper = Math.sin(t * Math.PI);
+  const wiggle = (Math.sin(along * 0.0042) * 0.7 + Math.sin(along * 0.011 + 1.3) * 0.3) * f.width * 0.9 * taper;
+  const nx = -dz / len;
+  const nz = dx / len;
+  const px = f.x1 + dx * t + nx * wiggle;
+  const pz = f.z1 + dz * t + nz * wiggle;
+  return Math.hypot(x - px, z - pz) + (1 - taper) * f.width * 0.6;
+}
+
+/** 0..1 how deep inside a canyon (for red rock strata colouring), and valley-floor factor. */
+export function reliefInfoAt(x: number, z: number): { canyon: number; valley: number; lift: number } {
+  let canyon = 0;
+  let valley = 0;
+  let lift = 0;
+  for (const f of CARVED_CANYONS) {
+    const d = carvedDistance(f, x, z, f.width * 3.2);
+    if (d < f.width) canyon = Math.max(canyon, 1 - d / f.width);
+    if (d < f.width * 3.2) lift = Math.max(lift, f.depth * (1 - smoothstep(f.width * 1.4, f.width * 3.1, d)));
+  }
+  for (const f of CARVED_VALLEYS) {
+    const d = carvedDistance(f, x, z, f.width * 2);
+    if (d < f.width * 0.5) valley = Math.max(valley, 1 - d / (f.width * 0.5));
+    if (d < f.width * 2.6) lift = Math.max(lift, f.depth);
+  }
+  return { canyon, valley, lift };
+}
+
+/**
+ * Canyons and valleys never dig below sea level (the ocean plane would flood them): instead the
+ * land around them is lifted into a plateau and the gorge is cut down from there.
+ */
+function carveAt(x: number, z: number): number {
+  let h = 0;
+  for (const f of CARVED_CANYONS) {
+    const d = carvedDistance(f, x, z, f.width * 3.2);
+    if (d === Infinity) continue;
+    const half = f.width * 0.5;
+    const plateau = f.depth * (1 - smoothstep(f.width * 1.4, f.width * 3.1, d));
+    let cut = 0;
+    if (d < half) {
+      // stepped walls (rock strata terraces) down to a flat river floor
+      const t = Math.max(0, Math.min(1, (half - d) / (half * 0.75)));
+      const stepped = Math.floor(t * 5) / 5 + smoothstep(0.75, 1, (t * 5) % 1) / 5;
+      cut = f.depth * 0.97 * Math.min(1, stepped);
+    }
+    h = Math.max(h, plateau - cut);
+  }
+  for (const f of CARVED_VALLEYS) {
+    const d = carvedDistance(f, x, z, f.width * 2.6);
+    if (d === Infinity) continue;
+    // valley floor at the base level, slopes rising to ridges either side
+    const t = Math.min(1, d / f.width);
+    const side = t * t * (3 - 2 * t);
+    const fade = 1 - smoothstep(f.width * 1.6, f.width * 2.5, d);
+    h = Math.max(h, f.depth * side * fade);
+  }
+  return h;
+}
+
 /** Rolling countryside and real mountain ranges; flat under roads, towns and along coasts. */
 function worldTerrainHeightAt(x: number, z: number): number {
   if (cityBlockAt(x, z, CITY_FOOTPRINT_HALF + 40)) return 0.14;
@@ -4018,7 +4196,24 @@ function worldTerrainHeightAt(x: number, z: number): number {
   // Keep the first stretch next to a road gentle so embankments look natural
   const shoulder = smoothstep(5, 160, gap);
   const mountains = mountainHeightAt(x, z) * smoothstep(20, 260, gap);
-  return 0.14 + flat * inland * Math.max(0, rolling * 2.2 * (0.35 + 0.65 * shoulder) + detail + mountains);
+  const lat = 5.556 - z / 2000;
+  const lon = -0.197 + x / 2000;
+  const relief = reliefFor(biomeAt(lat, lon));
+  // Broad hills and valleys: a slow noise that swells some areas into real hill country
+  const swell = Math.sin(x * 0.0011 + 0.7) * Math.cos(z * 0.0013 - 0.4) * 0.5 + 0.5;
+  const hills = swell * swell * 7 * relief.hills * shoulder;
+  // Wind-blown dunes: long crests with steep lee faces
+  let dunes = 0;
+  if (relief.dunes > 0) {
+    // crescent dunes: sharp crests, gentle windward slopes, and a second smaller ripple set
+    const ph = x * 0.034 + Math.sin(z * 0.009) * 2.4;
+    const saw = (ph / (Math.PI * 2)) % 1;
+    const crest = saw < 0.75 ? Math.pow(saw / 0.75, 1.6) : Math.pow((1 - saw) / 0.25, 2.2);
+    const ripple = Math.sin(x * 0.09 + z * 0.05) * 0.35;
+    dunes = (crest * 6.5 + ripple + (Math.sin(x * 0.006 - z * 0.004) * 0.5 + 0.5) * 3) * relief.dunes * shoulder;
+  }
+  const carve = carveAt(x, z) * smoothstep(8, 60, gap);
+  return 0.14 + flat * inland * (Math.max(0, rolling * 2.2 * (0.35 + 0.65 * shoulder) + detail + mountains + hills + dunes) + carve);
 }
 
 export function baseTerrainHeightAt(x: number, z: number): number {

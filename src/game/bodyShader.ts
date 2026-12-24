@@ -204,12 +204,11 @@ const FRAG_SURFACE = /* glsl */ `
     } else if (uPattern > 2.5 && uPattern < 3.5) {
       col = kenteColor(P, col, alt) * (0.9 + creases * 0.18);
     } else if (uPattern > 3.5) {
-      // chest print: a ring logo with a band through it
-      vec2 c = vec2(P.x, P.y - (neckY - 0.17));
-      float r = length(c);
-      float ring = smoothstep(0.006, 0.0, abs(r - 0.055)) + step(r, 0.03) * step(abs(c.y), 0.008);
-      float frontChest = step(0.0, P.z) * step(abs(c.y), 0.09);
-      col = mix(col, alt, clamp(ring, 0.0, 1.0) * frontChest);
+      // colour-blocked yoke across the shoulders (two-tone sports top)
+      float yoke = smoothstep(neckY - 0.2, neckY - 0.18, P.y);
+      float piping = smoothstep(0.006, 0.0, abs(P.y - (neckY - 0.19)));
+      col = mix(col, alt * (0.9 + creases * 0.18), yoke);
+      col = mix(col, vec3(0.92), piping * 0.7);
     }
   } else if (cls == 3) {
     // ---- denim / trousers: diagonal twill, vertical slub, worn thighs and knees
@@ -272,8 +271,17 @@ export function patchBodyShader(sh: THREE.WebGLProgramParametersWithUniforms, u:
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_NORMAL}`);
 }
 
-/** Shirt pattern chosen from the shirt colour: mostly plain, some stripes, checks, kente and prints. */
+/** Shirt pattern chosen from the shirt colour: mostly plain, some stripes, checks, kente and two-tone tops. */
+let kenteRegion = true;
+/** Kente cloth is only worn in West Africa; elsewhere that slot becomes a plain top. */
+export function setKenteRegion(on: boolean) {
+  kenteRegion = on;
+}
+export function kenteRegionOn() {
+  return kenteRegion;
+}
 export function patternForColor(hex: number): number {
   const h = ((hex * 2654435761) >>> 0) % 13;
-  return h < 6 ? 0 : h < 8 ? 1 : h < 10 ? 2 : h < 11 ? 3 : 4;
+  const p = h < 6 ? 0 : h < 8 ? 1 : h < 10 ? 2 : h < 11 ? 3 : 4;
+  return p === 3 && !kenteRegion ? 0 : p;
 }

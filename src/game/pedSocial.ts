@@ -20,14 +20,12 @@ export interface PedSocial {
 
 export const SPEECH_LINES = {
   greet: [
-    'Hey! How far?',
     'Good afternoon!',
-    'Akwaaba!',
     'Hello there!',
     'Nice day, eh?',
-    'Chale, wassup!',
     'You good?',
-    'Morning, boss!',
+    'Hi!',
+    'Morning!',
   ],
   chatOpen: [
     'Did you see the match?',
@@ -42,7 +40,7 @@ export const SPEECH_LINES = {
   chatReply: [
     'For real?',
     'Hmm, I know!',
-    'Ei! Serious?',
+    'Serious?',
     'No way...',
     'Exactly what I said.',
     'Haha, true true.',
@@ -69,9 +67,34 @@ export const SPEECH_LINES = {
 
 export type SpeechKey = keyof typeof SPEECH_LINES;
 
+/** Local greetings, so people in Paris say "Bonjour" and people in Accra say "Akwaaba". */
+const LOCAL_GREETINGS: Record<string, string[]> = {
+  'west-africa': ['Akwaaba!', 'Chale, wassup!', 'Hey! How far?', 'Morning, boss!', 'Ete sen?'],
+  'north-africa': ['Salam!', 'Ahlan!', 'Sabah el kheir!', 'Bonjour!'],
+  'east-africa': ['Jambo!', 'Habari!', 'Mambo!', 'Salama!'],
+  'southern-africa': ['Sawubona!', 'Howzit!', 'Molo!', 'Hello, my friend!'],
+  europe: ['Bonjour!', 'Hallo!', 'Ciao!', 'Hola!', 'Hiya!', 'Morning!'],
+  'north-america': ["Hey, what's up?", 'Howdy!', 'Morning!', 'Have a good one!'],
+  'latin-america': ['Hola!', 'Olá!', 'Buenos días!', 'Qué tal?', 'Tudo bem?'],
+  'middle-east': ['Salam alaikum!', 'Marhaba!', 'Ahlan wa sahlan!', 'Shalom!'],
+  'south-asia': ['Namaste!', 'Kaise ho?', 'Salaam!', 'Vanakkam!'],
+  'east-asia': ['Konnichiwa!', 'Ni hao!', 'Annyeong!', 'Ohayo!'],
+  'southeast-asia': ['Sawasdee!', 'Xin chào!', 'Selamat pagi!', 'Kumusta!'],
+  oceania: ["G'day!", 'Kia ora!', 'How ya going?', 'Hello!'],
+};
+let speechCulture = 'west-africa';
+export function setSpeechCulture(c: string) {
+  speechCulture = c;
+}
+
 export function pickLine(key: SpeechKey, seed: number): string {
+  const s = Math.abs(Math.floor(seed));
+  if (key === 'greet' && s % 3 !== 0) {
+    const local = LOCAL_GREETINGS[speechCulture];
+    if (local) return local[s % local.length];
+  }
   const pool = SPEECH_LINES[key];
-  return pool[Math.abs(Math.floor(seed)) % pool.length];
+  return pool[s % pool.length];
 }
 
 // ---------------------------------------------------------------- speech bubbles
