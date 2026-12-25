@@ -1,3 +1,4 @@
+import { setForcedLandscape } from './forceLandscape';
 import { useEffect, useRef, useState } from 'react';
 import { GameHud, TouchModePref } from './components/GameHud';
 import { GameLoader, type LoaderBackdropKind } from './components/GameLoader';
@@ -199,17 +200,25 @@ export default function App() {
     backdrop: LoaderBackdropKind;
   } | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
-  const [viewportRect, setViewportRect] = useState<{ top: number; height: number }>(() => {
-    if (typeof window === 'undefined') return { top: 0, height: 800 };
+  const [viewportRect, setViewportRect] = useState<{ top: number; height: number; width: number }>(() => {
+    if (typeof window === 'undefined') return { top: 0, height: 800, width: 1280 };
     const vv = window.visualViewport;
     return {
       top: Math.round(vv?.offsetTop ?? 0),
       height: Math.round(vv?.height ?? window.innerHeight),
+      width: Math.round(window.innerWidth),
     };
   });
+  const mainRef = useRef<HTMLElement | null>(null);
 
   const showTouchControls = touchModePref === 'on' || (touchModePref === 'auto' && isAutoTouch);
-  const isPortrait = viewportRect.height > (typeof window !== 'undefined' ? window.innerWidth : 0) * 1.05;
+  // Phones are landscape-only: held upright or rotation-locked, the whole game is drawn sideways
+  const isPhoneTouch =
+    typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)')?.matches ?? false);
+  const forceLandscape = isAutoTouch && isPhoneTouch && viewportRect.height > viewportRect.width * 1.05;
+  useEffect(() => {
+    setForcedLandscape(mainRef.current, forceLandscape, viewportRect.top);
+  }, [forceLandscape, viewportRect]);
 
   // Phones play sideways: on the first tap, go fullscreen and lock to landscape where the browser allows it
   useEffect(() => {
@@ -253,6 +262,7 @@ export default function App() {
       setViewportRect({
         top: Math.round(vv?.offsetTop ?? 0),
         height: Math.max(240, Math.round(vv?.height ?? window.innerHeight)),
+        width: Math.round(window.innerWidth),
       });
     };
     const handleSettledViewport = () => {
@@ -448,8 +458,20 @@ export default function App() {
 
   return (
     <main
-      className="fixed inset-x-0 overflow-hidden bg-[#090a0e]"
-      style={{ top: `${viewportRect.top}px`, height: `${viewportRect.height}px` }}
+      ref={mainRef}
+      className={forceLandscape ? 'fixed overflow-hidden bg-[#090a0e]' : 'fixed inset-x-0 overflow-hidden bg-[#090a0e]'}
+      style={
+        forceLandscape
+          ? {
+              top: `${viewportRect.top}px`,
+              left: `${viewportRect.width}px`,
+              width: `${viewportRect.height}px`,
+              height: `${viewportRect.width}px`,
+              transform: 'rotate(90deg)',
+              transformOrigin: 'top left',
+            }
+          : { top: `${viewportRect.top}px`, height: `${viewportRect.height}px` }
+      }
     >
       {/* Isolated WebGL Viewport Container */}
       <div ref={canvasMountRef} data-testid="ghana-canvas-container" className="w-full h-full touch-none" />
@@ -631,16 +653,6 @@ export default function App() {
         />
       )}
 
-      {showTouchControls && isPortrait && phase === 'playing' && (
-        <div
-          data-testid="rotate-hint"
-          className="absolute inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-[#090a0e]/92 backdrop-blur-sm text-center px-8"
-        >
-          <div className="w-16 h-24 rounded-xl border-4 border-amber-400" style={{ animation: 'rotate-hint 2.4s ease-in-out infinite alternate' }} />
-          <div className="font-display text-3xl tracking-wider text-white">TURN YOUR PHONE</div>
-          <div className="text-sm text-stone-300 max-w-xs">Open World plays sideways. Rotate your phone to landscape for big controls and a wide view.</div>
-        </div>
-      )}
 
       {(bootLoading || transitionLoader) && (
         <GameLoader

@@ -3463,7 +3463,7 @@ export function stepWantedSystem(
   let heat = wantedHeat;
   if (wantedLevel > 0 && !policeInSight) {
     // stars fade slowly once you are out of sight: you have to actually lose the cops
-    heat = Math.max(0, heat - dt * 1.6);
+    heat = Math.max(0, heat - dt * 3);
   }
   const nextLevel =
     heat <= 0

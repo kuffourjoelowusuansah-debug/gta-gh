@@ -1,5 +1,41 @@
 @import "tailwindcss";
 
+/* Phones always play sideways. When the phone is upright (or rotation-locked), the app is drawn
+   rotated and <html> gets .fl plus the width classes the rotated screen would have, so the
+   landscape and breakpoint styles still apply. */
+@custom-variant landscape {
+  @media (orientation: landscape) {
+    @slot;
+  }
+  &:where(.fl, .fl *) {
+    @slot;
+  }
+}
+@custom-variant sm {
+  @media (width >= 40rem) {
+    @slot;
+  }
+  &:where(.fl-sm, .fl-sm *) {
+    @slot;
+  }
+}
+@custom-variant md {
+  @media (width >= 48rem) {
+    @slot;
+  }
+  &:where(.fl-md, .fl-md *) {
+    @slot;
+  }
+}
+@custom-variant lg {
+  @media (width >= 64rem) {
+    @slot;
+  }
+  &:where(.fl-lg, .fl-lg *) {
+    @slot;
+  }
+}
+
 @layer base {
   html,
   body,

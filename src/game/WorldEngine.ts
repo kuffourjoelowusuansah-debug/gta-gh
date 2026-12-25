@@ -593,6 +593,11 @@ export class GhanaWorldEngine {
   private airportScenery: AirportScenery | null = null;
   /** A commercial flight you are a passenger on. */
   private airTrip: AirlineFlight | null = null;
+  /** When the police last actually saw you, and where. Out of sight, they search there instead of homing in on you. */
+  private copSeenAt = -1e9;
+  private copLastX = 0;
+  private copLastZ = 0;
+  private prevWantedHeat = 0;
   private airYaw0 = 0;
   private airFogDensity = 0;
   /** Departures desk the booking screen is open for. */
@@ -7263,10 +7268,12 @@ export class GhanaWorldEngine {
           }
         } else if (v.spec.isPolice && this.player.wantedLevel > 0 && v.hasDriver && !v.driverEliminated) {
           v.isPoliceChaser = true;
-          const dx = this.player.x - v.x;
-          const dz = this.player.z - v.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist < 85) policeClose = true;
+          const pd = Math.hypot(this.player.x - v.x, this.player.z - v.z);
+          if (pd < 55) policeClose = true;
+          const tgt = this.copTarget();
+          const dx = tgt.x - v.x;
+          const dz = tgt.z - v.z;
+          const dist = tgt.live ? pd : Math.max(pd, Math.hypot(dx, dz));
           if (dist < 260) {
             const desiredHeading = Math.atan2(dx, dz);
             let diff = desiredHeading - v.heading;
@@ -7336,7 +7343,10 @@ export class GhanaWorldEngine {
               this.camState.trauma = Math.min(1, this.camState.trauma + Math.min(0.55, col.impactSpeed * 0.02));
               this.audio.playCrash();
               const other = a.isPlayerDriven ? b : a;
-              this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (other.spec.isPolice ? 26 : 12));
+              // ordinary fender-benders are not a crime; ramming a police car when you are clean is
+              if (other.spec.isPolice && this.player.wantedLevel === 0) {
+                this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 14);
+              }
             }
             // traffic fender-benders dent cars but never blow them up on their own
             const floorHp = (v: VehicleState) => (involvesPlayer || v.isPoliceChaser ? 0 : 1);
@@ -7358,16 +7368,23 @@ export class GhanaWorldEngine {
     this.stepPoliceDispatch(dt);
     if (!policeClose && this.player.wantedLevel > 0) {
       for (const p of this.peds) {
-        if (p.alive && p.personality === 'police' && p.hostile && (p.x - this.player.x) ** 2 + (p.z - this.player.z) ** 2 < 70 * 70) {
+        if (p.alive && p.personality === 'police' && p.hostile && (p.x - this.player.x) ** 2 + (p.z - this.player.z) ** 2 < 40 * 40) {
           policeClose = true;
           break;
         }
       }
     }
+    // a fresh crime, or a cop with eyes on you, tells them where you are
+    if (policeClose || this.player.wantedHeat > this.prevWantedHeat + 0.5) {
+      this.copSeenAt = this.elapsedSec;
+      this.copLastX = this.player.x;
+      this.copLastZ = this.player.z;
+    }
     const wanted = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, policeClose, dt);
     this.player.wantedHeat = wanted.wantedHeat;
     this.player.wantedLevel = wanted.wantedLevel;
     this.player.wantedCooldown = wanted.cooldownProgress;
+    this.prevWantedHeat = this.player.wantedHeat;
 
     // Collectibles (Earth)
     if (this.realm === 'earth') {
@@ -8346,14 +8363,24 @@ export class GhanaWorldEngine {
     p.armor = 0;
   }
 
+  /** Where the police head: you, while they can see you; otherwise the last place you were seen. */
+  private copTarget() {
+    const live = this.elapsedSec - this.copSeenAt < 2.5;
+    return live ? { x: this.player.x, z: this.player.z, live } : { x: this.copLastX, z: this.copLastZ, live };
+  }
+
   private stepPoliceDispatch(dt: number) {
     if (this.realm !== 'earth' || this.activeInterior) return;
     const lvl = this.player.wantedLevel;
     const px = this.player.x;
     const pz = this.player.z;
     if (lvl === 0) {
-      // stand the response down
+      // stand the response down; local police go back to their beat
       for (const p of this.peds) {
+        if (!p.dispatched && p.personality === 'police' && p.hostile && p.alive && p.missionLevel === undefined) {
+          p.hostile = false;
+          continue;
+        }
         if (!p.dispatched) continue;
         this.standDownOfficer(p);
         // walk off and get recycled
@@ -8381,12 +8408,14 @@ export class GhanaWorldEngine {
     }
     this.dispatchTimer -= dt;
     if (this.dispatchTimer > 0) return;
-    this.dispatchTimer = Math.max(2.5, 7 - lvl);
+    this.dispatchTimer = Math.max(3.5, 8 - lvl);
+    // out of sight for a while: no more units are sent to you, they search where you were
+    if (this.elapsedSec - this.copSeenAt > 8) return;
 
     const onScene = this.peds.filter(
       (p) => p.dispatched && p.alive && (p.x - px) ** 2 + (p.z - pz) ** 2 < 220 * 220,
     ).length;
-    const wantCops = Math.min(10, lvl * 2);
+    const wantCops = Math.min(8, lvl + Math.floor(lvl / 2) + 1);
     if (onScene < wantCops) {
       const recruit = this.peds.find(
         (p) =>
@@ -8430,7 +8459,7 @@ export class GhanaWorldEngine {
       const cars = this.vehicles.filter(
         (v) => v.id.startsWith('ambient-veh-') && v.spec.isPolice && !v.destroyed && !v.isPlayerDriven,
       ).length;
-      if (cars < Math.min(4, lvl - 1)) {
+      if (cars < Math.min(3, lvl - 1)) {
         let best: VehicleState | null = null;
         let bestD = 0;
         for (const v of this.vehicles) {
@@ -8518,7 +8547,7 @@ export class GhanaWorldEngine {
       if (
         (ped.personality === 'police' || (ped.personality === 'enforcer' && this.player.wantedLevel >= 2)) &&
         this.player.wantedLevel > 0 &&
-        distP < 75 &&
+        distP < 40 &&
         !ped.hostile
       ) {
         ped.hostile = true;
@@ -8533,7 +8562,20 @@ export class GhanaWorldEngine {
         ped.burstLeft = 3;
       }
 
-      if (ped.hostile && ped.staggerTimer <= 0) {
+      const searching = ped.hostile && ped.personality === 'police' && this.player.wantedLevel > 0 && !this.copTarget().live && distP > 30;
+      if (searching && ped.staggerTimer <= 0) {
+        // lost sight of you: sweep the last place you were seen
+        const sx = this.copLastX + Math.sin(ped.id * 2.4) * 12 - ped.x;
+        const sz = this.copLastZ + Math.cos(ped.id * 2.4) * 12 - ped.z;
+        const sd = Math.hypot(sx, sz);
+        ped.heading = dampAngle(ped.heading, sd > 2 ? Math.atan2(sx, sz) : ped.heading + Math.sin(this.elapsedSec + ped.id) * 0.5, 4, dt);
+        if (sd > 2) {
+          const col = this.resolveActorWorldAndVehicles(ped.x + Math.sin(ped.heading) * 3.2 * dt, ped.z + Math.cos(ped.heading) * 3.2 * dt, 0.44);
+          ped.x = col.x;
+          ped.z = col.z;
+          ped.walkCycle += 3.2 * dt * 2.1;
+        }
+      } else if (ped.hostile && ped.staggerTimer <= 0) {
         ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 10, dt);
 
         if (distP > 18 && (distP < 75 || ped.dispatched)) {
