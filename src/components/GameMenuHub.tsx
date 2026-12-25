@@ -37,6 +37,7 @@ import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.
 import type { GamepadMenuAction } from '../game/gamepad';
 import { CharacterPreview3D } from './CharacterPreview3D';
 import { GameLogo, GameEmblem } from './GameLogo';
+import { PauseScreen } from './PauseScreen';
 import type { TouchModePref } from './GameHud';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { GHANA_STATION_NAMES } from '../game/audio';
@@ -340,6 +341,9 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   // Console-style front end shown on the title screen before the full hub.
   const [frontEnd, setFrontEnd] = useState<boolean>(mode === 'title' && initialPage === 'play');
   const [frontIdx, setFrontIdx] = useState<number>(0);
+  // In-game pause: a game-style pause screen first, the full hub pages behind it
+  const [pauseFront, setPauseFront] = useState<boolean>(mode === 'paused');
+  const pauseNavRef = React.useRef<((a: 'up' | 'down' | 'confirm' | 'back') => void) | null>(null);
   const handleInspectCharacter = (id: CharacterId) => {
     setInspectedCharId(id);
     setPreviewWeapon(CHARACTER_PROFILES[id].starterWeapon);
@@ -361,6 +365,10 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
     if (!onRegisterGamepadMenuAction) return;
     const handler = (action: GamepadMenuAction) => {
       if (!action) return;
+      if (mode === 'paused' && pauseFront) {
+        if (action === 'up' || action === 'down' || action === 'confirm' || action === 'back') pauseNavRef.current?.(action);
+        return;
+      }
       if (action === 'prevTab' || action === 'nextTab') {
         setActivePage((curr) => {
           const idx = pages.findIndex((p) => p.id === curr);
@@ -373,8 +381,8 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
       } else if (action === 'confirm') {
         handlePrimaryDeploy();
       } else if (action === 'back') {
-        if (activePage !== 'play') setActivePage('play');
-        else if (mode === 'paused') onResume();
+        if (mode === 'paused') setPauseFront(true);
+        else if (activePage !== 'play') setActivePage('play');
       } else if (action === 'left' || action === 'right') {
         const idx = CHARACTER_ORDER.indexOf(inspectedCharId);
         const nextIdx =
@@ -387,7 +395,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
     onRegisterGamepadMenuAction(handler);
     return () => onRegisterGamepadMenuAction(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onRegisterGamepadMenuAction, pages, activePage, inspectedCharId, mode, hud.characterId]);
+  }, [onRegisterGamepadMenuAction, pages, activePage, inspectedCharId, mode, hud.characterId, pauseFront]);
 
   const settingsTabs: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
     { id: 'controls', label: 'Controls & Gamepad', icon: <Gamepad2 className="w-4 h-4" /> },
@@ -439,6 +447,28 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   });
+
+  if (mode === 'paused' && pauseFront) {
+    return (
+      <PauseScreen
+        hud={hud}
+        onResume={onResume}
+        onOpenMap={onOpenMap}
+        onRespawn={() => {
+          onRespawn();
+          onResume();
+        }}
+        onOpenPage={(page) => {
+          setActivePage(page);
+          if (page === 'loadout') setLoadoutTab('operators');
+          setPauseFront(false);
+        }}
+        registerNav={(h) => {
+          pauseNavRef.current = h;
+        }}
+      />
+    );
+  }
 
   if (showFrontEnd) {
     return (
@@ -549,15 +579,15 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           {/* Zone 1: Brand Lockup */}
           <div className="flex items-center gap-2.5 min-w-0">
-            {mode === 'title' && (
+            {(mode === 'title' || mode === 'paused') && (
               <button
                 type="button"
                 data-testid="hub-back-to-front"
-                onClick={() => setFrontEnd(true)}
-                aria-label="Back to main menu"
+                onClick={() => (mode === 'paused' ? setPauseFront(true) : setFrontEnd(true))}
+                aria-label={mode === 'paused' ? 'Back to pause menu' : 'Back to main menu'}
                 className="px-2 py-1.5 rounded-md border border-white/15 text-stone-300 hover:text-white hover:border-amber-400 text-xs font-game uppercase tracking-widest cursor-pointer shrink-0"
               >
-                ‹ Menu
+                {mode === 'paused' ? '‹ Back' : '‹ Menu'}
               </button>
             )}
             <GameEmblem className="w-9 h-9 sm:w-10 sm:h-10 landscape:w-8 landscape:h-8 shrink-0" />

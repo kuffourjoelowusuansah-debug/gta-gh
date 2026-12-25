@@ -453,11 +453,11 @@ export const GameHud: React.FC<GameHudProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-[9px] md:text-[10px] font-bold leading-none">
-            <span className="text-white/85 tracking-[0.2em] hud-shadow">HEALTH</span>
+            {showTouchControls ? <Heart className="w-3 h-3 text-emerald-300 hud-shadow" /> : <span className="text-white/85 tracking-[0.2em] hud-shadow">HEALTH</span>}
             <span className="font-mono-tabular text-white hud-shadow">{hud.health}</span>
           </div>
           <div
-            className="relative h-2 rounded-full bg-black/70 overflow-hidden border border-white/15"
+            className={`relative rounded-full bg-black/70 overflow-hidden border border-white/15 ${showTouchControls ? 'h-2' : 'h-2.5'}`}
             title={`Life ${hud.health}/${hud.maxHealth}`}
           >
             <div
@@ -473,13 +473,13 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-1">
             <div
-              className="h-1 rounded-full bg-black/70 overflow-hidden"
+              className="h-1.5 rounded-full bg-black/70 overflow-hidden border border-white/10"
               title={`Armor ${hud.armor}%`}
             >
               <div className="h-full bg-amber-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
             </div>
             <div
-              className="h-1 rounded-full bg-black/70 overflow-hidden"
+              className="h-1.5 rounded-full bg-black/70 overflow-hidden border border-white/10"
               title={`Stamina ${hud.stamina}%`}
             >
               <div className="h-full bg-emerald-300 transition-all duration-150" style={{ width: `${hud.stamina}%` }} />
@@ -570,34 +570,35 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Top-Right Cluster: Wanted Stars + Action Buttons + Cash/District */}
       <div className="absolute top-[max(8px,env(safe-area-inset-top))] right-2 md:top-5 md:right-6 flex flex-col items-end gap-1">
         <div className="flex items-center gap-1.5 md:gap-2.5">
-          {/* Wanted Stars (only show when wanted > 0 on mobile to keep top bar clean; always show on desktop) */}
-          <div
-            className={`items-center gap-0.5 ${
-              showTouchControls && hud.wantedLevel === 0 ? 'hidden' : 'flex'
-            }`}
-            aria-label={`Wanted level ${hud.wantedLevel} of 5`}
-          >
-            {[1, 2, 3, 4, 5].map((star) => {
-              const active = star <= hud.wantedLevel;
-              return (
-                <svg
-                  key={star}
-                  viewBox="0 0 24 24"
-                  className={`w-3.5 h-3.5 md:w-5 md:h-5 ${
+          {showTouchControls && (
+            <div
+              className={`items-center gap-0.5 md:gap-1  ${
+                hud.wantedLevel === 0 ? 'hidden' : 'flex'
+              }`}
+              aria-label={`Wanted level ${hud.wantedLevel} of 5`}
+            >
+              {[1, 2, 3, 4, 5].map((star) => {
+                const active = star <= hud.wantedLevel;
+                return (
+                  <svg
+                    key={star}
+                    viewBox="0 0 24 24"
+                    className={`w-4 h-4 ${
                     active ? 'text-amber-400 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]' : 'text-slate-900/55'
-                  }`}
-                  fill={active ? 'currentColor' : 'rgba(15,23,42,0.45)'}
-                  stroke={active ? '#ffffff' : 'rgba(255,255,255,0.28)'}
-                  strokeWidth="1.6"
-                >
-                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                </svg>
-              );
-            })}
-          </div>
+                    }`}
+                    fill={active ? 'currentColor' : 'rgba(15,23,42,0.45)'}
+                    stroke={active ? '#ffffff' : 'rgba(255,255,255,0.28)'}
+                    strokeWidth="1.6"
+                  >
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                );
+              })}
+            </div>
 
+          )}
           {/* Utility Buttons: Mobile shows ONLY Cam, Map, Pause (3 icons, 120px) so top bar never overflows */}
-          <div className="flex items-center gap-1 pointer-events-auto">
+          <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-black/35 border border-white/10 backdrop-blur-sm pointer-events-auto">
             {!showTouchControls && (
               <>
                 <button
@@ -621,7 +622,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                       ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
                       : hud.gamepad.connected
                         ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300'
-                        : 'bg-black/40 border-white/10 text-stone-200 hover:bg-[#1a1d26]'
+                        : 'bg-transparent border-transparent text-stone-200 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <Gamepad2 className="w-4 h-4" />
@@ -638,7 +639,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
                     tutorialActive
                       ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
-                      : 'bg-black/40 border-white/10 text-amber-300 hover:bg-[#1a1d26]'
+                      : 'bg-transparent border-transparent text-amber-300 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <GraduationCap className="w-4 h-4" />
@@ -655,7 +656,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
                     hud.radioOn
                       ? 'bg-amber-400 border-amber-200 text-[#0a0b0f]'
-                      : 'bg-black/40 border-white/10 text-stone-200 hover:bg-[#1a1d26]'
+                      : 'bg-transparent border-transparent text-stone-200 hover:bg-[#1a1d26]'
                   }`}
                 >
                   <Radio className="w-4 h-4" />
@@ -669,7 +670,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onCycleRadioStation();
                   }}
-                  className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-full flex items-center justify-center border border-transparent text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
                 >
                   <SkipForward className="w-4 h-4" />
                 </button>
@@ -685,7 +686,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onCycleCamera();
               }}
-              className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center border border-transparent text-amber-300 hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               <Camera className="w-4 h-4" />
             </button>
@@ -698,7 +699,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMap();
               }}
-              className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-emerald-400 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center border border-transparent text-emerald-400 hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               <Compass className="w-4 h-4" />
             </button>
@@ -713,7 +714,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onToggleMute();
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-stone-200 hover:bg-[#1a1d26] transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full flex items-center justify-center border border-transparent text-stone-200 hover:bg-[#1a1d26] transition-colors cursor-pointer"
               >
                 {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
               </button>
@@ -728,13 +729,40 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onTogglePause();
               }}
-              className="w-8 h-8 rounded-full flex items-center justify-center hud-glass border border-white/15 text-white hover:bg-[#1a1d26] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center border border-transparent text-white hover:bg-[#1a1d26] transition-colors cursor-pointer"
             >
               {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
+        {!showTouchControls && (
+          <div
+            className={`items-center gap-0.5 md:gap-1 mt-0.5 ${
+              hud.wantedLevel === 0 ? 'hidden' : 'flex'
+            }`}
+            aria-label={`Wanted level ${hud.wantedLevel} of 5`}
+          >
+            {[1, 2, 3, 4, 5].map((star) => {
+              const active = star <= hud.wantedLevel;
+              return (
+                <svg
+                  key={star}
+                  viewBox="0 0 24 24"
+                  className={`w-5 h-5 md:w-7 md:h-7 ${
+                  active ? 'text-amber-400 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]' : 'text-slate-900/55'
+                  }`}
+                  fill={active ? 'currentColor' : 'rgba(15,23,42,0.45)'}
+                  stroke={active ? '#ffffff' : 'rgba(255,255,255,0.28)'}
+                  strokeWidth="1.6"
+                >
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+              );
+            })}
+          </div>
+
+        )}
         {/* Simple Cash & City Card */}
         {!flying && (
         <div className="text-right px-1 py-0.5 hud-shadow">
@@ -771,16 +799,6 @@ export const GameHud: React.FC<GameHudProps> = ({
                     : hud.realm === 'moon'
                       ? '0.16g Vacuum'
                       : `${hud.timeString} (${hud.weather === 'rain' ? 'Rain' : hud.weather === 'storm' ? 'Thunder' : 'Clear'})`}
-                </span>
-                <span aria-hidden="true" className="text-stone-500">·</span>
-                <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono-tabular">
-                  <Heart className="w-3 h-3" /> {hud.health}%
-                </span>
-                <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono-tabular">
-                  <Shield className="w-3 h-3" /> {hud.armor}%
-                </span>
-                <span className="inline-flex items-center gap-0.5 text-stone-200 font-mono-tabular">
-                  <Zap className="w-3 h-3" /> {hud.stamina}%
                 </span>
               </>
             )}
