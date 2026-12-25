@@ -27,8 +27,8 @@ export default defineConfig(() => {
           short_name: 'Open World',
           description:
             'Open World: drive, fly and sail across a real-scale Earth, from Accra to the Moon, in the Black Star Odyssey story.',
-          theme_color: '#090a0e',
-          background_color: '#090a0e',
+          theme_color: '#0f2029',
+          background_color: '#0f2029',
           display: 'standalone',
           orientation: 'landscape',
           scope: '/',

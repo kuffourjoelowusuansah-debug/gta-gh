@@ -1,52 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Award,
-  Check,
-  History,
-  Lock,
-  Car,
-  Compass,
-  Crosshair,
-  Gamepad2,
-  Globe,
-  GraduationCap,
-  MapPin,
-  Minus,
-  Monitor,
-  Navigation,
-  Orbit,
-  Paintbrush,
-  Play,
-  Plus,
-  Radio,
-  Rocket,
-  RotateCcw,
-  Search,
-  Shield,
-  Sliders,
-  Sun,
-  Swords,
-  UserCheck,
-  Users,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Lock, Orbit, Play, Rocket, Search } from 'lucide-react';
 import openWorldSplash from '../assets/images/open_world_splash_1796998020886.jpg';
-import cardCityHeist from '../assets/images/card_city_heist_1796998020445.jpg';
-import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.jpg';
 import type { GamepadMenuAction } from '../game/gamepad';
 import { CharacterPreview3D } from './CharacterPreview3D';
 import { GameLogo, GameEmblem } from './GameLogo';
 import { PauseScreen } from './PauseScreen';
 import type { TouchModePref } from './GameHud';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
+import { Choice, Meter, money, placeName, SignArrow, Switch, WeaponIcon } from './ui';
 import { GHANA_STATION_NAMES } from '../game/audio';
-import {
-  CHARACTER_ORDER,
-  CHARACTER_PROFILES,
-  LIFE_PATHS,
-  TOTAL_POLICE_CAMPAIGN_LEVELS,
-} from '../game/storyData';
+import { CHARACTER_ORDER, CHARACTER_PROFILES, TOTAL_POLICE_CAMPAIGN_LEVELS } from '../game/storyData';
 import { getCampaignMission } from '../game/campaign';
 import { loadProgress } from '../game/progress';
 import { TUTORIAL_MODES } from '../game/tutorialData';
@@ -60,11 +23,13 @@ import type {
   WeaponId,
   WorldRealm,
 } from '../game/types';
-import { GHANA_CITIES, MOON_CITIES, VEHICLE_SPECS, WEAPON_ORDER, WEAPON_SPECS, WORLD_CITIES } from '../game/worldLogic';
+import { VEHICLE_SPECS, WEAPON_ORDER, WEAPON_SPECS, WORLD_CITIES } from '../game/worldLogic';
 
-export type HubPageId = 'play' | 'missions' | 'loadout' | 'cities' | 'settings';
+export type HubPageId = 'missions' | 'loadout' | 'cities' | 'settings';
 export type LoadoutSubTab = 'operators' | 'armory' | 'garage';
 export type SettingsTabId = 'controls' | 'graphics' | 'audio' | 'career';
+type MissionTab = 'story' | 'history' | 'lessons';
+type CityFilter = 'all' | 'global' | 'spaceports' | 'coast' | 'forest' | 'savanna';
 
 interface GameMenuHubProps {
   mode: 'title' | 'paused';
@@ -103,125 +68,169 @@ interface GameMenuHubProps {
   onChangeControlSize: (size: 'normal' | 'large' | 'xl') => void;
 }
 
-const CITY_HIGHLIGHTS: Record<
-  string,
-  { subtitle: string; landmarks: string; enterables: string; color: string }
-> = {
-  accra: {
-    subtitle: 'Capital Coast & Nightlife Core',
-    landmarks: 'Osu Oxford St · Independence Arch · Makola Market · Labadi',
-    enterables: 'Osu Armory · Bank of Ghana · Club Onyx · Osu Safehouse · Osu Jollof Restaurant',
-    color: '#facc15',
-  },
-  kumasi: {
-    subtitle: 'Ashanti Royal & Trade Metropolis',
-    landmarks: 'Adum Central · Kejetia Market · Manhyia Palace',
-    enterables: 'Kejetia Armory · Ashanti Trust Bank · Kejetia Royal Restaurant · Palace Safehouse',
-    color: '#10b981',
-  },
-  tamale: {
-    subtitle: 'Northern Savanna Plains Hub',
-    landmarks: 'Tamale Central · Red-Earth Boulevards · Savanna Gates',
-    enterables: 'Tamale Armory · Tamale Savanna Restaurant · Savanna Lodge · Northern Garage',
-    color: '#ea580c',
-  },
-  takoradi: {
-    subtitle: 'Western Harbour & Market Circle',
-    landmarks: 'Market Circle · Harbour Rail Yard · Oil Coast',
-    enterables: 'Takoradi Armory · Takoradi Harbour Restaurant · Western Garage',
-    color: '#38bdf8',
-  },
-  tema: {
-    subtitle: 'Heavy Port & Industrial Corridor',
-    landmarks: 'Tema Motorway · Container Gantries · Volta Approaches',
-    enterables: 'Tema Port Armory · Tema Waterfront Restaurant · Tema Garage',
-    color: '#94a3b8',
-  },
-  aburi: {
-    subtitle: 'Emerald Highland Ridge & Volta Vista',
-    landmarks: 'Adomi Arch Bridge · Botanical Gardens · Ridge Winding Roads',
-    enterables: 'Aburi Retreat Safehouse · Aburi Ridge Restaurant',
-    color: '#22c55e',
-  },
-};
-
-const RESPRAY_SWATCHES: Array<{ name: string; hex: number; css: string }> = [
-  { name: 'Champion Gold', hex: 0xf59e0b, css: '#f59e0b' },
-  { name: 'Emerald Coast', hex: 0x10b981, css: '#10b981' },
-  { name: 'Crimson Star', hex: 0xe11d48, css: '#e11d48' },
-  { name: 'Atlantic Cyan', hex: 0x06b6d4, css: '#06b6d4' },
-  { name: 'Pearl White', hex: 0xf8fafc, css: '#f8fafc' },
-  { name: 'Royal Violet', hex: 0x8b5cf6, css: '#8b5cf6' },
+const PAINTS: Array<{ name: string; hex: number }> = [
+  { name: 'Gold', hex: 0xf59e0b },
+  { name: 'Green', hex: 0x10b981 },
+  { name: 'Red', hex: 0xe11d48 },
+  { name: 'Blue', hex: 0x06b6d4 },
+  { name: 'White', hex: 0xf8fafc },
+  { name: 'Violet', hex: 0x8b5cf6 },
 ];
 
-const LEVELS_PER_PAGE = 26;
-
-const TIME_OPTIONS: Array<{ id: TimeOfDay; label: string }> = [
-  { id: 'golden', label: 'Sunset' },
-  { id: 'noon', label: 'Midday' },
-  { id: 'dawn', label: 'Dawn' },
-  { id: 'night', label: 'Night' },
+const PAGES: Array<{ id: HubPageId; label: string }> = [
+  { id: 'missions', label: 'Missions' },
+  { id: 'loadout', label: 'Character' },
+  { id: 'cities', label: 'Cities' },
+  { id: 'settings', label: 'Settings' },
 ];
 
-const CAMERA_OPTIONS: Array<{ id: CameraMode; label: string }> = [
-  { id: 'chase-far', label: 'Chase Far' },
-  { id: 'chase-close', label: 'Chase Close' },
-  { id: 'hood', label: 'Hood Cam' },
+const CAMERAS: Array<{ id: CameraMode; label: string }> = [
+  { id: 'chase-far', label: 'Far' },
+  { id: 'chase-close', label: 'Close' },
+  { id: 'hood', label: 'Bonnet' },
   { id: 'cinematic', label: 'Cinematic' },
 ];
 
-const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string; note: string }> = [
-  { id: 'fast', label: 'Fast 60FPS', note: 'No shadows, lighter resolution' },
-  { id: 'balanced', label: 'Balanced', note: 'Crisp shadows & balanced draw distance' },
-  { id: 'high', label: 'High Ultra', note: '2048px shadows & maximum horizon' },
+const QUALITIES: Array<{ id: GraphicsQuality; label: string; note: string }> = [
+  { id: 'fast', label: 'Fast', note: 'Smoothest, no shadows' },
+  { id: 'balanced', label: 'Balanced', note: 'Sharp, with shadows' },
+  { id: 'high', label: 'High', note: 'Sharpest shadows, longest view' },
 ];
 
-const CONTROL_MODE_OPTIONS: Array<{ id: TouchModePref; label: string; desc: string }> = [
-  { id: 'auto', label: 'Auto Detect', desc: 'Keyboard+Mouse on PC, Touch on phones' },
-  { id: 'gamepad', label: 'Desktop Gamepad', desc: 'On-screen console controller & analog sticks' },
-  { id: 'off', label: 'Keyboard & Mouse', desc: 'Clean PC HUD + physical controller ready' },
-  { id: 'on', label: 'Mobile Touch', desc: 'Joystick, pedals & fire buttons' },
+const INPUTS: Array<{ id: TouchModePref; label: string; note: string }> = [
+  { id: 'auto', label: 'Automatic', note: 'Touch on phones, keys on computers' },
+  { id: 'on', label: 'Touch buttons', note: 'Always show them' },
+  { id: 'off', label: 'Keyboard and mouse', note: 'Never show touch buttons' },
 ];
 
-const HEADGEAR_LABELS: Record<string, string> = {
-  none: 'Bare Head',
-  cap: 'Street Cap',
-  headwrap: 'Kente Headwrap',
-  beret: 'Enforcer Beret',
-  kufi: 'Northern Kufi',
-  crown: 'Royal Gold Crown',
-  helmet: 'Aero Street Helmet',
-  hood: 'Tactical Hood',
-};
+const CITY_FILTERS: Array<{ id: CityFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'global', label: 'Outside Ghana' },
+  { id: 'spaceports', label: 'Spaceports' },
+  { id: 'coast', label: 'Coast' },
+  { id: 'forest', label: 'Forest' },
+  { id: 'savanna', label: 'Savanna' },
+];
 
-const OUTFIT_LABELS: Record<string, string> = {
-  jacket: 'Street Jacket',
-  tactical: 'Tactical Vest',
-  'kente-robe': 'Royal Kente Robe',
-  tunic: 'Savanna Tunic',
-  hoodie: 'Nightlife Hoodie',
-  'racing-suit': 'Motorsport Suit',
-};
+const KEY_HELP: Array<{ title: string; rows: Array<[string, string]> }> = [
+  {
+    title: 'Keyboard',
+    rows: [
+      ['Move or drive', 'W A S D'],
+      ['Run', 'Shift'],
+      ['Jump, or drift', 'Space'],
+      ['Shoot or punch', 'Click'],
+      ['Kick', 'K'],
+      ['Change weapon', '1 to 6'],
+      ['Get in or out', 'F'],
+      ['Use, talk, enter', 'E'],
+      ['Map', 'M'],
+      ['Camera', 'C'],
+      ['Pause', 'Esc'],
+    ],
+  },
+  {
+    title: 'Controller on foot',
+    rows: [
+      ['Move', 'Left stick'],
+      ['Look', 'Right stick'],
+      ['Run', 'L3'],
+      ['Kick', 'R3'],
+      ['Fire', 'RT'],
+      ['Lock on', 'LT'],
+      ['Jump', 'A'],
+      ['Dodge', 'B'],
+      ['Use', 'X'],
+      ['Get in', 'Y'],
+      ['Change weapon', 'LB, RB'],
+    ],
+  },
+  {
+    title: 'Controller driving',
+    rows: [
+      ['Gas', 'RT'],
+      ['Brake', 'LT'],
+      ['Steer', 'Left stick'],
+      ['Drift', 'A or B'],
+      ['Horn', 'X'],
+      ['Get out', 'Y'],
+      ['Lights', 'LB'],
+      ['Radio', 'RB'],
+      ['Map', 'Back'],
+      ['Pause', 'Start'],
+    ],
+  },
+];
 
-const StatBar: React.FC<{ label: string; value: number; max?: number; barClass: string }> = ({
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+const cssHex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+
+const Tabs = <T extends string>({
+  value,
+  tabs,
+  onPick,
+  prefix,
+}: {
+  value: T;
+  tabs: ReadonlyArray<{ id: T; label: string }>;
+  onPick: (id: T) => void;
+  prefix: string;
+}) => (
+  <div className="flex gap-6 short:gap-5 border-b-2 border-white/12 shrink-0 overflow-x-auto no-scrollbar" role="tablist">
+    {tabs.map((t) => (
+      <button
+        key={t.id}
+        type="button"
+        role="tab"
+        aria-selected={value === t.id}
+        data-testid={`${prefix}-${t.id}`}
+        onClick={() => onPick(t.id)}
+        className={`min-h-11 short:min-h-10 -mb-0.5 border-b-4 font-bold text-base whitespace-nowrap ${
+          value === t.id ? 'border-white text-white' : 'border-transparent text-mist hover:text-white'
+        }`}
+      >
+        {t.label}
+      </button>
+    ))}
+  </div>
+);
+
+const Setting: React.FC<{ title: string; note?: string; children: React.ReactNode }> = ({ title, note, children }) => (
+  <section className="py-4 short:py-3 grid grid-cols-1 lg:grid-cols-[230px_1fr] gap-2 lg:gap-6 lg:items-center border-b border-white/10 last:border-0">
+    <div>
+      <h3 className="font-bold text-base leading-tight">{title}</h3>
+      {note && <p className="text-sm text-mist leading-snug mt-0.5">{note}</p>}
+    </div>
+    <div className="min-w-0">{children}</div>
+  </section>
+);
+
+const Slider: React.FC<{ label: string; value: number; min: number; max: number; step: number; unit: string; onChange: (v: number) => void }> = ({
   label,
   value,
-  max = 100,
-  barClass,
-}) => {
-  const pct = Math.max(8, Math.min(100, Math.round((value / max) * 100)));
-  return (
-    <div>
-      <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
-        <span>{label}</span>
-        <span className="font-mono-tabular font-semibold text-white">{value}</span>
-      </div>
-      <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-        <div className={`h-full rounded-full ${barClass}`} style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-};
+  min,
+  max,
+  step,
+  unit,
+  onChange,
+}) => (
+  <div className="flex items-center gap-4">
+    <input
+      type="range"
+      aria-label={label}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="flex-1 min-w-0"
+    />
+    <span className="num font-display text-2xl w-16 text-right leading-none">
+      {value}
+      {unit}
+    </span>
+  </div>
+);
 
 export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   mode,
@@ -230,7 +239,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   touchModePref,
   steerStyle,
   controlSize,
-  initialPage = 'play',
+  initialPage = 'missions',
   onRegisterGamepadMenuAction,
   onStartCharacter,
   onSwitchCharacter,
@@ -250,7 +259,6 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onSetCameraMode,
   onSetCameraFov,
   onSetCameraSensitivity,
-  onCycleTime,
   onSetMasterVolume,
   onToggleMute,
   onToggleRadio,
@@ -262,195 +270,128 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   const [activePage, setActivePage] = useState<HubPageId>(initialPage);
   const [loadoutTab, setLoadoutTab] = useState<LoadoutSubTab>('operators');
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('controls');
-  const [inspectedCharId, setInspectedCharId] = useState<CharacterId>(
-    mode === 'paused' ? hud.characterId : selectedCharacter,
-  );
-  const [previewWeapon, setPreviewWeapon] = useState<WeaponId>(
-    CHARACTER_PROFILES[mode === 'paused' ? hud.characterId : selectedCharacter].starterWeapon,
-  );
-  const [showArmorPreview, setShowArmorPreview] = useState<boolean>(false);
-  const [citySearch, setCitySearch] = useState<string>('');
-  const [cityBiomeFilter, setCityBiomeFilter] = useState<
-    'all' | 'global' | 'spaceports' | 'coast' | 'forest' | 'volta' | 'savanna'
-  >('all');
+  const [missionTab, setMissionTab] = useState<MissionTab>('story');
+  const [charId, setCharId] = useState<CharacterId>(mode === 'paused' ? hud.characterId : selectedCharacter);
+  const [previewWeapon, setPreviewWeapon] = useState<WeaponId>(CHARACTER_PROFILES[charId].starterWeapon);
+  const [citySearch, setCitySearch] = useState('');
+  const [cityFilter, setCityFilter] = useState<CityFilter>('all');
+
   // Saved on this device: which missions are passed and when
   const progress = useMemo(() => loadProgress(), [hud.story.totalLevelsCompleted, hud.story.unlockedLevel, mode]);
   const unlockedLevel = Math.max(1, hud.story.unlockedLevel ?? progress.unlockedLevel);
-  const passedLevels = useMemo(() => new Set(progress.history.map((r) => r.level)), [progress]);
-  const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
-  const [customLevel, setCustomLevel] = useState<number>(
-    Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber)),
-  );
-  const [levelPage, setLevelPage] = useState<number>(
-    Math.floor((Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber)) - 1) / LEVELS_PER_PAGE),
-  );
+  const passed = useMemo(() => new Set(progress.history.map((r) => r.level)), [progress]);
+  const clampLevel = (l: number) => Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, Math.floor(l)));
+  const [level, setLevel] = useState(clampLevel(hud.story.levelNumber));
+  useEffect(() => setLevel(clampLevel(hud.story.levelNumber)), [hud.story.levelNumber]);
+  const missionActs = useMemo(() => {
+    const acts: Array<{ title: string; levels: number[] }> = [];
+    for (let l = 1; l <= TOTAL_POLICE_CAMPAIGN_LEVELS; l++) {
+      const m = getCampaignMission(l);
+      const last = acts[acts.length - 1];
+      if (last?.title === m.actTitle) last.levels.push(l);
+      else acts.push({ title: m.actTitle, levels: [l] });
+    }
+    return acts;
+  }, []);
+  const chosen = getCampaignMission(level);
 
-  useEffect(() => {
-    const level = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, hud.story.levelNumber));
-    setCustomLevel(level);
-    setLevelPage(Math.floor((level - 1) / LEVELS_PER_PAGE));
-  }, [hud.story.levelNumber]);
-
-  const selectLevel = (level: number) => {
-    const boundedLevel = Math.min(unlockedLevel, TOTAL_POLICE_CAMPAIGN_LEVELS, Math.max(1, Math.floor(level)));
-    setCustomLevel(boundedLevel);
-    setLevelPage(Math.floor((boundedLevel - 1) / LEVELS_PER_PAGE));
-  };
-  const levelPageCount = Math.ceil(TOTAL_POLICE_CAMPAIGN_LEVELS / LEVELS_PER_PAGE);
-  const firstLevelOnPage = levelPage * LEVELS_PER_PAGE + 1;
-  const lastLevelOnPage = Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, firstLevelOnPage + LEVELS_PER_PAGE - 1);
-  const levelsOnPage = Array.from(
-    { length: lastLevelOnPage - firstLevelOnPage + 1 },
-    (_, index) => firstLevelOnPage + index,
-  );
-
-  const inspectedProfile = CHARACTER_PROFILES[inspectedCharId];
-  const inspectedPath = LIFE_PATHS[inspectedProfile.lifePathId];
-
-  const vehicleRows = useMemo(() => Object.values(VEHICLE_SPECS), []);
-  const filteredCities = useMemo(() => {
+  const profile = CHARACTER_PROFILES[charId];
+  const vehicles = useMemo(() => Object.values(VEHICLE_SPECS), []);
+  const cities = useMemo(() => {
     const q = citySearch.trim().toLowerCase();
     return WORLD_CITIES.filter((c) => {
-      const biomeOk =
-        cityBiomeFilter === 'all'
+      const ok =
+        cityFilter === 'all'
           ? true
-          : cityBiomeFilter === 'global'
+          : cityFilter === 'global'
             ? (c.country ?? 'Ghana') !== 'Ghana'
-            : cityBiomeFilter === 'spaceports'
+            : cityFilter === 'spaceports'
               ? Boolean(c.isSpaceport)
-              : c.biome === cityBiomeFilter;
-      const qOk =
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        (c.country ?? '').toLowerCase().includes(q) ||
-        c.region.toLowerCase().includes(q) ||
-        c.description.toLowerCase().includes(q);
-      return biomeOk && qOk;
-    });
-  }, [citySearch, cityBiomeFilter]);
+              : c.biome === cityFilter;
+      return ok && (!q || [c.name, c.country ?? 'Ghana', c.region].some((t) => t.toLowerCase().includes(q)));
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }, [citySearch, cityFilter]);
 
-  const pages: Array<{ id: HubPageId; label: string; shortLabel: string; icon: React.ReactNode }> = useMemo(
-    () => [
-      { id: 'play', label: 'Lobby', shortLabel: 'Lobby', icon: <Play className="w-4 h-4" /> },
-      { id: 'missions', label: 'Missions', shortLabel: 'Ops', icon: <Swords className="w-4 h-4" /> },
-      { id: 'loadout', label: 'Loadout', shortLabel: 'Loadout', icon: <Users className="w-4 h-4" /> },
-      { id: 'cities', label: `World (${GHANA_CITIES.length})`, shortLabel: 'World', icon: <MapPin className="w-4 h-4" /> },
-      { id: 'settings', label: 'Settings', shortLabel: 'System', icon: <Sliders className="w-4 h-4" /> },
-    ],
-    [],
-  );
-
-  // Console-style front end shown on the title screen before the full hub.
-  const [frontEnd, setFrontEnd] = useState<boolean>(mode === 'title' && initialPage === 'play');
-  const [frontIdx, setFrontIdx] = useState<number>(0);
-  // In-game pause: a game-style pause screen first, the full hub pages behind it
-  const [pauseFront, setPauseFront] = useState<boolean>(mode === 'paused');
+  // The title screen, and the pause menu, come first; the full pages open from them.
+  const [front, setFront] = useState(true);
+  const [frontIdx, setFrontIdx] = useState(0);
   const pauseNavRef = React.useRef<((a: 'up' | 'down' | 'confirm' | 'back') => void) | null>(null);
-  const handleInspectCharacter = (id: CharacterId) => {
-    setInspectedCharId(id);
+
+  const inspect = (id: CharacterId) => {
+    setCharId(id);
     setPreviewWeapon(CHARACTER_PROFILES[id].starterWeapon);
   };
-
-  const handlePrimaryDeploy = () => {
-    if (mode === 'title') {
-      onStartCharacter(inspectedCharId);
-    } else if (inspectedCharId !== hud.characterId) {
-      onSwitchCharacter(inspectedCharId, false);
-      onResume();
-    } else {
+  const cycleCharacter = (dir: 1 | -1) =>
+    inspect(CHARACTER_ORDER[(CHARACTER_ORDER.indexOf(charId) + dir + CHARACTER_ORDER.length) % CHARACTER_ORDER.length]);
+  const play = () => {
+    if (mode === 'title') onStartCharacter(charId);
+    else {
+      if (charId !== hud.characterId) onSwitchCharacter(charId, false);
       onResume();
     }
   };
+  const openPage = (page: HubPageId) => {
+    setActivePage(page);
+    if (page === 'loadout') setLoadoutTab('operators');
+    setFront(false);
+  };
 
-  // Wire physical/virtual gamepad menu navigation (LB/RB switches pages, A/Start deploys, B returns)
+  const frontItems: Array<{ id: string; label: string; run: () => void }> = [
+    { id: 'story', label: 'Play', run: play },
+    { id: 'missions', label: 'Missions', run: () => openPage('missions') },
+    { id: 'characters', label: 'Characters', run: () => openPage('loadout') },
+    { id: 'world', label: 'Cities', run: () => openPage('cities') },
+    { id: 'settings', label: 'Settings', run: () => openPage('settings') },
+  ];
+  const showFront = mode === 'title' && front;
+
+  // Gamepad: LB/RB changes page, A chooses, B goes back
   useEffect(() => {
     if (!onRegisterGamepadMenuAction) return;
-    const handler = (action: GamepadMenuAction) => {
+    onRegisterGamepadMenuAction((action) => {
       if (!action) return;
-      if (mode === 'paused' && pauseFront) {
+      if (mode === 'paused' && front) {
         if (action === 'up' || action === 'down' || action === 'confirm' || action === 'back') pauseNavRef.current?.(action);
         return;
       }
-      if (action === 'prevTab' || action === 'nextTab') {
-        setActivePage((curr) => {
-          const idx = pages.findIndex((p) => p.id === curr);
-          const nextIdx =
-            action === 'nextTab'
-              ? (idx + 1) % pages.length
-              : (idx - 1 + pages.length) % pages.length;
-          return pages[nextIdx].id;
-        });
-      } else if (action === 'confirm') {
-        handlePrimaryDeploy();
-      } else if (action === 'back') {
-        if (mode === 'paused') setPauseFront(true);
-        else if (activePage !== 'play') setActivePage('play');
-      } else if (action === 'left' || action === 'right') {
-        const idx = CHARACTER_ORDER.indexOf(inspectedCharId);
-        const nextIdx =
-          action === 'right'
-            ? (idx + 1) % CHARACTER_ORDER.length
-            : (idx - 1 + CHARACTER_ORDER.length) % CHARACTER_ORDER.length;
-        handleInspectCharacter(CHARACTER_ORDER[nextIdx]);
+      if (showFront) {
+        if (action === 'down') setFrontIdx((i) => (i + 1) % frontItems.length);
+        else if (action === 'up') setFrontIdx((i) => (i - 1 + frontItems.length) % frontItems.length);
+        else if (action === 'left') cycleCharacter(-1);
+        else if (action === 'right') cycleCharacter(1);
+        else if (action === 'confirm') frontItems[frontIdx].run();
+        return;
       }
-    };
-    onRegisterGamepadMenuAction(handler);
+      if (action === 'prevTab' || action === 'nextTab') {
+        const d = action === 'nextTab' ? 1 : -1;
+        setActivePage((cur) => PAGES[(PAGES.findIndex((p) => p.id === cur) + d + PAGES.length) % PAGES.length].id);
+      } else if (action === 'confirm') play();
+      else if (action === 'back') setFront(true);
+      else if (action === 'left') cycleCharacter(-1);
+      else if (action === 'right') cycleCharacter(1);
+    });
     return () => onRegisterGamepadMenuAction(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onRegisterGamepadMenuAction, pages, activePage, inspectedCharId, mode, hud.characterId, pauseFront]);
+  }, [onRegisterGamepadMenuAction, activePage, charId, mode, hud.characterId, front, frontIdx]);
 
-  const settingsTabs: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
-    { id: 'controls', label: 'Controls & Gamepad', icon: <Gamepad2 className="w-4 h-4" /> },
-    { id: 'graphics', label: 'Graphics & Camera', icon: <Monitor className="w-4 h-4" /> },
-    { id: 'audio', label: 'Audio & Radio', icon: <Volume2 className="w-4 h-4" /> },
-    { id: 'career', label: 'Career Dossier', icon: <Award className="w-4 h-4" /> },
-  ];
-
-  const tutorialArtByIndex = [cardPolicePatrol, openWorldSplash, cardCityHeist];
-  const primaryBtnLabel =
-    mode === 'title'
-      ? `Play as ${inspectedProfile.alias}`
-      : inspectedCharId !== hud.characterId
-        ? `Deploy as ${inspectedProfile.alias}`
-        : 'Resume Game';
-
-  const showFrontEnd = mode === 'title' && frontEnd;
-  const cycleCharacter = (dir: 1 | -1) => {
-    const idx = CHARACTER_ORDER.indexOf(inspectedCharId);
-    handleInspectCharacter(CHARACTER_ORDER[(idx + dir + CHARACTER_ORDER.length) % CHARACTER_ORDER.length]);
-  };
-  const frontItems: Array<{ id: string; label: string; sub: string; run: () => void }> = [
-    { id: 'story', label: 'Story Mode', sub: `Chapter ${hud.story.levelNumber} · ${hud.story.rankTitle}`, run: handlePrimaryDeploy },
-    { id: 'missions', label: 'Missions', sub: 'Black Star Odyssey · Accra to the Moon', run: () => { setFrontEnd(false); setActivePage('missions'); } },
-    { id: 'characters', label: 'Characters', sub: 'Choose your protagonist & loadout', run: () => { setFrontEnd(false); setActivePage('loadout'); setLoadoutTab('operators'); } },
-    { id: 'world', label: 'World Atlas', sub: `${GHANA_CITIES.length} real cities on one Earth`, run: () => { setFrontEnd(false); setActivePage('cities'); } },
-    { id: 'settings', label: 'Settings', sub: 'Controls, graphics, audio', run: () => { setFrontEnd(false); setActivePage('settings'); } },
-  ];
-
-  // Keyboard navigation for the front end (arrows / W-S, Enter, Q-E to change character).
-  // eslint-disable-next-line react-hooks/rules-of-hooks
+  // Keyboard on the title screen: arrows or W/S, Enter, Q/E to change character
   useEffect(() => {
-    if (!showFrontEnd) return;
+    if (!showFront) return;
     const onKey = (e: KeyboardEvent) => {
-      const k = e.key;
-      if (k === 'ArrowDown' || k === 's' || k === 'S') {
-        setFrontIdx((i) => (i + 1) % frontItems.length);
-      } else if (k === 'ArrowUp' || k === 'w' || k === 'W') {
-        setFrontIdx((i) => (i - 1 + frontItems.length) % frontItems.length);
-      } else if (k === 'ArrowLeft' || k === 'q' || k === 'Q') {
-        cycleCharacter(-1);
-      } else if (k === 'ArrowRight' || k === 'e' || k === 'E') {
-        cycleCharacter(1);
-      } else if (k === 'Enter' || k === ' ') {
-        frontItems[frontIdx]?.run();
-      } else return;
+      const k = e.key.toLowerCase();
+      if (k === 'arrowdown' || k === 's') setFrontIdx((i) => (i + 1) % frontItems.length);
+      else if (k === 'arrowup' || k === 'w') setFrontIdx((i) => (i - 1 + frontItems.length) % frontItems.length);
+      else if (k === 'arrowleft' || k === 'q') cycleCharacter(-1);
+      else if (k === 'arrowright' || k === 'e') cycleCharacter(1);
+      else if (k === 'enter' || k === ' ') frontItems[frontIdx]?.run();
+      else return;
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  if (mode === 'paused' && pauseFront) {
+  if (mode === 'paused' && front) {
     return (
       <PauseScreen
         hud={hud}
@@ -461,11 +402,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
           onRespawn();
           onResume();
         }}
-        onOpenPage={(page) => {
-          setActivePage(page);
-          if (page === 'loadout') setLoadoutTab('operators');
-          setPauseFront(false);
-        }}
+        onOpenPage={openPage}
         registerNav={(h) => {
           pauseNavRef.current = h;
         }}
@@ -473,1755 +410,614 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
     );
   }
 
-  if (showFrontEnd) {
+  if (showFront) {
+    const next = getCampaignMission(clampLevel(hud.story.levelNumber));
     return (
       <div
         data-testid="game-menu-hub"
-        className="absolute inset-0 z-30 overflow-hidden bg-[#05060a] pointer-events-auto select-none"
+        className="absolute inset-0 z-30 overflow-hidden bg-night text-white pointer-events-auto select-none flex"
         role="dialog"
         aria-modal="true"
         aria-label="Open World main menu"
       >
-        <img src={openWorldSplash} alt="" aria-hidden="true" className="menu-pan pointer-events-none absolute inset-0 w-full h-full object-cover opacity-80" />
-        <div aria-hidden="true" className="menu-backdrop-vignette pointer-events-none absolute inset-0" />
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/90 to-transparent" />
+        <img src={openWorldSplash} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full object-cover" />
 
-        {/* Character stage (right) */}
-        <div className="absolute right-0 top-[6%] bottom-[30%] md:bottom-[26%] w-full md:w-[48%] lg:w-[40%] opacity-40 md:opacity-100 [&_.pointer-events-none]:hidden">
-          <CharacterPreview3D profile={inspectedProfile} weapon={previewWeapon} showArmor={showArmorPreview} />
-        </div>
-        <div className="hidden md:flex absolute right-6 lg:right-12 bottom-16 flex-col items-end text-right gap-1 pointer-events-auto">
-          <div className="font-game uppercase text-xs tracking-[0.35em] text-amber-300/90">{inspectedProfile.role}</div>
-          <div className="font-game font-extrabold uppercase text-4xl lg:text-5xl text-white leading-none drop-shadow-lg">{inspectedProfile.name}</div>
-          <div className="font-game uppercase text-sm tracking-widest text-stone-300">“{inspectedProfile.alias}” · {inspectedProfile.hometown}</div>
-          <div className="mt-2 flex items-center gap-2">
-            <button type="button" aria-label="Previous character" onClick={() => cycleCharacter(-1)} className="w-9 h-9 rounded-full border border-white/30 bg-black/40 hover:bg-amber-400 hover:text-black text-white font-bold cursor-pointer">‹</button>
-            <span className="font-mono-tabular text-xs text-stone-300 w-12 text-center">
-              {CHARACTER_ORDER.indexOf(inspectedCharId) + 1}/{CHARACTER_ORDER.length}
-            </span>
-            <button type="button" aria-label="Next character" onClick={() => cycleCharacter(1)} className="w-9 h-9 rounded-full border border-white/30 bg-black/40 hover:bg-amber-400 hover:text-black text-white font-bold cursor-pointer">›</button>
-          </div>
-        </div>
-
-        {/* Logo + menu (left) */}
-        <div className="relative z-10 h-full flex flex-col justify-between px-7 sm:px-14 lg:px-20 pt-[max(28px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))]">
-          <div className="flex items-start justify-between gap-4">
-            <GameLogo size="lg" />
-            <div className="flex items-center gap-2 shrink-0">
-              <OfflineIndicator />
-              <PWAInstallButton compact />
-            </div>
-          </div>
-
-          <nav aria-label="Main menu" className="flex flex-col gap-1 sm:gap-2 [@media(max-height:520px)]:gap-0 pl-5 max-w-md">
-            {frontItems.map((it, i) => {
-              const active = i === frontIdx;
-              return (
-                <button
-                  key={it.id}
-                  type="button"
-                  data-testid={`front-${it.id}`}
-                  data-active={active ? 'true' : 'false'}
-                  {...(i === 0 ? { 'data-start': 'true' } : {})}
-                  onMouseEnter={() => setFrontIdx(i)}
-                  onFocus={() => setFrontIdx(i)}
-                  onClick={it.run}
-                  className={`menu-item text-left cursor-pointer outline-none ${active ? 'text-white' : 'text-stone-400 hover:text-stone-200'}`}
-                >
-                  <div className={`font-game font-extrabold uppercase leading-none ${active ? 'text-4xl sm:text-5xl [@media(max-height:520px)]:text-3xl' : 'text-2xl sm:text-3xl [@media(max-height:520px)]:text-xl'} transition-all`}>
-                    {it.label}
-                  </div>
-                  {active && <div className="mt-1 font-game uppercase text-xs sm:text-sm tracking-[0.2em] text-amber-300/90">{it.sub}</div>}
-                </button>
-              );
-            })}
+        <div className="relative z-10 h-full w-[430px] short:w-[312px] shrink-0 bg-night flex flex-col justify-between gap-3 short:gap-1.5 pl-[max(24px,env(safe-area-inset-left))] pr-6 short:pr-4 py-9 short:py-3">
+          <GameLogo />
+          <nav aria-label="Main menu" className="flex flex-col gap-1 short:gap-0">
+            <button
+              type="button"
+              data-testid="front-story"
+              data-start="true"
+              onMouseEnter={() => setFrontIdx(0)}
+              onFocus={() => setFrontIdx(0)}
+              onClick={play}
+              className="sign text-left flex items-center gap-4 short:gap-3 px-5 py-4 short:px-3.5 short:py-2 mb-4 short:mb-2 transition-transform"
+              style={frontIdx === 0 ? { outline: '4px solid #ffc928', outlineOffset: '5px' } : undefined}
+            >
+              <span className="flex-1 min-w-0">
+                <span className="block font-display text-6xl short:text-[38px] leading-[0.85] pt-1">Play</span>
+                <span className="flex items-center gap-2 mt-2 short:mt-1 text-lg short:text-[15px] font-bold leading-none">
+                  <span className="shield text-lg short:text-sm">{clampLevel(hud.story.levelNumber)}</span>
+                  <span className="truncate pt-0.5">{next.title}</span>
+                </span>
+              </span>
+              <SignArrow className="w-14 h-14 short:w-10 short:h-10 shrink-0" />
+            </button>
+            {frontItems.slice(1).map((it, i) => (
+              <button
+                key={it.id}
+                type="button"
+                data-testid={`front-${it.id}`}
+                data-active={frontIdx === i + 1}
+                onMouseEnter={() => setFrontIdx(i + 1)}
+                onFocus={() => setFrontIdx(i + 1)}
+                onClick={it.run}
+                className="menu-row px-4 short:px-3 pt-1 h-[52px] short:h-[34px] text-[36px] short:text-[25px]"
+              >
+                {it.label}
+              </button>
+            ))}
           </nav>
+          <div className="flex items-center gap-2 min-h-9 short:min-h-0 short:absolute short:left-[calc(100%+12px)] short:top-3">
+            <PWAInstallButton />
+            <OfflineIndicator />
+          </div>
+        </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 font-game uppercase text-xs sm:text-sm tracking-widest text-stone-300">
-            <div className="press-start text-amber-200">Press Enter to {frontIdx === 0 ? `play as ${inspectedProfile.alias}` : 'select'}</div>
-            <div className="hidden sm:flex items-center gap-4">
-              <span><kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono-tabular text-[11px]">↑↓</kbd> Navigate</span>
-              <span><kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono-tabular text-[11px]">Q E</kbd> Character</span>
-              <span><kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono-tabular text-[11px]">Enter</kbd> Select</span>
-              <span className="text-stone-500 normal-case tracking-normal">v3 · Whole-Earth build</span>
+        {/* Who you play as */}
+        <div className="relative flex-1 min-w-0 h-full">
+          <div className="absolute inset-x-0 top-[4%] bottom-[92px] short:top-0 short:bottom-[54px]">
+            <CharacterPreview3D profile={profile} weapon={previewWeapon} />
+          </div>
+          <div className="absolute inset-x-0 bottom-0 bg-night/90 flex items-center justify-center gap-5 h-[92px] short:h-[54px] pr-[env(safe-area-inset-right)]">
+            <button type="button" aria-label="Previous character" onClick={() => cycleCharacter(-1)} className="btn w-12 short:w-11 !px-0">
+              <ChevronLeft className="w-7 h-7" />
+            </button>
+            <div className="text-center w-[300px] short:w-[230px]">
+              <div className="font-display text-4xl short:text-[26px] leading-none truncate">{profile.name}</div>
+              <div className="text-sm short:text-xs text-mist truncate">{profile.role}</div>
             </div>
+            <button type="button" aria-label="Next character" onClick={() => cycleCharacter(1)} className="btn w-12 short:w-11 !px-0">
+              <ChevronRight className="w-7 h-7" />
+            </button>
           </div>
         </div>
       </div>
     );
   }
 
+  const spaceTrips = [
+    { id: 'iss', name: 'Space Station', note: 'Float inside, or walk outside it', icon: <Orbit className="w-6 h-6" />, go: () => onTravelSpace('iss') },
+    { id: 'moon', name: 'Moon, Tranquility', note: 'Domes, rovers and low gravity', icon: <Rocket className="w-6 h-6" />, go: () => onTravelSpace('moon', 'moon-tranquility') },
+    { id: 'xenon', name: 'Moon, Xenon Citadel', note: 'Meet the aliens who live there', icon: <Rocket className="w-6 h-6" />, go: () => onTravelSpace('moon', 'moon-xenon') },
+  ];
+
   return (
     <div
       data-testid="game-menu-hub"
-      className="absolute inset-0 z-30 flex flex-col bg-[#090a0e]/95 pointer-events-auto overflow-hidden"
+      className="absolute inset-0 z-30 flex flex-col bg-night text-white pointer-events-auto overflow-hidden"
       role="dialog"
       aria-modal="true"
-      aria-label="Open World Command Hub"
+      aria-label={PAGES.find((p) => p.id === activePage)?.label}
     >
-      {/* Atmospheric Key Art Backdrop */}
-      <img
-        src={openWorldSplash}
-        alt=""
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 w-full h-full object-cover ${
-          mode === 'title' ? 'opacity-28' : 'opacity-12'
-        }`}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'linear-gradient(180deg, rgba(9,10,14,0.88) 0%, rgba(9,10,14,0.72) 44%, rgba(9,10,14,0.96) 100%)',
-        }}
-      />
-
-      {/* TOP 3-ZONE CONSOLE RAIL */}
-      <header className="relative z-10 shrink-0 border-b border-amber-400/20 bg-[#0d0f15]/95 px-3.5 sm:px-6 pt-[max(8px,env(safe-area-inset-top))] pb-2 landscape:pt-[max(5px,env(safe-area-inset-top))] landscape:pb-1.5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
-          {/* Zone 1: Brand Lockup */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            {(mode === 'title' || mode === 'paused') && (
-              <button
-                type="button"
-                data-testid="hub-back-to-front"
-                onClick={() => (mode === 'paused' ? setPauseFront(true) : setFrontEnd(true))}
-                aria-label={mode === 'paused' ? 'Back to pause menu' : 'Back to main menu'}
-                className="px-2 py-1.5 rounded-md border border-white/15 text-stone-300 hover:text-white hover:border-amber-400 text-xs font-game uppercase tracking-widest cursor-pointer shrink-0"
-              >
-                {mode === 'paused' ? '‹ Back' : '‹ Menu'}
-              </button>
-            )}
-            <GameEmblem className="w-9 h-9 sm:w-10 sm:h-10 landscape:w-8 landscape:h-8 shrink-0" />
-            <div className="min-w-0">
-              <div className="font-game font-extrabold italic uppercase text-2xl sm:text-3xl landscape:text-xl text-white leading-none truncate logo-wordmark">
-                Open World
-              </div>
-              <div className="text-[11px] landscape:hidden sm:landscape:block text-amber-300/90 font-medium truncate">
-                {mode === 'title'
-                  ? `${GHANA_CITIES.length} Cities · Real-Earth Map · Accra to the Moon`
-                  : `Lvl ${hud.story.levelNumber} · ${hud.story.rankTitle} · ${hud.district}`}
-              </div>
-            </div>
-          </div>
-
-          {/* Zone 2: Desktop Single-Line Game Page Tabs */}
-          <nav
-            aria-label="Game Menu Sections"
-            className="hidden sm:flex items-center gap-1 bg-[#141720] p-1 rounded-lg border border-white/10"
-          >
-            {hud.gamepad.connected && (
-              <span className="hidden xl:inline-block px-1.5 text-[10px] font-mono-tabular font-bold text-stone-400">
-                LB
-              </span>
-            )}
-            {pages.map((p) => {
-              const active = activePage === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  data-testid={`hub-tab-${p.id}`}
-                  onClick={() => setActivePage(p.id)}
-                  className={`px-3 py-1.5 lg:px-3.5 lg:py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-amber-400 text-zinc-950 shadow-sm'
-                      : 'text-stone-300 hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  {p.icon}
-                  <span>{p.label}</span>
-                </button>
-              );
-            })}
-            {hud.gamepad.connected && (
-              <span className="hidden xl:inline-block px-1.5 text-[10px] font-mono-tabular font-bold text-stone-400">
-                RB
-              </span>
-            )}
-          </nav>
-
-          {/* Zone 3: Hardware Status + Primary Deploy CTA */}
-          <div className="flex items-center gap-2 shrink-0">
-            {hud.gamepad.connected && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActivePage('settings');
-                  setSettingsTab('controls');
-                }}
-                title={`Controller Connected: ${hud.gamepad.name ?? 'Gamepad'}`}
-                className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Gamepad2 className="w-3.5 h-3.5" />
-                <span>{hud.gamepad.name ?? 'Gamepad'}</span>
-              </button>
-            )}
-            <OfflineIndicator />
-            <PWAInstallButton compact />
-            {mode === 'paused' && (
-              <button
-                type="button"
-                onClick={onOpenMap}
-                className="hidden sm:flex px-3 py-2 rounded-md bg-[#181b24] hover:bg-white/15 border border-white/15 text-stone-100 text-xs font-semibold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Compass className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden lg:inline">Map</span>
-              </button>
-            )}
+      <header className="shrink-0 bg-ink/55 flex items-stretch gap-2 h-[68px] short:h-[50px] pl-[max(12px,env(safe-area-inset-left))] pr-[max(12px,env(safe-area-inset-right))]">
+        <button
+          type="button"
+          data-testid="hub-back-to-front"
+          onClick={() => setFront(true)}
+          className="self-center flex items-center gap-1 min-h-11 pr-4 short:pr-2 font-bold text-base hover:text-road"
+        >
+          <ChevronLeft className="w-7 h-7" /> <span className="pt-0.5">Back</span>
+        </button>
+        <GameEmblem className="self-center w-10 h-10 hidden lg:block mr-3" />
+        <nav aria-label="Menu pages" className="flex items-stretch min-w-0 overflow-x-auto no-scrollbar">
+          {PAGES.map((p) => (
             <button
+              key={p.id}
               type="button"
-              data-start="true"
-              onClick={handlePrimaryDeploy}
-              className="px-3.5 sm:px-4 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-md"
+              data-testid={`hub-tab-${p.id}`}
+              aria-current={activePage === p.id ? 'page' : undefined}
+              onClick={() => setActivePage(p.id)}
+              className={`px-5 short:px-3.5 pt-1 font-display text-[30px] short:text-[23px] leading-none whitespace-nowrap ${
+                activePage === p.id ? 'bg-paper text-ink' : 'text-white hover:bg-white/10'
+              }`}
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>{primaryBtnLabel}</span>
+              {p.label}
             </button>
-          </div>
-        </div>
+          ))}
+        </nav>
+        <button type="button" data-start="true" onClick={play} className="btn btn-main self-center ml-auto short:min-h-[40px]">
+          <Play className="w-4 h-4 fill-current" />
+          <span className="pt-0.5">{mode === 'title' ? `Play as ${profile.alias}` : charId !== hud.characterId ? `Switch to ${profile.alias}` : 'Resume'}</span>
+        </button>
       </header>
 
-      {/* MAIN SCROLLABLE STAGE */}
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto touch-pan-y overscroll-contain px-3.5 sm:px-6 py-4 landscape:py-2.5">
-        <div className="max-w-7xl mx-auto">
-          {/* =============================================================== */}
-          {/* PAGE 1: GAME LOBBY (3D Character Centerpiece + Dispatch Stack)  */}
-          {/* =============================================================== */}
-          {activePage === 'play' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              {/* Left 7 Cols: Interactive 3D Hero Stage + Quick Operator Strip */}
-              <div className="lg:col-span-7 rounded-2xl bg-[#10121a]/95 border border-amber-400/25 overflow-hidden flex flex-col shadow-2xl">
-                {/* Stage Top Header */}
-                <div className="px-4 py-3 border-b border-white/10 bg-[#0d0f15] flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
-                      {mode === 'title' ? 'Featured Protagonist' : 'Active Field Operator'}
+      <main className="flex-1 min-h-0 flex flex-col px-8 short:px-3 pt-3 short:pt-0 pb-[max(10px,env(safe-area-inset-bottom))] pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))]">
+        <div className="w-full max-w-[1240px] mx-auto flex-1 min-h-0 flex flex-col">
+          {/* ------------------------------------------------ Missions */}
+          {activePage === 'missions' && (
+            <>
+              <Tabs
+                prefix="mission-tab"
+                value={missionTab}
+                onPick={setMissionTab}
+                tabs={[
+                  { id: 'story', label: 'Black Star Odyssey' },
+                  { id: 'history', label: 'Passed missions' },
+                  { id: 'lessons', label: 'Lessons' },
+                ]}
+              />
+              {missionTab === 'story' && (
+                <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 short:gap-3 pt-4 short:pt-2">
+                  <div className="overflow-y-auto thin-scroll touch-pan-y pr-2">
+                    {missionActs.map((act) => (
+                      <section key={act.title} className="mb-5 short:mb-3">
+                        <h2 className="font-display text-2xl short:text-xl leading-none py-2 sticky top-0 bg-night z-10">
+                          {act.title}
+                          <span className="num text-mist ml-2 font-bold">
+                            {act.levels.filter((l) => passed.has(l)).length}/{act.levels.length}
+                          </span>
+                        </h2>
+                        <div className="flex flex-col gap-1">
+                          {act.levels.map((l) => {
+                            const m = getCampaignMission(l);
+                            const locked = l > unlockedLevel;
+                            const best = progress.bestTimes[l];
+                            return (
+                              <button
+                                key={l}
+                                type="button"
+                                data-testid={`level-${l}`}
+                                aria-label={locked ? `Mission ${l}, locked` : `Mission ${l}, ${m.title}`}
+                                disabled={locked}
+                                data-on={level === l}
+                                onClick={() => setLevel(l)}
+                                className={`opt flex items-center gap-3 !py-1.5 ${locked ? 'opacity-50 cursor-not-allowed' : ''}`}
+                              >
+                                <span className="num font-display text-2xl leading-none w-7 text-center pt-1">{l}</span>
+                                <span className="flex-1 min-w-0">
+                                  <span className="block truncate font-bold">{m.title}</span>
+                                  <span className="block truncate text-[13px] opacity-75 font-normal">{placeName(m.locationName)}</span>
+                                </span>
+                                {locked ? (
+                                  <Lock className="w-4 h-4 shrink-0" />
+                                ) : passed.has(l) ? (
+                                  <span className="flex items-center gap-1.5 num text-sm shrink-0">
+                                    {best ? clock(best) : ''} <Check className="w-5 h-5" strokeWidth={3} />
+                                  </span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                  <div className="min-h-0 flex flex-col pb-1">
+                    <article className={`sign ${chosen.act === 6 ? 'sign-space' : ''} min-h-0 p-7 short:p-3 flex flex-col gap-4 short:gap-1.5`}>
+                      <div className="flex items-center gap-4 short:gap-3">
+                        <span className="shield text-5xl short:text-2xl">{level}</span>
+                        <div className="min-w-0">
+                          <h1 className="font-display text-[56px] short:text-[32px] leading-[0.9] pt-1">{chosen.title}</h1>
+                          <div className="font-bold text-lg short:text-sm leading-tight">{placeName(chosen.locationName)}</div>
+                        </div>
+                      </div>
+                      <div className="min-h-0 overflow-y-auto thin-scroll touch-pan-y flex flex-col gap-4 short:gap-2">
+                      <p className="text-lg short:text-[14px] leading-snug max-w-[52ch]">{chosen.brief}</p>
+                      <ol className="flex flex-col gap-1.5 short:gap-0.5 text-base short:text-[13px]">
+                        {chosen.steps.slice(0, 6).map((st, i) => (
+                          <li key={i} className="flex gap-2.5 leading-snug">
+                            <SignArrow className="w-4 h-4 mt-0.5 shrink-0" deg={i === chosen.steps.length - 1 ? 0 : 90} />
+                            <span>{st.label}</span>
+                          </li>
+                        ))}
+                      </ol>
+                      </div>
+                      <div className="shrink-0 flex items-center justify-between gap-3 pt-1">
+                        <span className="num font-display text-4xl short:text-2xl leading-none">{money(chosen.rewardCash)}</span>
+                        <button
+                          type="button"
+                          data-testid="start-mission"
+                          disabled={level > unlockedLevel}
+                          onClick={() => onStartLevel(level)}
+                          className="btn btn-main"
+                        >
+                          <Play className="w-4 h-4 fill-current" /> <span className="pt-0.5">{passed.has(level) ? 'Play again' : 'Start mission'}</span>
+                        </button>
+                      </div>
+                    </article>
+                    {level >= unlockedLevel && unlockedLevel < TOTAL_POLICE_CAMPAIGN_LEVELS && (
+                      <p className="text-mist text-sm mt-3 px-1 short:hidden">Pass this mission to unlock mission {unlockedLevel + 1}.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+              {missionTab === 'history' && (
+                <div data-testid="level-history" className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pt-4 short:pt-2">
+                  {progress.history.length === 0 ? (
+                    <div className="py-8">
+                      <p className="text-lg font-bold">No missions passed yet.</p>
+                      <p className="text-mist mt-1">Pass mission 1 and it will be listed here with your time and pay.</p>
                     </div>
-                    <h1 className="font-display text-2xl sm:text-3xl tracking-wider text-white leading-none mt-0.5 truncate">
-                      {inspectedProfile.name}
-                    </h1>
-                    <p className="text-xs text-stone-300 truncate mt-0.5">
-                      {inspectedProfile.role} · {inspectedProfile.hometown} · ₵
-                      {(mode === 'paused' && inspectedCharId === hud.characterId
-                        ? hud.cash
-                        : inspectedProfile.startingCash
-                      ).toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setShowArmorPreview((v) => !v)}
-                      className={`px-2.5 py-1.5 rounded text-[11px] font-semibold border flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-                        showArmorPreview
-                          ? 'bg-amber-400 border-amber-200 text-zinc-950'
-                          : 'bg-white/5 border-white/15 text-stone-300'
-                      }`}
-                    >
-                      <Shield className="w-3 h-3" />
-                      <span>Armor</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActivePage('loadout');
-                        setLoadoutTab('operators');
-                      }}
-                      className="px-2.5 py-1.5 rounded bg-[#181b24] hover:bg-white/15 border border-white/15 text-amber-300 text-[11px] font-semibold whitespace-nowrap cursor-pointer"
-                    >
-                      Full Loadout
-                    </button>
-                  </div>
+                  ) : (
+                    <>
+                      <ol className="flex flex-col">
+                        {[...progress.history].reverse().slice(0, 50).map((r, i) => (
+                          <li key={`${r.completedAt}-${i}`} className="py-2.5 flex items-center gap-4 border-b border-white/10">
+                            <span className="shield text-xl">{r.level}</span>
+                            <span className="flex-1 min-w-0">
+                              <span className="block font-bold truncate">{r.title}</span>
+                              <span className="block text-sm text-mist">
+                                {new Date(r.completedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                              </span>
+                            </span>
+                            <span className="num text-mist">{clock(r.timeSec)}</span>
+                            <span className="num font-display text-2xl text-mint w-24 text-right leading-none">{money(r.rewardCash)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                      {onResetProgress && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('Erase all saved progress on this device and start again from mission 1?')) onResetProgress();
+                          }}
+                          className="btn btn-small mt-4"
+                        >
+                          Erase my progress
+                        </button>
+                      )}
+                      <p className="text-sm text-mist mt-3">Your progress is saved on this device only.</p>
+                    </>
+                  )}
                 </div>
-
-                {/* Live 3D Turntable Showcase */}
-                <div className="relative h-[220px] landscape:h-[168px] sm:h-[290px] lg:h-[330px] w-full bg-gradient-to-b from-[#171b26] to-[#0a0c11]">
-                  <CharacterPreview3D
-                    profile={inspectedProfile}
-                    weapon={previewWeapon}
-                    showArmor={showArmorPreview}
-                  />
-                  {/* Peripheral Corner Spec Strip (No pill clutter, clean tabular) */}
-                  <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1.5 rounded-lg bg-[#090a0e]/88 border border-white/10 text-[11px] flex items-center gap-2.5">
-                    <span className="font-semibold text-white">HP {inspectedProfile.maxHealth}</span>
-                    <span className="text-stone-500">·</span>
-                    <span className="text-amber-300 font-semibold">Armor {inspectedProfile.startingArmor}</span>
-                    <span className="text-stone-500">·</span>
-                    <span className="text-emerald-300 font-semibold">
-                      {WEAPON_SPECS[inspectedProfile.starterWeapon].name.split(' ')[0]}
-                    </span>
-                  </div>
-                  <div className="pointer-events-none absolute bottom-2.5 right-3 text-[10px] font-medium text-stone-400">
-                    Drag to inspect 3D model
-                  </div>
-                </div>
-
-                {/* 8-Operator Quick Portrait Dock */}
-                <div className="p-2.5 border-t border-white/10 bg-[#0d0f15] flex items-center gap-1.5 overflow-x-auto">
-                  {CHARACTER_ORDER.map((id) => {
-                    const prof = CHARACTER_PROFILES[id];
-                    const selected = inspectedCharId === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => handleInspectCharacter(id)}
-                        className={`px-2.5 py-1.5 rounded-md border text-left transition-colors shrink-0 cursor-pointer flex items-center gap-2 ${
-                          selected
-                            ? 'bg-amber-400 border-amber-200 text-zinc-950'
-                            : 'bg-[#141720] border-white/10 text-stone-200 hover:border-white/30'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/30"
-                          style={{ backgroundColor: `#${prof.shirtColor.toString(16).padStart(6, '0')}` }}
-                        />
-                        <span className="text-xs font-bold whitespace-nowrap">{prof.alias}</span>
+              )}
+              {missionTab === 'lessons' && (
+                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pt-2">
+                  {TUTORIAL_MODES.map((t) => (
+                    <div key={t.id} className="flex items-center gap-5 py-4 short:py-3 border-b border-white/10">
+                      <div className="flex-1 min-w-0">
+                        <h2 className="font-display text-3xl short:text-2xl leading-none">{t.title.replace(/^\d+\.\s*/, '')}</h2>
+                        <p className="text-mist mt-1 leading-snug max-w-[62ch]">{t.summary}</p>
+                      </div>
+                      <button type="button" onClick={() => onStartTutorial(t.id)} className="btn btn-white shrink-0">
+                        Start lesson
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Right 5 Cols: Active Operation Ticket + Primary Actions */}
-              <div className="lg:col-span-5 flex flex-col gap-4">
-                <div className="relative overflow-hidden rounded-2xl bg-[#12141b]/95 border border-amber-400/30 p-5 shadow-2xl flex flex-col justify-between gap-4">
-                  <img
-                    src={cardPolicePatrol}
-                    alt=""
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-30"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0"
-                    style={{
-                      background:
-                        'linear-gradient(110deg, rgba(13,15,21,0.97) 0%, rgba(13,15,21,0.88) 60%, rgba(13,15,21,0.6) 100%)',
-                    }}
-                  />
-                  <div className="relative z-10 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-widest">
-                      <span className="text-amber-400">
-                        {hud.story.actTitle ?? `Mission ${hud.story.levelNumber}`}
-                      </span>
-                      <span className="font-mono-tabular text-emerald-300">
-                        {hud.story.rankTitle}
-                      </span>
                     </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
 
+          {/* ------------------------------------------------ Character, weapons, vehicles */}
+          {activePage === 'loadout' && (
+            <>
+              <Tabs
+                prefix="loadout-tab"
+                value={loadoutTab}
+                onPick={setLoadoutTab}
+                tabs={[
+                  { id: 'operators', label: 'Characters' },
+                  { id: 'armory', label: 'Weapons' },
+                  { id: 'garage', label: 'Vehicles and paint' },
+                ]}
+              />
+              {loadoutTab === 'operators' && (
+                <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)] gap-8 short:gap-4 pt-4 short:pt-2">
+                  <div className="relative min-h-0 rounded-[10px] overflow-hidden bg-gradient-to-b from-[#3f7583] to-[#16303b]">
+                    <CharacterPreview3D profile={profile} weapon={previewWeapon} />
+                    <div className="absolute left-2 top-2 flex flex-col gap-1" role="group" aria-label="Weapon in hand">
+                      {WEAPON_ORDER.filter((w) => w !== 'bomb').map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          aria-label={WEAPON_SPECS[w].name}
+                          data-on={previewWeapon === w}
+                          onClick={() => setPreviewWeapon(w)}
+                          className="opt !min-h-0 h-10 short:h-9 w-14 !p-0 flex items-center justify-center !bg-ink/45 data-[on=true]:!bg-paper"
+                        >
+                          <WeaponIcon id={w} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="overflow-y-auto thin-scroll touch-pan-y pr-1 flex flex-col gap-5 short:gap-3">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {CHARACTER_ORDER.map((id) => (
+                        <button key={id} type="button" className="opt" data-on={charId === id} onClick={() => inspect(id)}>
+                          {CHARACTER_PROFILES[id].alias}
+                          {mode === 'paused' && hud.characterId === id && <span className="sub">Playing now</span>}
+                        </button>
+                      ))}
+                    </div>
                     <div>
-                      <h2 className="font-display text-3xl tracking-wider text-white leading-none">
-                        {hud.story.chapterTitle}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-stone-200 mt-1.5 leading-relaxed">
-                        {hud.story.objective}
+                      <h1 className="font-display text-6xl short:text-4xl leading-[0.9]">{profile.name}</h1>
+                      <p className="text-mist font-semibold mt-1">
+                        {profile.role} from {placeName(profile.hometown)}
                       </p>
                     </div>
-
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-xs">
-                      <div className="p-2 rounded-lg bg-[#0d0f15]/90 border border-white/10">
-                        <div className="text-[10px] uppercase text-stone-400">Sector</div>
-                        <div className="font-semibold text-white truncate">{hud.story.locationName}</div>
-                      </div>
-                      <div className="p-2 rounded-lg bg-[#0d0f15]/90 border border-white/10">
-                        <div className="text-[10px] uppercase text-stone-400">Targets</div>
-                        <div className="font-mono-tabular font-bold text-rose-400">
-                          {hud.story.enemiesRemaining} Hostiles
-                        </div>
-                      </div>
-                      <div className="p-2 rounded-lg bg-[#0d0f15]/90 border border-white/10">
-                        <div className="text-[10px] uppercase text-stone-400">Input</div>
-                        <div className="font-semibold text-amber-300 truncate">
-                          {hud.gamepad.connected
-                            ? 'Gamepad'
-                            : touchModePref === 'gamepad'
-                              ? 'Virtual Pad'
-                              : 'PC / Touch'}
-                        </div>
-                      </div>
+                    <p className="text-base short:text-sm leading-relaxed max-w-[60ch]">{profile.bio}</p>
+                    <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+                      <Meter label="Health" value={profile.maxHealth} max={185} color="#86e6ae" />
+                      <Meter label="Armour" value={profile.startingArmor} color="#7cc8f2" />
+                      <Meter label="Speed" value={profile.speedMult * 80} color="#ffc928" />
+                      <Meter label="Strength" value={profile.damageMult * 75} color="#ff5f42" />
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handlePrimaryDeploy}
-                      className="w-full min-h-[46px] py-3 px-4 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>
-                        {mode === 'title'
-                          ? `Deploy to Street as ${inspectedProfile.alias}`
-                          : 'Resume Mission'}
-                      </span>
-                    </button>
-
+                    <p className="text-sm text-mist">
+                      Starts with {money(profile.startingCash)} and a {WEAPON_SPECS[profile.starterWeapon].name}.
+                    </p>
                     {mode === 'paused' && (
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          onClick={onRespawn}
-                          className="py-2 px-2 rounded-md bg-[#181b24]/95 hover:bg-white/15 border border-white/12 text-stone-100 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Respawn</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSwitchCharacter(hud.characterId, true)}
-                          className="py-2 px-2 rounded-md bg-[#181b24]/95 hover:bg-white/15 border border-white/12 text-stone-100 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Reset Lvl 1</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={onOpenMap}
-                          className="py-2 px-2 rounded-md bg-[#181b24]/95 hover:bg-white/15 border border-white/12 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <Compass className="w-3.5 h-3.5" />
-                          <span>Map</span>
+                      <div className="flex flex-wrap gap-2">
+                        {charId !== hud.characterId && (
+                          <button type="button" onClick={play} className="btn btn-white">
+                            Switch to {profile.alias}
+                          </button>
+                        )}
+                        <button type="button" onClick={() => onSwitchCharacter(charId, true)} className="btn">
+                          Restart as {profile.alias}
                         </button>
                       </div>
                     )}
                   </div>
                 </div>
-
-                {/* Secondary Quick Access Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setActivePage('missions')}
-                    className="text-left rounded-xl bg-[#12141b]/95 hover:border-amber-400/50 border border-white/12 p-4 transition-colors cursor-pointer flex flex-col justify-between gap-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <Swords className="w-5 h-5 text-amber-400" />
-                      <span className="text-[11px] font-mono-tabular text-stone-400">
-                        250+ Levels
-                      </span>
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white">Missions &amp; Drills</div>
-                      <div className="text-[11px] text-stone-400 mt-0.5">
-                        Pick any contract level or launch interactive tutorials.
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivePage('settings');
-                      setSettingsTab('controls');
-                    }}
-                    className="text-left rounded-xl bg-[#12141b]/95 hover:border-amber-400/50 border border-white/12 p-4 transition-colors cursor-pointer flex flex-col justify-between gap-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <Gamepad2 className="w-5 h-5 text-emerald-400" />
-                      <span className="text-[11px] font-semibold text-emerald-300">
-                        {hud.gamepad.connected
-                          ? 'Connected'
-                          : touchModePref === 'gamepad'
-                            ? 'Virtual On'
-                            : 'Setup'}
-                      </span>
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white">Desktop Gamepad</div>
-                      <div className="text-[11px] text-stone-400 mt-0.5">
-                        Plug in Xbox/PS controller or toggle on-screen gamepad.
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* =============================================================== */}
-          {/* PAGE 2: MISSIONS, 250+ LEVEL TIERS & TRAINING DRILLS            */}
-          {/* =============================================================== */}
-          {activePage === 'missions' && (
-            <div className="flex flex-col gap-5">
-              {/* Campaign Progression Banner */}
-              <div className="rounded-2xl bg-[#12141b]/95 border border-amber-400/25 p-5 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
-                    Career Rank · {hud.story.rankTitle}
-                  </div>
-                  <h2 className="font-display text-3xl sm:text-4xl tracking-wider text-white mt-0.5">
-                    BLACK STAR ODYSSEY
-                  </h2>
-                  <p className="text-xs sm:text-sm text-stone-300 mt-1">
-                    From the streets of Accra across five continents to the Moon · {hud.story.totalLevelsCompleted} missions passed · next unlocked: mission {unlockedLevel}
-                  </p>
-                </div>
-
-                {/* Custom Level Launcher */}
-                <div className="flex items-center gap-2 bg-[#0d0f15] p-2 rounded-xl border border-white/12 shrink-0">
-                  <button
-                    type="button"
-                    aria-label="Decrease selected level"
-                    onClick={() => selectLevel(customLevel - 1)}
-                    className="w-9 h-9 rounded-md bg-white/5 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <div className="px-2 text-center min-w-[76px]">
-                    <div className="text-[9px] uppercase tracking-wider text-stone-400">Mission</div>
-                    <div className="font-mono-tabular text-lg font-bold text-amber-300 leading-none">
-                      {customLevel}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Increase selected level"
-                    disabled={customLevel >= unlockedLevel}
-                    onClick={() => selectLevel(customLevel + 1)}
-                    className="disabled:opacity-30 disabled:cursor-not-allowed w-9 h-9 rounded-md bg-white/5 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onStartLevel(customLevel)}
-                    className="px-4 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Play Mission {customLevel}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Full Campaign Level Picker */}
-              <div className="rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                  <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-stone-300">
-                      Choose a Mission
-                    </div>
-                    <div className="text-[11px] text-stone-500 mt-1">
-                      Missions {firstLevelOnPage}–{lastLevelOnPage} · story first, then legend side jobs
-                    </div>
-                  </div>
-                  <nav className="flex flex-wrap items-center gap-1.5" aria-label="Level picker pages">
-                    <button
-                      type="button"
-                      aria-label="Previous level page"
-                      disabled={levelPage === 0}
-                      onClick={() => setLevelPage((page) => Math.max(0, page - 1))}
-                      className="px-2.5 py-1.5 rounded-md bg-[#0d0f15] border border-white/12 text-xs text-stone-200 hover:border-amber-400 disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      Prev
-                    </button>
-                    {Array.from({ length: levelPageCount }, (_, page) => (
-                      <button
-                        key={page}
-                        type="button"
-                        aria-label={`Show levels ${page * LEVELS_PER_PAGE + 1}–${Math.min(
-                          TOTAL_POLICE_CAMPAIGN_LEVELS,
-                          (page + 1) * LEVELS_PER_PAGE,
-                        )}`}
-                        aria-current={levelPage === page ? 'page' : undefined}
-                        onClick={() => setLevelPage(page)}
-                        className={`min-w-7 px-2 py-1.5 rounded-md border text-xs font-semibold ${
-                          levelPage === page
-                            ? 'bg-amber-400 border-amber-200 text-zinc-950'
-                            : 'bg-[#0d0f15] border-white/12 text-stone-200 hover:border-amber-400'
-                        }`}
-                      >
-                        {page + 1}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      aria-label="Next level page"
-                      disabled={levelPage === levelPageCount - 1}
-                      onClick={() => setLevelPage((page) => Math.min(levelPageCount - 1, page + 1))}
-                      className="px-2.5 py-1.5 rounded-md bg-[#0d0f15] border border-white/12 text-xs text-stone-200 hover:border-amber-400 disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      Next
-                    </button>
-                  </nav>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {levelsOnPage.map((level) => {
-                    const cm = getCampaignMission(level);
-                    const locked = level > unlockedLevel;
-                    const passed = passedLevels.has(level);
-                    const best = progress.bestTimes[level];
+              )}
+              {loadoutTab === 'armory' && (
+                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pt-2">
+                  {WEAPON_ORDER.map((w) => {
+                    const spec = WEAPON_SPECS[w];
+                    const on = hud.weaponId === w;
                     return (
-                    <button
-                      key={level}
-                      type="button"
-                      data-testid={`level-${level}`}
-                      aria-label={locked ? `Level ${level} locked` : `Select level ${level}`}
-                      aria-pressed={customLevel === level}
-                      disabled={locked}
-                      onClick={() => selectLevel(level)}
-                      className={`relative py-2.5 px-3 rounded-lg text-left transition-colors border ${
-                        locked
-                          ? 'bg-[#0b0c10] border-white/5 text-stone-500 cursor-not-allowed'
-                          : customLevel === level
-                            ? 'bg-amber-400 border-amber-200 text-zinc-950 cursor-pointer'
-                            : 'bg-[#0d0f15] border-white/12 text-stone-200 hover:border-amber-400 cursor-pointer'
-                      }`}
-                    >
-                      <span className="absolute top-2 right-2">
-                        {locked ? (
-                          <Lock className="w-3.5 h-3.5 text-stone-500" />
-                        ) : passed ? (
-                          <span className={`flex items-center gap-1 text-[10px] font-bold ${customLevel === level ? 'text-zinc-800' : 'text-emerald-400'}`}>
-                            {best ? fmtTime(best) : ''} <Check className="w-3.5 h-3.5" />
-                          </span>
-                        ) : null}
-                      </span>
-                      <div className={`text-[10px] font-bold uppercase tracking-wider pr-14 ${locked ? 'text-stone-600' : customLevel === level ? 'text-zinc-800' : 'text-amber-400/80'}`}>
-                        {level} · Act {cm.act} · {cm.actTitle}
+                      <div key={w} className="grid grid-cols-[96px_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_112px] short:grid-cols-[64px_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_104px] items-center gap-6 short:gap-3 py-3.5 short:py-2.5 border-b border-white/10">
+                        <WeaponIcon id={w} className="w-full h-10 short:h-7" />
+                        <h2 className="font-display text-3xl short:text-xl leading-none">{spec.name}</h2>
+                        <Meter label="Damage" value={spec.damage * spec.pellets} max={110} color="#ff5f42" />
+                        <Meter label="Range" value={spec.range} max={125} unit=" m" />
+                        {mode === 'paused' ? (
+                          <button type="button" onClick={() => onSelectWeapon(w)} disabled={on} className={`btn ${on ? '' : 'btn-white'} !px-2`}>
+                            {on ? 'In hand' : 'Use'}
+                          </button>
+                        ) : (
+                          <span className="text-sm text-mist text-right">{spec.isMelee ? 'Always ready' : `${(1 / spec.fireInterval).toFixed(1)} shots a second`}</span>
+                        )}
                       </div>
-                      <div className="text-sm font-bold truncate">{cm.title}</div>
-                      <div className={`text-[11px] truncate ${customLevel === level ? 'text-zinc-800' : 'text-stone-400'}`}>{cm.locationName}</div>
-                    </button>
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Mission history saved on this device */}
-              <div data-testid="level-history" className="rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
-                    <History className="w-4 h-4 text-amber-400" />
-                    <span className="text-xs font-bold uppercase tracking-wider text-amber-400">Mission History</span>
-                    <span className="text-[11px] text-stone-500">saved on this device</span>
-                  </div>
-                  {onResetProgress && progress.history.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm('Erase all saved progress on this device and start again from mission 1?')) onResetProgress();
-                      }}
-                      className="px-2.5 py-1 rounded-md border border-rose-500/40 text-rose-300 text-[11px] font-bold hover:bg-rose-500/15 cursor-pointer"
-                    >
-                      Reset progress
-                    </button>
-                  )}
-                </div>
-                {progress.history.length === 0 ? (
-                  <p className="text-sm text-stone-400">No missions passed yet. Pass mission 1 to unlock mission 2.</p>
-                ) : (
-                  <ol className="flex flex-col divide-y divide-white/5 max-h-64 overflow-y-auto">
-                    {[...progress.history].reverse().slice(0, 50).map((r, i) => (
-                      <li key={`${r.completedAt}-${i}`} className="py-2 flex items-center gap-3 text-sm">
-                        <span className="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-mono-tabular font-bold flex items-center justify-center shrink-0">
-                          {r.level}
-                        </span>
-                        <span className="flex-1 min-w-0">
-                          <span className="block font-semibold text-white truncate">{r.title}</span>
-                          <span className="block text-[11px] text-stone-400">
-                            {new Date(r.completedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {fmtTime(r.timeSec)}
-                          </span>
-                        </span>
-                        <span className="text-emerald-400 font-mono-tabular text-xs shrink-0">+₵{r.rewardCash.toLocaleString()}</span>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </div>
-
-              {/* Guided Interactive Tutorial Drills */}
-              <div className="rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5 shadow-xl">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
-                    <GraduationCap className="w-4 h-4 text-amber-400" />
-                    <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                      Interactive Training Drills
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-stone-400">Step-by-step live practice</span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                  {TUTORIAL_MODES.map((tut, idx) => (
-                    <div
-                      key={tut.id}
-                      className="rounded-xl bg-[#0d0f15] border border-white/10 overflow-hidden flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="relative h-28 w-full overflow-hidden">
-                          <img
-                            src={tutorialArtByIndex[idx % tutorialArtByIndex.length]}
-                            alt=""
-                            aria-hidden="true"
-                            className="w-full h-full object-cover opacity-80"
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 bg-gradient-to-t from-[#0d0f15] via-[#0d0f15]/45 to-transparent"
-                          />
-                          <span className="absolute bottom-2 left-3 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                            {tut.badge}
-                          </span>
-                        </div>
-                        <div className="px-3.5 pt-2 pb-3">
-                          <div className="text-sm font-bold text-white">{tut.title}</div>
-                          <p className="text-xs text-stone-300 mt-1 leading-snug">{tut.summary}</p>
-                        </div>
-                      </div>
-                      <div className="px-3.5 pb-3.5">
-                        <button
-                          type="button"
-                          onClick={() => onStartTutorial(tut.id)}
-                          className="w-full py-2.5 px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Play className="w-3.5 h-3.5 fill-current" />
-                          <span>Start Tutorial</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* =============================================================== */}
-          {/* PAGE 3: LOADOUT (OPERATORS 3D · ARMORY · GARAGE & RESPRAY)      */}
-          {/* =============================================================== */}
-          {activePage === 'loadout' && (
-            <div className="flex flex-col gap-4">
-              {/* Loadout Sub-Navigation */}
-              <div className="flex items-center gap-1.5 bg-[#0d0f15] p-1 rounded-xl border border-white/10 w-fit">
-                {(
-                  [
-                    { id: 'operators', label: `Operators (${CHARACTER_ORDER.length})`, icon: <Users className="w-3.5 h-3.5" /> },
-                    { id: 'armory', label: `Armory (${WEAPON_ORDER.length})`, icon: <Crosshair className="w-3.5 h-3.5" /> },
-                    { id: 'garage', label: `Garage (${vehicleRows.length})`, icon: <Car className="w-3.5 h-3.5" /> },
-                  ] as const
-                ).map((sub) => (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => setLoadoutTab(sub.id)}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      loadoutTab === sub.id
-                        ? 'bg-amber-400 text-zinc-950'
-                        : 'text-stone-300 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    {sub.icon}
-                    <span>{sub.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              {loadoutTab === 'operators' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  {/* Interactive 3D Character Studio Viewport */}
-                  <div className="lg:col-span-5 rounded-xl bg-gradient-to-b from-[#161922] to-[#090a0e] border border-amber-400/20 overflow-hidden flex flex-col">
-                    <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 bg-[#0d0f15]">
-                      <div>
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                          3D Character Studio
-                        </div>
-                        <div className="text-sm font-bold text-white">{inspectedProfile.name}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowArmorPreview((v) => !v)}
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold border flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                          showArmorPreview
-                            ? 'bg-amber-400 border-amber-200 text-zinc-950'
-                            : 'bg-white/5 border-white/15 text-stone-300'
-                        }`}
-                      >
-                        <Shield className="w-3 h-3" />
-                        <span>Armor</span>
-                      </button>
-                    </div>
-
-                    <div className="relative h-[220px] landscape:h-[175px] sm:h-[300px] lg:h-[380px] w-full">
-                      <CharacterPreview3D
-                        profile={inspectedProfile}
-                        weapon={previewWeapon}
-                        showArmor={showArmorPreview}
-                      />
-                    </div>
-
-                    {/* Weapon Pose Selector */}
-                    <div className="px-3 py-2.5 border-t border-white/10 bg-[#0d0f15] flex items-center gap-1.5 overflow-x-auto">
-                      <span className="text-[11px] font-semibold text-stone-400 mr-1 shrink-0">Pose:</span>
-                      {WEAPON_ORDER.map((wId) => {
-                        const active = previewWeapon === wId;
-                        const shortLabel =
-                          wId === 'fists'
-                            ? 'Idle'
-                            : wId === 'pistol'
-                              ? 'Pistol'
-                              : wId === 'smg'
-                                ? 'SMG'
-                                : wId === 'shotgun'
-                                  ? 'Shotgun'
-                                  : 'Rifle';
-                        return (
-                          <button
-                            key={wId}
-                            type="button"
-                            onClick={() => setPreviewWeapon(wId)}
-                            className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                              active
-                                ? 'bg-amber-400 text-slate-950'
-                                : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
-                            }`}
-                          >
-                            {shortLabel}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* 8-Character Roster & Full Dossier */}
-                  <div className="lg:col-span-7 flex flex-col gap-4">
-                    <div className="rounded-xl bg-[#12141b]/95 border border-white/12 p-4">
-                      <div className="text-xs font-bold uppercase tracking-wider text-stone-300 mb-3">
-                        Select Playable Character ({CHARACTER_ORDER.length} Custom 3D Models)
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {CHARACTER_ORDER.map((id) => {
-                          const prof = CHARACTER_PROFILES[id];
-                          const selected = inspectedCharId === id;
-                          const isLive = mode === 'paused' && hud.characterId === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              onClick={() => handleInspectCharacter(id)}
-                              className={`text-left p-2.5 rounded-lg border transition-all cursor-pointer ${
-                                selected
-                                  ? 'bg-amber-400/15 border-amber-400 shadow-lg'
-                                  : 'bg-[#0d0f15] border-white/10 hover:border-white/25 hover:bg-white/5'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1 mb-1">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: `#${prof.shirtColor.toString(16).padStart(6, '0')}` }}
-                                />
-                                {isLive && (
-                                  <span className="text-[10px] font-bold text-emerald-400">Active</span>
-                                )}
-                              </div>
-                              <div className="text-xs font-bold text-white truncate">{prof.alias}</div>
-                              <div className="text-[10px] text-stone-400 truncate">{prof.hometown}</div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl bg-[#12141b]/95 border border-white/12 p-5 flex flex-col gap-4">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                            {inspectedProfile.role} · {inspectedProfile.hometown}
-                          </div>
-                          <h3 className="font-display text-3xl tracking-wider text-white leading-tight">
-                            {inspectedProfile.name}
-                          </h3>
-                          <div className="text-xs text-stone-400 mt-0.5">
-                            {OUTFIT_LABELS[inspectedProfile.outfitStyle]} · {HEADGEAR_LABELS[inspectedProfile.headgear]} · {inspectedPath.title}
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="text-[10px] uppercase tracking-wider text-stone-400">Starter Loadout</div>
-                          <div className="font-mono-tabular text-sm font-bold text-emerald-400">
-                            ₵{inspectedProfile.startingCash.toLocaleString()} · {WEAPON_SPECS[inspectedProfile.starterWeapon].name}
-                          </div>
-                        </div>
-                      </div>
-
-                      <p className="text-sm text-stone-200 leading-relaxed">{inspectedProfile.bio}</p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                        <StatBar label="Max Health" value={inspectedProfile.maxHealth} max={185} barClass="bg-emerald-400" />
-                        <StatBar label="Starting Armor" value={inspectedProfile.startingArmor} max={100} barClass="bg-amber-300" />
-                        <StatBar label="Sprint & Mobility" value={Math.round(inspectedProfile.speedMult * 80)} max={100} barClass="bg-amber-500" />
-                        <StatBar label="Firepower Edge" value={Math.round(inspectedProfile.damageMult * 75)} max={100} barClass="bg-rose-400" />
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
-                        {mode === 'title' ? (
-                          <button
-                            type="button"
-                            onClick={() => onStartCharacter(inspectedCharId)}
-                            className="px-5 py-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-sm flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            <Play className="w-4 h-4 fill-current" />
-                            <span>Deploy as {inspectedProfile.alias}</span>
-                          </button>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSwitchCharacter(inspectedCharId, false);
-                                onResume();
-                              }}
-                              className="px-4 py-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              <UserCheck className="w-4 h-4" />
-                              <span>Switch Here as {inspectedProfile.alias}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onSwitchCharacter(inspectedCharId, true)}
-                              className="px-4 py-2.5 rounded-md bg-[#1a1d27] hover:bg-white/15 border border-white/12 text-white font-semibold text-xs sm:text-sm whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              Start {inspectedProfile.alias}&apos;s Story
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
               )}
-
-              {loadoutTab === 'armory' && (
-                <div className="rounded-xl bg-[#12141b]/95 border border-white/12 p-5 flex flex-col gap-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Crosshair className="w-4 h-4 text-rose-400" />
-                      <h3 className="font-display text-2xl tracking-wider text-white">ARMORY &amp; WEAPON ARSENAL</h3>
-                    </div>
-                    <span className="text-xs text-stone-400">
-                      Equipped: <strong className="text-amber-300">{hud.weaponName}</strong>
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {WEAPON_ORDER.map((wId, idx) => {
-                      const w = WEAPON_SPECS[wId];
-                      const active = hud.weaponId === wId;
-                      return (
-                        <div
-                          key={wId}
-                          className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
-                            active
-                              ? 'bg-amber-400/15 border-amber-400'
-                              : 'bg-[#0d0f15] border-white/10'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2 mb-2">
-                              <span className="text-sm font-bold text-white">
-                                [{idx + 1}] {w.name}
-                              </span>
-                              <span className="text-[11px] font-mono-tabular font-bold text-amber-300">
-                                {w.isMelee ? 'MELEE' : `DMG ${w.damage}${w.pellets > 1 ? `×${w.pellets}` : ''}`}
-                              </span>
-                            </div>
-                            <StatBar label="Stopping Power" value={w.damage * w.pellets} max={110} barClass="bg-rose-400" />
-                            <div className="mt-2">
-                              <StatBar label="Effective Range (m)" value={w.range} max={125} barClass="bg-emerald-400" />
-                            </div>
-                          </div>
-                          {mode === 'paused' ? (
-                            <button
-                              type="button"
-                              onClick={() => onSelectWeapon(wId)}
-                              className={`w-full py-2 rounded-md text-xs font-bold cursor-pointer ${
-                                active
-                                  ? 'bg-amber-400 text-zinc-950'
-                                  : 'bg-white/10 hover:bg-white/20 text-white'
-                              }`}
-                            >
-                              {active ? 'Equipped' : 'Equip Now'}
-                            </button>
-                          ) : (
-                            <div className="text-[11px] text-stone-400">
-                              Rate: {w.isMelee ? 'Combo' : `${(1 / w.fireInterval).toFixed(1)} shots/s`} · Deploy to equip
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {loadoutTab === 'garage' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  <div className="lg:col-span-5 rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Paintbrush className="w-4 h-4 text-amber-400" />
-                      <h3 className="font-display text-2xl tracking-wider text-white">METALLIC RESPRAY</h3>
-                    </div>
-                    <p className="text-xs text-stone-300 mb-4">
-                      Customize your active vehicle or starter fleet finish with metallic gloss paint.
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                      {RESPRAY_SWATCHES.map((sw) => (
+                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pt-4 short:pt-2">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-4 short:pb-3 border-b border-white/10">
+                    <h2 className="font-bold">Paint my vehicle</h2>
+                    <div className="flex gap-2">
+                      {PAINTS.map((p) => (
                         <button
-                          key={sw.name}
+                          key={p.name}
                           type="button"
-                          onClick={() => onApplyRespray(sw.hex)}
-                          className="p-3 rounded-lg bg-[#0d0f15] border border-white/12 hover:border-amber-400 flex flex-col items-center gap-2 cursor-pointer transition-colors"
-                        >
-                          <span
-                            className="w-8 h-8 rounded-full border-2 border-white/30 shadow-md"
-                            style={{ backgroundColor: sw.css }}
-                          />
-                          <span className="text-xs font-semibold text-stone-200 whitespace-nowrap">
-                            {sw.name}
-                          </span>
-                        </button>
+                          aria-label={`Paint it ${p.name.toLowerCase()}`}
+                          title={p.name}
+                          onClick={() => onApplyRespray(p.hex)}
+                          className="w-14 h-11 rounded-[7px] border-2 border-white/70 hover:scale-105 transition-transform"
+                          style={{ background: cssHex(p.hex) }}
+                        />
                       ))}
                     </div>
                   </div>
-
-                  <div className="lg:col-span-7 rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5">
-                    <div className="text-xs font-bold uppercase tracking-wider text-stone-300 mb-3">
-                      Drivable Open World Fleet ({vehicleRows.length} Models)
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {vehicleRows.map((spec) => {
-                        const topMph = Math.round(spec.maxSpeed * 2.237);
-                        return (
-                          <div
-                            key={spec.kind}
-                            className="p-3 rounded-lg bg-[#0d0f15] border border-white/10 flex items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: `#${spec.bodyColor.toString(16).padStart(6, '0')}` }}
-                                />
-                                <span className="text-xs font-bold text-white truncate">{spec.name}</span>
-                              </div>
-                              <div className="text-[11px] text-stone-400 mt-0.5 capitalize">
-                                {spec.isPolice ? 'Police Interceptor' : spec.isMotorcycle ? 'Street Bike' : spec.kind} · {spec.mass} kg
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0">
-                              <div className="font-mono-tabular text-sm font-bold text-amber-300">
-                                {topMph} MPH
-                              </div>
-                              <div className="text-[10px] text-stone-400">
-                                Accel {spec.accel}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 lg:gap-x-10">
+                    {vehicles.map((v) => (
+                      <div key={v.kind} className="flex items-center gap-4 py-2.5 border-b border-white/10">
+                        <span className="w-3 h-8 rounded-[3px] shrink-0" style={{ background: cssHex(v.bodyColor) }} aria-hidden="true" />
+                        <span className="flex-1 min-w-0 font-bold truncate">{v.name}</span>
+                        <span className="num text-sm text-mist">{v.mass.toLocaleString()} kg</span>
+                        <span className="num font-display text-2xl leading-none w-24 text-right">{Math.round(v.maxSpeed * 3.6)} km/h</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
+              )}
+            </>
+          )}
+
+          {/* ------------------------------------------------ Cities */}
+          {activePage === 'cities' && (
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pt-3 short:pt-2 pr-1">
+              <div className="grid grid-cols-3 gap-3 short:gap-2 mb-4 short:mb-3">
+                {spaceTrips.map((t) => (
+                  <button key={t.id} type="button" onClick={t.go} className="sign sign-space text-left p-4 short:p-2.5 flex items-center gap-3 hover:brightness-110">
+                    <span className="short:hidden">{t.icon}</span>
+                    <span className="min-w-0">
+                      <span className="block font-display text-3xl short:text-xl leading-none truncate">{t.name}</span>
+                      <span className="block text-sm short:text-xs leading-tight mt-0.5">{t.note}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 sticky top-0 bg-night py-2 z-10">
+                <label className="field flex-1 min-w-[220px]">
+                  <Search className="w-5 h-5" />
+                  <input type="text" value={citySearch} onChange={(e) => setCitySearch(e.target.value)} placeholder="Find a city or country" />
+                </label>
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {CITY_FILTERS.map((f) => (
+                    <button key={f.id} type="button" className="opt whitespace-nowrap" data-on={cityFilter === f.id} onClick={() => setCityFilter(f.id)}>
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                {mode === 'paused' && (
+                  <button type="button" onClick={onOpenMap} className="btn btn-white">
+                    Open map
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-6 short:gap-x-4">
+                {cities.map((c, i) => (
+                  <button
+                    key={`${c.id}-${i}`}
+                    type="button"
+                    onClick={() => onFastTravel(c.id)}
+                    className="group flex items-center gap-3 py-2.5 text-left border-b border-white/10 rounded-[4px] hover:bg-paper hover:text-ink px-2 -mx-2"
+                  >
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-display text-[26px] short:text-xl leading-none truncate pt-0.5">{c.name}</span>
+                      <span className="block text-sm short:text-xs text-mist group-hover:text-ink truncate">{c.country ?? 'Ghana'}</span>
+                    </span>
+                    {c.isSpaceport && <Rocket className="w-5 h-5 shrink-0" aria-label="Spaceport" />}
+                    <span className="font-bold text-sm shrink-0">Travel</span>
+                  </button>
+                ))}
+              </div>
+              {cities.length === 0 && (
+                <p className="py-8 text-mist">No city matches “{citySearch}”. Try a country, or clear the filter.</p>
               )}
             </div>
           )}
 
-          {/* =============================================================== */}
-          {/* PAGE 4: WORLD ATLAS (GLOBAL COUNTRIES, SPACEPORTS, ISS & MOON)  */}
-          {/* =============================================================== */}
-          {activePage === 'cities' && (
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-2xl sm:text-3xl tracking-wider text-white">
-                    {WORLD_CITIES.length} GLOBAL CITIES · ISS ORBIT · {MOON_CITIES.length} MOON COLONIES
-                  </h2>
-                  <p className="text-xs sm:text-sm text-stone-300">
-                    Deploy across 24+ Earth countries, board orbital rockets at Spaceports, visit the ISS, or explore Alien cities on the Moon.
-                  </p>
-                </div>
-                {mode === 'paused' && (
-                  <button
-                    type="button"
-                    onClick={onOpenMap}
-                    className="px-3.5 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Compass className="w-4 h-4" />
-                    <span>Open Interactive Map</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Off-World Space Transit Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl bg-[#0e1526] border border-sky-400/45 p-3.5 flex flex-col justify-between gap-2.5">
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                      <span>Orbital Station · 408km</span>
-                      <Orbit className="w-3.5 h-3.5" />
-                    </div>
-                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">ISS Space Station</h3>
-                    <p className="text-[11px] text-stone-300 mt-0.5">
-                      Walk solar trusses overlooking rotating Planet Earth, meet Astronauts &amp; launch onward.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onTravelSpace('iss')}
-                    className="w-full py-2 px-3 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Orbit className="w-3.5 h-3.5" />
-                    <span>Launch to ISS</span>
-                  </button>
-                </div>
-
-                <div className="rounded-xl bg-[#16132b] border border-violet-400/45 p-3.5 flex flex-col justify-between gap-2.5">
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-violet-300">
-                      <span>Lunar World · 0.16g</span>
-                      <Rocket className="w-3.5 h-3.5" />
-                    </div>
-                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">Tranquility Moon City</h3>
-                    <p className="text-[11px] text-stone-300 mt-0.5">
-                      Pressurized colony domes, cantinas, Lunar Rovers &amp; low-gravity jumps beneath Earth.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onTravelSpace('moon', 'moon-tranquility')}
-                    className="w-full py-2 px-3 rounded bg-violet-400 hover:bg-violet-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Rocket className="w-3.5 h-3.5" />
-                    <span>Deploy to Moon</span>
-                  </button>
-                </div>
-
-                <div className="rounded-xl bg-[#0e211b] border border-emerald-400/45 p-3.5 flex flex-col justify-between gap-2.5">
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                      <span>Moon Alien Sector</span>
-                      <Globe className="w-3.5 h-3.5" />
-                    </div>
-                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">Xenon Alien Citadel</h3>
-                    <p className="text-[11px] text-stone-300 mt-0.5">
-                      Crystal spires inhabited by friendly Xenon Aliens — trade &amp; fly Alien Saucers!
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onTravelSpace('moon', 'moon-xenon')}
-                    className="w-full py-2 px-3 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Navigation className="w-3.5 h-3.5" />
-                    <span>Visit Aliens</span>
-                  </button>
-                </div>
-
-                <div className="rounded-xl bg-[#191624] border border-amber-400/45 p-3.5 flex flex-col justify-between gap-2.5">
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                      <span>Earth Rocket Pads</span>
-                      <Rocket className="w-3.5 h-3.5" />
-                    </div>
-                    <h3 className="font-display text-xl tracking-wider text-white mt-0.5">Earth Spaceports</h3>
-                    <p className="text-[11px] text-stone-300 mt-0.5">
-                      Board grounded rockets at Black Star Accra, Cape Canaveral USA, Paris or Tokyo.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onFastTravel('kotoka-spaceport')}
-                    className="w-full py-2 px-3 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Rocket className="w-3.5 h-3.5" />
-                    <span>Black Star Launchpad</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* City Search & Country / Biome Filter Bar */}
-              <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={citySearch}
-                    onChange={(e) => setCitySearch(e.target.value)}
-                    placeholder={`Search countries (USA, UK, Nigeria, Japan...), cities, or spaceports...`}
-                    className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#0d0f15] border border-white/15 text-xs text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {(['all', 'global', 'spaceports', 'coast', 'forest', 'volta', 'savanna'] as const).map((biome) => (
-                    <button
-                      key={biome}
-                      type="button"
-                      onClick={() => setCityBiomeFilter(biome)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize whitespace-nowrap shrink-0 cursor-pointer ${
-                        cityBiomeFilter === biome
-                          ? 'bg-amber-400 text-zinc-950'
-                          : 'bg-[#0d0f15] border border-white/12 text-stone-300 hover:text-white'
-                      }`}
-                    >
-                      {biome === 'all' ? `All (${WORLD_CITIES.length})` : biome === 'global' ? 'Countries' : biome}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {filteredCities.map((city) => {
-                  const info = CITY_HIGHLIGHTS[city.id];
-                  const countryLabel = city.country ?? 'Ghana';
-                  return (
-                    <div
-                      key={city.id}
-                      className={`rounded-xl bg-[#12141b]/95 border p-4 flex flex-col justify-between gap-3 transition-colors ${
-                        city.isSpaceport ? 'border-violet-400/45 hover:border-violet-300' : 'border-white/12 hover:border-amber-400/40'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5 truncate">
-                            {city.isSpaceport && <Rocket className="w-3 h-3 text-violet-300 shrink-0" />}
-                            <span>{countryLabel} · {info?.subtitle ?? city.region}</span>
-                          </span>
-                          <span
-                            className="w-3 h-3 rounded-full shrink-0"
-                            style={{ backgroundColor: info?.color ?? city.color }}
-                          />
-                        </div>
-                        <h3 className="font-display text-2xl tracking-wider text-white">{city.name}</h3>
-                        <p className="text-xs text-stone-300 mt-1">{info?.landmarks ?? city.description}</p>
-                        <div className="mt-2.5 pt-2.5 border-t border-white/10 text-[11px] text-stone-400">
-                          <span className="text-emerald-400 font-semibold">Services: </span>
-                          {info?.enterables ?? (city.isSpaceport ? 'Orbital Rocket Pad · Armory · Safehouse' : 'Church · Homes · Restaurant · Armory · Bank')}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onFastTravel(city.id)}
-                        className="w-full py-2.5 px-3 rounded-md bg-[#181b24] hover:bg-amber-400 hover:text-zinc-950 border border-white/10 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        {city.isSpaceport ? <Rocket className="w-3.5 h-3.5" /> : <Navigation className="w-3.5 h-3.5" />}
-                        <span>{mode === 'title' ? `Deploy to ${city.name}` : `Fast Travel to ${city.name}`}</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* =============================================================== */}
-          {/* PAGE 5: SYSTEM SETTINGS (CONTROLS/GAMEPAD · GRAPHICS · AUDIO)   */}
-          {/* =============================================================== */}
+          {/* ------------------------------------------------ Settings */}
           {activePage === 'settings' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Settings Sub-Page Sidebar / Mobile Strip */}
-              <div className="lg:col-span-3 flex lg:flex-col gap-1.5 overflow-x-auto pb-1">
-                {settingsTabs.map((tab) => {
-                  const active = settingsTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      data-testid={`settings-tab-${tab.id}`}
-                      onClick={() => setSettingsTab(tab.id)}
-                      className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        active
-                          ? 'bg-amber-400 border-amber-300 text-zinc-950'
-                          : 'bg-[#12141b]/95 border-white/10 text-stone-300 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      {tab.icon}
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Active Settings Sub-Page Content */}
-              <div className="lg:col-span-9 rounded-xl bg-[#12141b]/95 border border-white/12 p-4 sm:p-5">
+            <>
+              <Tabs
+                prefix="settings-tab"
+                value={settingsTab}
+                onPick={setSettingsTab}
+                tabs={[
+                  { id: 'controls', label: 'Controls' },
+                  { id: 'graphics', label: 'Graphics' },
+                  { id: 'audio', label: 'Sound' },
+                  { id: 'career', label: 'My stats' },
+                ]}
+              />
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pr-1 pb-4">
                 {settingsTab === 'controls' && (
-                  <div className="flex flex-col gap-5">
-                    <div>
-                      <h3 className="font-display text-2xl tracking-wider text-white">
-                        DESKTOP GAMEPAD, TOUCH &amp; KEYBOARD
-                      </h3>
-                      <p className="text-xs text-stone-400">
-                        Play with a USB/Bluetooth Xbox or PlayStation controller, toggle the on-screen Desktop Gamepad, or use Keyboard + Mouse.
+                  <>
+                    <Setting title="Steering" note="When you drive with touch buttons">
+                      <Choice
+                        className="grid-cols-2"
+                        testPrefix="steer-style"
+                        value={steerStyle}
+                        onPick={onChangeSteerStyle}
+                        options={[
+                          { id: 'wheel', label: 'Steering wheel', note: 'Drag it left and right' },
+                          { id: 'arrows', label: 'Arrows', note: 'Hold left or right' },
+                        ]}
+                      />
+                    </Setting>
+                    <Setting title="Touch button size">
+                      <Choice
+                        className="grid-cols-3"
+                        testPrefix="control-size"
+                        value={controlSize}
+                        onPick={onChangeControlSize}
+                        options={[
+                          { id: 'normal', label: 'Normal' },
+                          { id: 'large', label: 'Large' },
+                          { id: 'xl', label: 'Extra large' },
+                        ]}
+                      />
+                    </Setting>
+                    <Setting title="Play with">
+                      <Choice className="grid-cols-3" testPrefix="control-mode" value={touchModePref} onPick={onChangeTouchMode} options={INPUTS} />
+                    </Setting>
+                    <Setting title="Look speed">
+                      <Slider
+                        label="Look speed"
+                        value={Math.round(hud.cameraSensitivity * 100)}
+                        min={40}
+                        max={180}
+                        step={5}
+                        unit="%"
+                        onChange={(v) => onSetCameraSensitivity(v / 100)}
+                      />
+                    </Setting>
+                    <Setting title="Controller">
+                      <p className={hud.gamepad.connected ? 'font-bold text-mint' : 'text-mist'}>
+                        {hud.gamepad.connected
+                          ? `${hud.gamepad.name ?? 'Controller'} is connected`
+                          : 'None connected. Plug one in or pair it, then press any button on it.'}
                       </p>
+                    </Setting>
+                    <div className="grid grid-cols-3 gap-8 short:gap-4 pt-5">
+                      {KEY_HELP.map((k) => (
+                        <div key={k.title}>
+                          <h3 className="font-display text-2xl short:text-xl leading-none mb-2">{k.title}</h3>
+                          <dl className="text-sm short:text-xs">
+                            {k.rows.map(([what, key]) => (
+                              <div key={what} className="flex justify-between gap-2 py-1 border-b border-white/8">
+                                <dt className="text-mist">{what}</dt>
+                                <dd className="font-bold text-right">{key}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </div>
+                      ))}
                     </div>
-
-                    {/* Touch steering & button size (kept here so they can't be switched by accident mid-drive) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2">Touch steering</div>
-                        <div className="grid grid-cols-2 gap-2">
-                          {([
-                            ['wheel', 'Steering wheel', 'Drag the wheel left and right'],
-                            ['arrows', 'Arrow buttons', 'Hold big left / right buttons'],
-                          ] as const).map(([id, label, desc]) => (
-                            <button
-                              key={id}
-                              type="button"
-                              data-testid={`steer-style-${id}`}
-                              onClick={() => onChangeSteerStyle(id)}
-                              className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                                steerStyle === id ? 'bg-amber-400/15 border-amber-400 text-white' : 'bg-[#0d0f15] border-white/10 text-stone-300 hover:border-white/25'
-                              }`}
-                            >
-                              <div className="text-xs font-bold text-white">{label}</div>
-                              <div className="text-[11px] text-stone-400 mt-0.5 leading-snug">{desc}</div>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2">Touch button size</div>
-                        <div className="grid grid-cols-3 gap-2">
-                          {([
-                            ['normal', 'Normal'],
-                            ['large', 'Large'],
-                            ['xl', 'Extra large'],
-                          ] as const).map(([id, label]) => (
-                            <button
-                              key={id}
-                              type="button"
-                              data-testid={`control-size-${id}`}
-                              onClick={() => onChangeControlSize(id)}
-                              className={`p-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                                controlSize === id ? 'bg-amber-400/15 border-amber-400 text-white' : 'bg-[#0d0f15] border-white/10 text-stone-300 hover:border-white/25'
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Input Mode Selector */}
-                    <div>
-                      <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2">
-                        Control Scheme Mode
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                        {CONTROL_MODE_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-testid={`control-mode-${opt.id}`}
-                            onClick={() => onChangeTouchMode(opt.id)}
-                            className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                              touchModePref === opt.id
-                                ? 'bg-amber-400/15 border-amber-400 text-white'
-                                : 'bg-[#0d0f15] border-white/10 text-stone-300 hover:border-white/25'
-                            }`}
-                          >
-                            <div className="text-xs font-bold text-white">{opt.label}</div>
-                            <div className="text-[11px] text-stone-400 mt-0.5 leading-snug">{opt.desc}</div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Live Hardware Controller Telemetry & Sensitivity */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="p-4 rounded-lg bg-[#0d0f15] border border-white/10 flex flex-col gap-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-xs font-bold text-white">
-                            <Gamepad2 className="w-4 h-4 text-amber-400" />
-                            <span>Controller Input Status</span>
-                          </div>
-                          <span
-                            className={`text-[11px] font-bold ${
-                              hud.gamepad.connected ? 'text-emerald-400' : 'text-stone-400'
-                            }`}
-                          >
-                            {hud.gamepad.connected ? `Connected · ${hud.gamepad.name}` : 'Press any gamepad button'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 text-[11px] font-mono-tabular text-stone-300">
-                          <div className="p-2 rounded bg-[#141720] border border-white/10">
-                            L Stick: {hud.gamepad.leftX.toFixed(2)}, {hud.gamepad.leftY.toFixed(2)}
-                          </div>
-                          <div className="p-2 rounded bg-[#141720] border border-white/10">
-                            R Stick: {hud.gamepad.rightX.toFixed(2)}, {hud.gamepad.rightY.toFixed(2)}
-                          </div>
-                          <div className="p-2 rounded bg-[#141720] border border-white/10">
-                            LT Brake/Lock: {Math.round(hud.gamepad.ltValue * 100)}%
-                          </div>
-                          <div className="p-2 rounded bg-[#141720] border border-white/10">
-                            RT Fire/Gas: {Math.round(hud.gamepad.rtValue * 100)}%
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-4 rounded-lg bg-[#0d0f15] border border-white/10 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between text-xs mb-2">
-                            <span className="font-bold text-white">Camera Look Sensitivity</span>
-                            <span className="font-mono-tabular font-bold text-amber-300">
-                              {Math.round(hud.cameraSensitivity * 100)}%
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={40}
-                            max={180}
-                            step={5}
-                            value={Math.round(hud.cameraSensitivity * 100)}
-                            onChange={(e) => onSetCameraSensitivity(Number(e.target.value) / 100)}
-                            className="w-full accent-amber-400 cursor-pointer"
-                          />
-                        </div>
-                        <div className="text-[11px] text-stone-400 mt-2">
-                          Applies to mouse drag, mobile camera swipe, and gamepad right analog stick.
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Gamepad & Keyboard Bindings Reference */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10 space-y-1.5">
-                        <div className="font-bold text-amber-400 uppercase tracking-wider mb-1">
-                          Gamepad · On-Foot
-                        </div>
-                        <div className="flex justify-between text-stone-300"><span>Move / Sprint</span><span className="font-mono-tabular text-white">L Stick / L3</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Look Camera</span><span className="font-mono-tabular text-white">R Stick</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Fire / Lock Target</span><span className="font-mono-tabular text-white">RT / LT</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Jump / Dodge</span><span className="font-mono-tabular text-white">A / B</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Kick (sprint = flying kick)</span><span className="font-mono-tabular text-white">R3</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Interact / Enter Car</span><span className="font-mono-tabular text-white">X / Y</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Cycle Weapons</span><span className="font-mono-tabular text-white">LB / RB</span></div>
-                      </div>
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10 space-y-1.5">
-                        <div className="font-bold text-emerald-400 uppercase tracking-wider mb-1">
-                          Gamepad · Driving
-                        </div>
-                        <div className="flex justify-between text-stone-300"><span>Throttle / Brake</span><span className="font-mono-tabular text-white">RT / LT</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Steer / Camera</span><span className="font-mono-tabular text-white">L / R Stick</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Handbrake Drift</span><span className="font-mono-tabular text-white">A or B</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Exit Car / Horn</span><span className="font-mono-tabular text-white">Y / X</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Lights / Radio</span><span className="font-mono-tabular text-white">LB / RB</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Map / Pause</span><span className="font-mono-tabular text-white">Back / Start</span></div>
-                      </div>
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10 space-y-1.5">
-                        <div className="font-bold text-sky-400 uppercase tracking-wider mb-1">
-                          PC Keyboard
-                        </div>
-                        <div className="flex justify-between text-stone-300"><span>Move / Drive</span><span className="font-mono-tabular text-white">WASD / Arrows</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Sprint / Jump·Drift</span><span className="font-mono-tabular text-white">Shift / Space</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Shoot / Weapons</span><span className="font-mono-tabular text-white">Click / 1–5</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Kick (sprint = flying kick)</span><span className="font-mono-tabular text-white">K</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Car / Interact</span><span className="font-mono-tabular text-white">F / E</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Map / Camera</span><span className="font-mono-tabular text-white">M / C</span></div>
-                        <div className="flex justify-between text-stone-300"><span>Pause</span><span className="font-mono-tabular text-white">P or Esc</span></div>
-                      </div>
-                    </div>
-                  </div>
+                  </>
                 )}
-
                 {settingsTab === 'graphics' && (
-                  <div className="flex flex-col gap-5">
-                    <div>
-                      <h3 className="font-display text-2xl tracking-wider text-white">
-                        GRAPHICS &amp; DISPLAY
-                      </h3>
-                      <p className="text-xs text-stone-400">
-                        Tune rendering fidelity, dynamic shadows, camera angle, and time of day.
-                      </p>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2">
-                        Rendering Quality
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        {QUALITY_OPTIONS.map((q) => (
-                          <button
-                            key={q.id}
-                            type="button"
-                            onClick={() => onSetGraphicsQuality(q.id)}
-                            className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                              hud.graphicsQuality === q.id
-                                ? 'bg-amber-400/15 border-amber-400 text-white'
-                                : 'bg-[#0d0f15] border-white/10 text-stone-300 hover:border-white/25'
-                            }`}
-                          >
-                            <div className="text-xs font-bold text-white">{q.label}</div>
-                            <div className="text-[11px] text-stone-400 mt-0.5">{q.note}</div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10 flex items-center justify-between gap-3">
-                        <div>
-                          <div className="text-xs font-bold text-white">Dynamic Sun Shadows</div>
-                          <div className="text-[11px] text-stone-400">Real-time building &amp; vehicle shadows</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onSetShadowsEnabled(!hud.shadowsEnabled)}
-                          className={`px-3.5 py-1.5 rounded-md text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                            hud.shadowsEnabled
-                              ? 'bg-emerald-400 text-zinc-950'
-                              : 'bg-white/10 text-stone-300'
-                          }`}
-                        >
-                          {hud.shadowsEnabled ? 'Enabled' : 'Disabled'}
-                        </button>
-                      </div>
-
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10">
-                        <div className="flex items-center justify-between text-xs mb-1.5">
-                          <span className="font-bold text-white">Field of View (FOV)</span>
-                          <span className="font-mono-tabular font-bold text-amber-300">
-                            {hud.cameraFov}°
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={52}
-                          max={78}
-                          step={1}
-                          value={hud.cameraFov}
-                          onChange={(e) => onSetCameraFov(Number(e.target.value))}
-                          className="w-full accent-amber-400 cursor-pointer"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2">
-                        Driving Camera Mode
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {CAMERA_OPTIONS.map((cam) => (
-                          <button
-                            key={cam.id}
-                            type="button"
-                            onClick={() => onSetCameraMode(cam.id)}
-                            className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                              hud.cameraMode === cam.id
-                                ? 'bg-amber-400 text-zinc-950'
-                                : 'bg-[#0d0f15] border border-white/10 text-stone-300 hover:text-white'
-                            }`}
-                          >
-                            {cam.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-semibold text-stone-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                        <Sun className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Autonomous Day/Night &amp; Weather System</span>
-                      </div>
-                      <div className="p-3 rounded-lg bg-[#0d0f15] border border-white/10 flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-stone-400">Current Simulation Time</span>
-                          <span className="font-mono-tabular font-bold text-amber-300">{hud.timeString}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-stone-400">Atmospheric Weather</span>
-                          <span className="font-mono-tabular font-bold text-cyan-300">
-                            {hud.weather === 'rain' ? 'Rain & Wet Roads' : hud.weather === 'storm' ? 'Thunderstorm & Lightning' : 'Clear Skies'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-stone-500 mt-1">
-                          The game features a fully autonomous continuous day/night time cycle and dynamic changing weather system.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <>
+                    <Setting title="Picture quality">
+                      <Choice className="grid-cols-3" value={hud.graphicsQuality} onPick={onSetGraphicsQuality} options={QUALITIES} />
+                    </Setting>
+                    <Setting title="Sun shadows" note="Buildings, people and cars cast shadows">
+                      <Switch on={hud.shadowsEnabled} onChange={() => onSetShadowsEnabled(!hud.shadowsEnabled)} label="Sun shadows" />
+                    </Setting>
+                    <Setting title="Camera">
+                      <Choice className="grid-cols-4" value={hud.cameraMode} onPick={onSetCameraMode} options={CAMERAS} />
+                    </Setting>
+                    <Setting title="Field of view" note="Higher shows more of the street">
+                      <Slider label="Field of view" value={hud.cameraFov} min={52} max={78} step={1} unit="°" onChange={onSetCameraFov} />
+                    </Setting>
+                  </>
                 )}
-
                 {settingsTab === 'audio' && (
-                  <div className="flex flex-col gap-5">
-                    <div>
-                      <h3 className="font-display text-2xl tracking-wider text-white">
-                        AUDIO &amp; FM RADIO
-                      </h3>
-                      <p className="text-xs text-stone-400">
-                        Control master sound volume and tune into live radio stations.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="p-4 rounded-lg bg-[#0d0f15] border border-white/10">
-                        <div className="flex items-center justify-between text-xs mb-2">
-                          <span className="font-bold text-white">Master Volume</span>
-                          <span className="font-mono-tabular font-bold text-amber-300">
-                            {Math.round(hud.masterVolume * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={Math.round(hud.masterVolume * 100)}
-                          onChange={(e) => onSetMasterVolume(Number(e.target.value) / 100)}
-                          className="w-full accent-amber-400 cursor-pointer"
-                        />
+                  <>
+                    <Setting title="Volume">
+                      <Slider label="Volume" value={Math.round(hud.masterVolume * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => onSetMasterVolume(v / 100)} />
+                    </Setting>
+                    <Setting title="Sound">
+                      <Switch on={!hud.muted} onChange={onToggleMute} label="Sound" />
+                    </Setting>
+                    <Setting title="Car radio">
+                      <Switch on={hud.radioOn} onChange={onToggleRadio} label="Car radio" />
+                    </Setting>
+                    <Setting title="Station">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {GHANA_STATION_NAMES.map((name, i) => (
+                          <button key={name} type="button" className="opt" data-on={hud.radioStationIdx === i} onClick={() => onSelectRadioStation(i)}>
+                            {name}
+                          </button>
+                        ))}
                       </div>
-
-                      <div className="p-4 rounded-lg bg-[#0d0f15] border border-white/10 flex items-center justify-between gap-3">
-                        <div>
-                          <div className="text-xs font-bold text-white">Sound Output</div>
-                          <div className="text-[11px] text-stone-400">Engines, gunfire, footsteps &amp; radio</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={onToggleMute}
-                          className={`px-3.5 py-2 rounded-md text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                            hud.muted
-                              ? 'bg-rose-500 text-white'
-                              : 'bg-emerald-400 text-zinc-950'
-                          }`}
-                        >
-                          {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                          <span>{hud.muted ? 'Muted' : 'Active'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-lg bg-[#0d0f15] border border-white/10">
-                      <div className="flex items-center justify-between gap-2 mb-3">
-                        <div className="flex items-center gap-2">
-                          <Radio className="w-4 h-4 text-amber-400" />
-                          <span className="text-xs font-bold uppercase tracking-wider text-white">
-                            FM Radio Stations
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={onToggleRadio}
-                          className={`px-3 py-1 rounded text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                            hud.radioOn
-                              ? 'bg-amber-400 text-zinc-950'
-                              : 'bg-white/10 text-stone-300'
-                          }`}
-                        >
-                          {hud.radioOn ? 'Radio On' : 'Radio Off'}
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {GHANA_STATION_NAMES.map((station, idx) => {
-                          const active = hud.radioStationIdx === idx;
-                          return (
-                            <button
-                              key={station}
-                              type="button"
-                              onClick={() => onSelectRadioStation(idx)}
-                              className={`p-2.5 rounded-md border text-left text-xs font-semibold transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-amber-400/15 border-amber-400 text-amber-300'
-                                  : 'bg-[#12141b] border-white/10 text-stone-300 hover:text-white'
-                              }`}
-                            >
-                              {station}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
+                    </Setting>
+                  </>
                 )}
-
                 {settingsTab === 'career' && (
-                  <div className="flex flex-col gap-4">
-                    <div>
-                      <h3 className="font-display text-2xl tracking-wider text-white">
-                        CAREER &amp; PROGRESS STATS
-                      </h3>
-                      <p className="text-xs text-stone-400">
-                        Live statistics for your current Open World session.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10">
-                        <div className="text-[10px] uppercase tracking-wider text-stone-400">Bankroll</div>
-                        <div className="font-mono-tabular text-xl font-bold text-emerald-400">
-                          ₵{hud.cash.toLocaleString()}
-                        </div>
+                  <dl className="max-w-[720px]">
+                    {(
+                      [
+                        ['Cash', money(hud.cash)],
+                        ['Rank', hud.story.rankTitle],
+                        ['Reputation', hud.story.reputation.toLocaleString()],
+                        ['Missions passed', `${hud.story.totalLevelsCompleted} of ${TOTAL_POLICE_CAMPAIGN_LEVELS}`],
+                        ['Takedowns', hud.kills.toLocaleString()],
+                        ['Postcards found', `${hud.postcardsFound} of ${hud.postcardsTotal}`],
+                        ['Playing as', hud.characterName],
+                        ['Where you are', `${placeName(hud.district)}, ${hud.country}`],
+                      ] as const
+                    ).map(([k, v]) => (
+                      <div key={k} className="flex items-baseline justify-between gap-6 py-3 short:py-2 border-b border-white/10">
+                        <dt className="text-mist">{k}</dt>
+                        <dd className="num font-display text-3xl short:text-2xl leading-none text-right">{v}</dd>
                       </div>
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10">
-                        <div className="text-[10px] uppercase tracking-wider text-stone-400">Street Rep</div>
-                        <div className="font-mono-tabular text-xl font-bold text-amber-300">
-                          {hud.story.reputation}
-                        </div>
-                      </div>
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10">
-                        <div className="text-[10px] uppercase tracking-wider text-stone-400">Eliminations</div>
-                        <div className="font-mono-tabular text-xl font-bold text-white">
-                          {hud.kills}
-                        </div>
-                      </div>
-                      <div className="p-3.5 rounded-lg bg-[#0d0f15] border border-white/10">
-                        <div className="text-[10px] uppercase tracking-wider text-stone-400">Landmarks</div>
-                        <div className="font-mono-tabular text-xl font-bold text-white">
-                          {hud.postcardsFound}/{hud.postcardsTotal}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-lg bg-[#0d0f15] border border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      <div className="flex justify-between text-stone-300">
-                        <span>Active Character</span>
-                        <span className="font-semibold text-white">{hud.characterName}</span>
-                      </div>
-                      <div className="flex justify-between text-stone-300">
-                        <span>Current District</span>
-                        <span className="font-semibold text-amber-300">{hud.district}</span>
-                      </div>
-                      <div className="flex justify-between text-stone-300">
-                        <span>Equipped Weapon</span>
-                        <span className="font-semibold text-white">{hud.weaponName}</span>
-                      </div>
-                      <div className="flex justify-between text-stone-300">
-                        <span>Wanted Level</span>
-                        <span className="font-mono-tabular font-semibold text-rose-400">{hud.wantedLevel} / 5 Stars</span>
-                      </div>
-                    </div>
-                  </div>
+                    ))}
+                  </dl>
                 )}
               </div>
-            </div>
+            </>
           )}
         </div>
       </main>
-
-      {/* MOBILE BOTTOM NAVIGATION DOCK (Strictly <= 15% aggregate sticky height with compact header) */}
-      <nav
-        aria-label="Mobile Game Tab Bar"
-        className="relative z-10 sm:hidden shrink-0 border-t border-amber-400/20 bg-[#0d0f15]/96 px-2 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1"
-      >
-        {pages.map((p) => {
-          const active = activePage === p.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              data-testid={`mobile-tab-${p.id}`}
-              onClick={() => setActivePage(p.id)}
-              className={`min-h-[44px] py-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                active
-                  ? 'bg-amber-400 text-zinc-950 font-bold'
-                  : 'text-stone-300 active:bg-white/10'
-              }`}
-            >
-              {p.icon}
-              <span className="text-[10px] leading-none tracking-tight">{p.shortLabel}</span>
-            </button>
-          );
-        })}
-      </nav>
     </div>
   );
 };

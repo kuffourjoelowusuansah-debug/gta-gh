@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { placeName, plainCaps, SignArrow } from './ui';
 import type { SpaceFlightHud as SpaceFlightHudData } from '../game/types';
 
 const PLACE: Record<SpaceFlightHudData['from'], string> = {
   earth: 'Earth',
-  iss: 'ISS',
+  iss: 'Space Station',
   moon: 'Moon',
 };
 
@@ -18,70 +19,80 @@ function fmtTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Mission-control telemetry shown for the whole rocket trip, plus the cloud / hatch fade. */
-export const SpaceFlightHud: React.FC<{ flight: SpaceFlightHudData; touch: boolean }> = ({ flight, touch }) => {
+/** The trip as a line on a map: from, to, and how far along you are. */
+const TripPanel: React.FC<{
+  testId: string;
+  touch: boolean;
+  plate: 'sign-space' | 'sign-air';
+  from: string;
+  to: string;
+  left: string;
+  status: string;
+  progress: number;
+  facts: Array<[string, string]>;
+}> = ({ testId, touch, plate, from, to, left, status, progress, facts }) => {
+  const pct = `${Math.round(Math.min(1, progress) * 1000) / 10}%`;
   return (
-    <>
-      {flight.fade > 0.01 && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{ background: flight.fadeColor, opacity: Math.min(1, flight.fade) }}
-        />
-      )}
-      <div
-        data-testid="space-flight-hud"
-        className={`absolute left-1/2 -translate-x-1/2 ${touch ? 'top-2 w-[92vw]' : 'top-5 w-[min(560px,90vw)]'} pointer-events-none`}
-      >
-        <div className="hud-glass rounded-xl border border-white/10 px-4 py-2.5 shadow-[0_8px_30px_rgba(0,0,0,0.45)]">
-          <div className="flex items-center justify-between text-[10px] tracking-[0.25em] text-white/60 font-semibold">
-            <span>
-              {PLACE[flight.from]} <span className="text-white/35">→</span> {PLACE[flight.to]}
-            </span>
-            <span className="font-mono-tabular tracking-normal">T- {fmtTime(flight.remainingSec)}</span>
-          </div>
-          <div className="mt-1 font-display text-xl md:text-2xl tracking-[0.12em] text-amber-300 hud-shadow truncate">
-            {flight.label}
-          </div>
-          <div className="mt-1.5 grid grid-cols-3 gap-2 text-white">
-            <div>
-              <div className="text-[9px] tracking-[0.2em] text-white/50">ALTITUDE · {flight.nearBody.toUpperCase()}</div>
-              <div className="font-mono-tabular text-sm md:text-base font-bold">{fmtAlt(flight.altitudeKm)}</div>
-            </div>
-            <div>
-              <div className="text-[9px] tracking-[0.2em] text-white/50">VELOCITY</div>
-              <div className="font-mono-tabular text-sm md:text-base font-bold">
-                {flight.speedKms < 1 ? `${Math.round(flight.speedKms * 1000)} m/s` : `${flight.speedKms.toFixed(2)} km/s`}
-              </div>
-            </div>
-            <div>
-              <div className="text-[9px] tracking-[0.2em] text-white/50">TIME WARP</div>
-              <div className={`font-mono-tabular text-sm md:text-base font-bold ${flight.warp > 1 ? 'text-sky-300' : ''}`}>
-                {flight.warp > 1 ? `${flight.warp}×` : '1×'}
-              </div>
-            </div>
-          </div>
-          <div className="mt-2 relative h-1.5 rounded-full bg-white/10 overflow-hidden">
-            <div
-              className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-amber-400 via-orange-400 to-sky-400"
-              style={{ width: `${Math.round(flight.progress * 1000) / 10}%` }}
-            />
-          </div>
-        </div>
-        <div className="mt-2 text-center text-[11px] text-white/75 hud-shadow">
-          {flight.canWarp ? (
-            <span className="hud-blink">
-              Hold <b className="text-amber-300">{touch ? 'GAS' : 'SPACE'}</b> to time-warp ·{' '}
-            </span>
-          ) : null}
-          Drag to look around · <b className="text-amber-300">C</b> wide camera
-        </div>
+    <div data-testid={testId} className={`sign ${plate} ${touch ? 'px-4 py-2' : 'px-6 py-4'}`}>
+      <div className={`flex items-center gap-3 font-display leading-none ${touch ? 'text-2xl' : 'text-4xl'}`}>
+        <span className="pt-1 whitespace-nowrap">{from}</span>
+        <span className="relative flex-1 h-5" aria-hidden="true">
+          <span className="absolute inset-x-0 top-[9px] h-[3px] bg-current opacity-35" />
+          <span className="absolute left-0 top-[9px] h-[3px] bg-current" style={{ width: pct }} />
+          <span className="absolute top-0 -translate-x-1/2" style={{ left: pct }}>
+            <SignArrow deg={90} className="w-5 h-5" />
+          </span>
+        </span>
+        <span className="pt-1 whitespace-nowrap">{to}</span>
       </div>
-    </>
+      <div className={`num flex items-baseline justify-between gap-4 font-bold leading-none ${touch ? 'text-[13px] mt-1.5' : 'text-base mt-3'}`}>
+        <span className="truncate">{status}</span>
+        {facts.map(([k, v]) => (
+          <span key={k} className="whitespace-nowrap" title={k}>
+            {v}
+          </span>
+        ))}
+        <span className="whitespace-nowrap">{left} left</span>
+      </div>
+    </div>
   );
 };
 
-/** Big fading area name when entering a new district / city / country (open-world style). */
-export const LocationToast: React.FC<{ district: string; country: string; touch: boolean }> = ({ district, country, touch }) => {
+/** Shown for the whole rocket trip, plus the cloud / hatch fade. */
+export const SpaceFlightHud: React.FC<{ flight: SpaceFlightHudData; touch: boolean }> = ({ flight, touch }) => (
+  <>
+    {flight.fade > 0.01 && (
+      <div className="absolute inset-0 pointer-events-none" style={{ background: flight.fadeColor, opacity: Math.min(1, flight.fade) }} />
+    )}
+    <div className={`absolute pointer-events-none ${
+        touch
+          ? 'top-[max(8px,env(safe-area-inset-top))] left-[max(8px,env(safe-area-inset-left))] right-[calc(max(8px,env(safe-area-inset-right))+150px)]'
+          : 'top-5 left-1/2 -translate-x-1/2 w-[min(660px,50%)]'
+      }`}>
+      <TripPanel
+        testId="space-flight-hud"
+        touch={touch}
+        plate="sign-space"
+        from={PLACE[flight.from]}
+        to={PLACE[flight.to]}
+        left={fmtTime(flight.remainingSec)}
+        status={plainCaps(placeName(flight.label))}
+        progress={flight.progress}
+        facts={[
+          ['Height', `${fmtAlt(flight.altitudeKm)} up`],
+          ['Speed', flight.speedKms < 1 ? `${Math.round(flight.speedKms * 1000)} m/s` : `${flight.speedKms.toFixed(2)} km/s`],
+        ]}
+      />
+      <div className={`mt-2 text-center hud-shadow font-semibold ${touch ? 'text-[13px]' : 'text-base'}`}>
+        {flight.warp > 1 ? `Going ${flight.warp} times faster. ` : flight.canWarp ? `Hold ${touch ? 'Gas' : 'Space'} to speed up. ` : ''}
+        Drag to look around{touch ? '.' : ', C for a wider view.'}
+      </div>
+    </div>
+  </>
+);
+
+/** Entering a new place: its town sign drops in for a few seconds. */
+export const LocationToast: React.FC<{ district: string; country: string; touch: boolean; space?: boolean }> = ({ district, country, touch, space = false }) => {
   const [shown, setShown] = useState<{ key: number; district: string; country: string } | null>(null);
   const last = useRef('');
   const counter = useRef(0);
@@ -105,12 +116,12 @@ export const LocationToast: React.FC<{ district: string; country: string; touch:
     <div
       key={shown.key}
       data-testid="location-toast"
-      className={`absolute pointer-events-none text-right hud-location ${
-        touch ? 'right-3 top-[120px]' : 'right-6 md:right-8 bottom-[210px]'
+      className={`absolute pointer-events-none hud-location sign ${space ? 'sign-space' : ''} text-center ${
+        touch ? 'left-1/2 -ml-[110px] w-[220px] bottom-[84px] px-3 py-1.5' : 'right-6 bottom-[230px] px-6 py-3 max-w-[420px]'
       }`}
     >
-      <div className="font-display text-3xl md:text-5xl text-white hud-shadow leading-none">{shown.district}</div>
-      <div className="mt-1 text-xs md:text-sm tracking-[0.35em] uppercase text-amber-300 hud-shadow">{shown.country}</div>
+      <div className={`font-display leading-[0.95] pt-0.5 ${touch ? 'text-2xl' : 'text-5xl'}`}>{placeName(shown.district)}</div>
+      {!space && <div className={`font-bold leading-tight ${touch ? 'text-xs' : 'text-lg'}`}>{shown.country}</div>}
     </div>
   );
 };
@@ -138,52 +149,36 @@ export const AirTripHud: React.FC<{
     {trip.fade > 0.01 && (
       <div className="absolute inset-0 pointer-events-none" style={{ background: '#eef2f7', opacity: Math.min(1, trip.fade) }} />
     )}
-    <div
-      data-testid="air-trip-hud"
-      className={`absolute left-1/2 -translate-x-1/2 ${touch ? 'top-2 w-[92vw]' : 'top-5 w-[min(600px,90vw)]'} pointer-events-none`}
-    >
-      <div className="hud-glass rounded-xl border border-white/10 px-4 py-2.5 shadow-[0_8px_30px_rgba(0,0,0,0.45)]">
-        <div className="flex items-center justify-between text-[10px] tracking-[0.25em] text-white/60 font-semibold">
-          <span>
-            ✈ {trip.flightNo} · {trip.fromCity.toUpperCase()} <span className="text-white/35">→</span> {trip.toCity.toUpperCase()}
-          </span>
-          <span className="font-mono-tabular tracking-normal">{fmtTime(trip.remainingSec)}</span>
-        </div>
-        <div className="mt-1 font-display text-xl md:text-2xl tracking-[0.12em] text-sky-300 hud-shadow truncate">{trip.label}</div>
-        <div className="mt-1.5 grid grid-cols-3 gap-2 text-white">
-          <div>
-            <div className="text-[9px] tracking-[0.2em] text-white/50">ALTITUDE</div>
-            <div className="font-mono-tabular text-sm md:text-base font-bold">{trip.altitudeFt.toLocaleString()} ft</div>
-          </div>
-          <div>
-            <div className="text-[9px] tracking-[0.2em] text-white/50">GROUND SPEED</div>
-            <div className="font-mono-tabular text-sm md:text-base font-bold">{trip.speedKmh} km/h</div>
-          </div>
-          <div>
-            <div className="text-[9px] tracking-[0.2em] text-white/50">PHASE</div>
-            <div className="font-mono-tabular text-sm md:text-base font-bold">{STAGE_NAMES[trip.stage] ?? trip.stage}</div>
-          </div>
-        </div>
-        <div className="mt-2 relative h-1.5 rounded-full bg-white/10 overflow-hidden">
-          <div
-            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-sky-400 via-indigo-400 to-amber-300"
-            style={{ width: `${Math.round(trip.progress * 1000) / 10}%` }}
-          />
-          <div className="absolute -top-1 text-[10px]" style={{ left: `calc(${Math.round(trip.progress * 1000) / 10}% - 6px)` }}>
-            ✈
-          </div>
-        </div>
-      </div>
-      <div className="mt-2 flex items-center justify-center gap-2 text-[11px] text-white/80 hud-shadow">
+    <div className={`absolute pointer-events-none ${
+        touch
+          ? 'top-[max(8px,env(safe-area-inset-top))] left-[max(8px,env(safe-area-inset-left))] right-[calc(max(8px,env(safe-area-inset-right))+150px)]'
+          : 'top-5 left-1/2 -translate-x-1/2 w-[min(660px,50%)]'
+      }`}>
+      <TripPanel
+        testId="air-trip-hud"
+        touch={touch}
+        plate="sign-air"
+        from={trip.fromCity}
+        to={trip.toCity}
+        left={fmtTime(trip.remainingSec)}
+        status={`${trip.flightNo}, ${(STAGE_NAMES[trip.stage] ?? trip.stage).toLowerCase()}`}
+        progress={trip.progress}
+        facts={[
+          ['Height', `${trip.altitudeFt.toLocaleString()} ft`],
+          ['Speed', `${trip.speedKmh} km/h`],
+        ]}
+      />
+      <div className="mt-3 flex items-center justify-center gap-2">
         <button
           type="button"
           onPointerDown={(e) => {
             e.stopPropagation();
             onToggleView();
           }}
-          className="pointer-events-auto px-3 py-1.5 rounded-full hud-glass border border-white/20 font-semibold"
+          className="pointer-events-auto btn"
         >
-          {trip.view === 'cabin' ? 'Outside view' : 'Window seat'} {touch ? '' : '(C)'}
+          {trip.view === 'cabin' ? 'See the plane from outside' : 'Back to my seat'}
+          {touch ? '' : ' (C)'}
         </button>
         <button
           type="button"
@@ -193,9 +188,9 @@ export const AirTripHud: React.FC<{
           }}
           onPointerUp={() => onWarp(false)}
           onPointerLeave={() => onWarp(false)}
-          className="pointer-events-auto px-3 py-1.5 rounded-full hud-glass border border-sky-300/40 font-semibold text-sky-200"
+          className="pointer-events-auto btn btn-white"
         >
-          Hold to speed up {touch ? '' : '(Space)'}
+          Hold to speed up{touch ? '' : ' (Space)'}
         </button>
       </div>
     </div>

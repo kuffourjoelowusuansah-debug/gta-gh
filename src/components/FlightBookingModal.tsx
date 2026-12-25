@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Plane, Search, X } from 'lucide-react';
+import { money } from './ui';
 import { airportById, allAirports, flightKm, flightPrice } from '../game/airline';
 
 /** Departures desk: pick a city anywhere in the world and buy an economy ticket. */
@@ -29,49 +30,44 @@ export const FlightBookingModal: React.FC<{
     : list;
   const hours = (km: number) => {
     const h = km / 820 + 0.5;
-    return `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
+    return `${Math.floor(h)} h ${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
   };
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-night/70 p-4 short:p-2 pointer-events-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Departures"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-[min(640px,94vw)] max-h-[88vh] flex flex-col rounded-2xl border border-white/15 bg-[#0d1524]/95 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-gradient-to-r from-sky-900/60 to-indigo-900/40">
-          <div>
-            <div className="text-[10px] tracking-[0.3em] text-sky-300 font-semibold">DEPARTURES</div>
-            <div className="font-display text-xl text-white tracking-wide">{from.name}</div>
+      <div className="w-[min(860px,100%)] h-[min(640px,100%)] flex flex-col rounded-[10px] bg-ink text-white overflow-hidden">
+        {/* The yellow sign hanging over every departures hall */}
+        <div className="shrink-0 flex items-center gap-4 short:gap-3 bg-road text-ink pl-5 pr-3 h-[76px] short:h-[54px]">
+          <Plane className="w-10 h-10 short:w-7 short:h-7 fill-current -rotate-45" />
+          <div className="flex-1 min-w-0">
+            <div className="font-display text-5xl short:text-[28px] leading-[0.9] pt-1">Departures</div>
+            <div className="font-bold text-sm short:text-xs leading-none truncate">{from.name}</div>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="p-2 rounded-full hover:bg-white/10 text-white">
-            <X className="w-5 h-5" />
+          <div className="num font-display text-4xl short:text-2xl leading-none pt-1">{money(cash)}</div>
+          <button type="button" aria-label="Leave the desk" onClick={onClose} className="w-11 h-11 rounded-[7px] bg-ink text-white flex items-center justify-center">
+            <X className="w-6 h-6" />
           </button>
         </div>
-        <div className="px-5 pt-3 pb-2 flex items-center gap-3">
-          <div className="flex-1 flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-            <Search className="w-4 h-4 text-white/50" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Where to? City or country"
-              className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/40"
-            />
-          </div>
-          <div className="text-right">
-            <div className="text-[10px] tracking-[0.2em] text-white/50">WALLET</div>
-            <div className="font-mono-tabular text-emerald-300 font-bold">₵{cash.toLocaleString()}</div>
-          </div>
+        <div className="shrink-0 px-3 pt-3 short:pt-2">
+          <label className="field">
+            <Search className="w-5 h-5" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Where to? City or country" />
+          </label>
         </div>
         {picked && !needle && (
-          <div className="mx-5 mb-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-4 py-3 flex items-center gap-3">
-            <Plane className="w-5 h-5 text-sky-300 shrink-0" />
+          <div className="shrink-0 mx-3 mt-3 short:mt-2 rounded-[8px] bg-raised pl-4 pr-2 py-2 flex items-center gap-4">
             <div className="flex-1 min-w-0">
-              <div className="text-[10px] tracking-[0.25em] text-sky-300 font-semibold">YOUR TRIP</div>
-              <div className="text-white font-semibold truncate">
-                {picked.a.city} <span className="text-white/50 font-normal">· {picked.a.country}</span>
+              <div className="font-display text-3xl short:text-2xl leading-none truncate pt-1">
+                {picked.a.city}, {picked.a.country}
               </div>
-              <div className="text-[11px] text-white/60">
-                {picked.km.toLocaleString()} km · {hours(picked.km)} · ₵{picked.price.toLocaleString()}
+              <div className="num text-sm text-mist">
+                Your trip: {picked.km.toLocaleString()} km, {hours(picked.km)}
               </div>
             </div>
             <button
@@ -79,40 +75,35 @@ export const FlightBookingModal: React.FC<{
               data-testid="book-picked-flight"
               disabled={cash < picked.price}
               onClick={() => setError(onBook(picked.a.id))}
-              className="px-4 py-2 rounded-full bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-[#06121f] font-bold text-sm cursor-pointer shrink-0"
+              className="btn btn-main"
             >
-              Book seat
+              <span className="pt-0.5">Book for {money(picked.price)}</span>
             </button>
           </div>
         )}
-        {error && <div className="mx-5 mb-2 rounded-lg bg-rose-500/15 border border-rose-400/40 px-3 py-2 text-sm text-rose-200">{error}</div>}
-        <div className="flex-1 overflow-y-auto px-3 pb-3">
-          {shown.map(({ a, km, price }) => {
-            const afford = cash >= price;
-            return (
-              <button
-                key={a.id}
-                type="button"
-                disabled={!afford}
-                onClick={() => setError(onBook(a.id))}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition ${
-                  afford ? 'hover:bg-sky-500/15' : 'opacity-45 cursor-not-allowed'
-                }`}
-              >
-                <Plane className="w-4 h-4 text-sky-300 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="text-white font-semibold truncate">
-                    {a.city} <span className="text-white/45 font-normal">· {a.country}</span>
-                  </div>
-                  <div className="text-[11px] text-white/50">
-                    {km.toLocaleString()} km · {hours(km)} · Economy
-                  </div>
-                </div>
-                <div className={`font-mono-tabular font-bold ${afford ? 'text-amber-300' : 'text-white/50'}`}>₵{price.toLocaleString()}</div>
-              </button>
-            );
-          })}
-          {shown.length === 0 && <div className="text-center text-white/50 text-sm py-6">No flights to “{q}”</div>}
+        {error && (
+          <div role="alert" className="shrink-0 mx-3 mt-2 rounded-[7px] bg-coral text-ink font-bold px-4 py-2">
+            {error}
+          </div>
+        )}
+        {/* The board */}
+        <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y mt-2 px-3 pb-3">
+          {shown.map(({ a, km, price }) => (
+            <button
+              key={a.id}
+              type="button"
+              disabled={cash < price}
+              onClick={() => setError(onBook(a.id))}
+              className="w-full grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_90px_80px_100px] items-center gap-3 px-3 h-[50px] short:h-11 text-left odd:bg-white/[0.055] text-road enabled:hover:bg-road enabled:hover:text-ink disabled:text-mist/60 disabled:cursor-not-allowed"
+            >
+              <span className="font-display text-[27px] short:text-[22px] leading-none truncate pt-1">{a.city}</span>
+              <span className="text-[15px] font-semibold truncate">{a.country}</span>
+              <span className="num text-sm text-right">{km.toLocaleString()} km</span>
+              <span className="num text-sm text-right">{hours(km)}</span>
+              <span className="num font-display text-[25px] short:text-xl leading-none text-right pt-1">{money(price)}</span>
+            </button>
+          ))}
+          {shown.length === 0 && <p className="py-8 text-center text-mist">No flights to “{q}”. Try the country name instead.</p>}
         </div>
       </div>
     </div>

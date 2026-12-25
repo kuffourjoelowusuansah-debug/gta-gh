@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Globe, MapPin, Minus, Orbit, Plane, Plus, Rocket, Search, X } from 'lucide-react';
+import { Crosshair, Globe, Minus, Orbit, Plane, Plus, Rocket, Search, X } from 'lucide-react';
 import { CITY_PLANS, HIGHWAY_EDGES } from '../game/roadNet';
 import type { BuildingCollider, RoadSegment } from '../game/types';
 import { allAirports } from '../game/airline';
-import { GameEmblem } from './GameLogo';
 import type { HudSnapshot, WorldRealm } from '../game/types';
 import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, createWorldBuildings, roadsWithin, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
 import { EARTH_LANDMASSES, RIVER_COURSES, HOME_REGION_BOX, relocateCorePoint } from '../game/earthGeo';
@@ -686,7 +685,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       return true;
     };
     if (atlasRealm === 'earth' && zoom > 0.0016 && zoom < 0.02) {
-      ctx.font = '700 11px Plus Jakarta Sans, sans-serif';
+      ctx.font = '700 11px Overpass Variable, sans-serif';
       ctx.fillStyle = 'rgba(253, 230, 138, 0.72)';
       for (const c of COUNTRY_LABELS) {
         if (c.w * zoom < c.name.length * 7) continue;
@@ -727,7 +726,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       const show = level === 0 || (level === 1 && zoom >= 0.0018) || (level === 2 && zoom >= 0.003) || (level === 3 && zoom >= 0.005) || zoom >= 0.014;
       if (!show) continue;
       const text = tag ? city.name.toUpperCase() : city.name;
-      ctx.font = level >= 4 ? '600 10px Plus Jakarta Sans, sans-serif' : `700 ${level <= 1 ? 13 : 11.5}px Plus Jakarta Sans, sans-serif`;
+      ctx.font = level >= 4 ? '600 10px Overpass Variable, sans-serif' : `700 ${level <= 1 ? 13 : 11.5}px Overpass Variable, sans-serif`;
       const tw = ctx.measureText(text).width / 2 + 5;
       const ly = cy - (tag ? 15 : 8);
       if (!place(cx - tw, ly - 11, cx + tw, ly + 3)) continue;
@@ -798,7 +797,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 9px Plus Jakarta Sans, sans-serif';
+    ctx.font = 'bold 9px Overpass Variable, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('N', 30, 41);
 
@@ -813,7 +812,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ctx.lineTo(56 + scalePx, 36);
     ctx.stroke();
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 10px JetBrains Mono, monospace';
+    ctx.font = 'bold 10px Overpass Variable, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(scaleMeters >= 1000 ? `${scaleMeters / 1000} km` : `${scaleMeters} m`, 56, 31);
     ctx.restore();
@@ -960,13 +959,11 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       : m >= 1000
         ? `${(m / 1000).toFixed(1)} km`
         : `${m} m`;
-  const chip = 'px-3 py-2 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer transition-colors';
-  const roundBtn =
-    'w-11 h-11 rounded-full bg-[#101218]/90 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow-lg backdrop-blur-sm';
+  const tool = 'w-12 h-12 short:w-11 short:h-10 flex items-center justify-center bg-night text-white hover:bg-raised';
 
   return (
     <div
-      className="absolute inset-0 z-40 bg-[#07101c] pointer-events-auto select-none"
+      className="absolute inset-0 z-40 bg-night pointer-events-auto select-none"
       role="dialog"
       aria-modal="true"
       aria-label="Open World Interactive Map"
@@ -986,39 +983,30 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
         />
       </div>
 
-      {/* Top bar: title + search + close */}
-      <div className="absolute top-0 inset-x-0 p-2 sm:p-3 pt-[max(8px,env(safe-area-inset-top))] flex items-start gap-2 pointer-events-none">
-        <div className="pointer-events-auto hidden md:flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#101218]/88 border border-white/12 backdrop-blur-sm shadow-lg">
-          <GameEmblem className="w-8 h-8 shrink-0" />
-          <div className="min-w-0">
-            <div className="font-display text-lg tracking-wider text-white leading-none">WORLD MAP</div>
-            <div className="text-[11px] text-amber-300 truncate max-w-[220px]">{hud.district} · {hud.country}</div>
-          </div>
-        </div>
-
-        <div className="pointer-events-auto relative flex-1 max-w-xl">
-          <div className="flex items-center gap-2 px-3 h-11 rounded-full bg-[#101218]/92 border border-white/15 backdrop-blur-sm shadow-lg">
-            <Search className="w-4 h-4 text-stone-400 shrink-0" />
+      {/* Search and close */}
+      <div className="absolute top-0 inset-x-0 p-4 short:p-2 pt-[max(8px,env(safe-area-inset-top))] pl-[max(8px,env(safe-area-inset-left))] pr-[max(8px,env(safe-area-inset-right))] flex items-start gap-2 pointer-events-none text-white">
+        <div className="pointer-events-auto relative flex-1 max-w-[460px] ml-[150px] short:ml-[130px]">
+          <label className="field shadow-[0_3px_14px_rgba(4,14,19,0.4)]">
+            <Search className="w-5 h-5 shrink-0" />
             <input
               type="text"
               value={cityQuery}
               onChange={(e) => setCityQuery(e.target.value)}
               onFocus={() => setPanelOpen(true)}
-              placeholder={atlasRealm === 'moon' ? 'Search the Moon' : 'Search cities & countries'}
-              className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder:text-stone-400 focus:outline-none"
+              placeholder={atlasRealm === 'moon' ? 'Search the Moon' : 'Search cities and countries'}
             />
             {cityQuery && (
-              <button type="button" aria-label="Clear search" onClick={() => setCityQuery('')} className="text-stone-400 hover:text-white cursor-pointer">
-                <X className="w-4 h-4" />
+              <button type="button" aria-label="Clear search" onClick={() => setCityQuery('')} className="w-9 h-9 flex items-center justify-center">
+                <X className="w-5 h-5" />
               </button>
             )}
-          </div>
+          </label>
           {panelOpen && (cityQuery.trim() || filterTab !== 'all') && (
-            <div className="absolute left-0 right-0 mt-1.5 max-h-[52dvh] overflow-y-auto rounded-2xl bg-[#101218]/96 border border-white/12 shadow-2xl backdrop-blur-sm p-1">
+            <div className="absolute left-0 right-0 mt-1.5 max-h-[min(52vh,420px)] short:max-h-[230px] overflow-y-auto thin-scroll touch-pan-y rounded-[9px] bg-night shadow-[0_8px_30px_rgba(4,14,19,0.5)] py-1">
               {filteredCities.slice(0, 40).map((city) => {
                 const d = Math.round(Math.hypot(city.x - hud.minimap.playerX, city.z - hud.minimap.playerZ));
                 return (
-                  <div key={city.id} className="flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-white/5">
+                  <div key={city.id} className="flex items-center gap-1.5 pl-4 pr-2 py-1.5 border-b border-white/8 last:border-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -1027,20 +1015,20 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                       }}
                       className="flex-1 min-w-0 text-left cursor-pointer"
                     >
-                      <div className="text-sm font-semibold text-white truncate">
-                        {city.isSpaceport && <Rocket className="w-3.5 h-3.5 inline mr-1 text-violet-300" />}
+                      <div className="font-display text-2xl leading-none truncate pt-1">
+                        {city.isSpaceport && <Rocket className="w-3.5 h-3.5 inline mr-1.5 mb-1" />}
                         {city.name}
                       </div>
-                      <div className="text-[11px] text-stone-400 truncate">
-                        {(city.country ?? 'Ghana')} · {fmtKm(d)}
+                      <div className="text-sm text-mist truncate">
+                        {city.country ?? 'Ghana'}, {fmtKm(d)}
                       </div>
                     </button>
                     <button
                       type="button"
                       onClick={() => onSetWaypoint(city.x, city.z)}
-                      className="px-2.5 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[11px] font-bold cursor-pointer"
+                      className="btn btn-small !px-3"
                     >
-                      GPS
+                      Route
                     </button>
                     {onPlanFlight && atlasRealm === 'earth' && (
                       <button
@@ -1048,22 +1036,22 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                         data-testid={`map-fly-${city.id}`}
                         onClick={() => onPlanFlight(city.id)}
                         title="Fly there: GPS to the nearest airport, then book a seat"
-                        className="px-2.5 py-1.5 rounded-full bg-sky-400/15 border border-sky-400/60 text-sky-200 text-[11px] font-bold cursor-pointer flex items-center gap-1"
+                        className="btn btn-small !px-3 !bg-road !text-ink"
                       >
-                        <Plane className="w-3 h-3" /> Fly
+                        <Plane className="w-4 h-4 fill-current" /> Fly
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => onFastTravel(city.id)}
-                      className="px-2.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-white text-[11px] font-bold cursor-pointer"
+                      className="btn btn-small btn-white !px-3"
                     >
                       Go
                     </button>
                   </div>
                 );
               })}
-              {filteredCities.length === 0 && <div className="px-3 py-3 text-sm text-stone-400">No places match.</div>}
+              {filteredCities.length === 0 && <div className="px-4 py-4 text-mist">No place matches. Try the country name.</div>}
             </div>
           )}
         </div>
@@ -1072,29 +1060,29 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close Map"
-          className="pointer-events-auto ml-auto w-11 h-11 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 flex items-center justify-center cursor-pointer shadow-lg shrink-0"
+          className="pointer-events-auto ml-auto btn btn-main shrink-0"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5" /> <span className="pt-0.5">Close map</span>
         </button>
       </div>
 
       {/* Right rail: zoom, locate, fit, Earth / Moon */}
-      <div className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 flex flex-col gap-2 pointer-events-auto">
-        <button type="button" aria-label="Zoom in map" onClick={() => zoomAround(size.w / 2 + (canvasRef.current?.getBoundingClientRect().left ?? 0), size.h / 2 + (canvasRef.current?.getBoundingClientRect().top ?? 0), zoom * 1.6)} className={roundBtn}>
+      <div className="absolute right-[max(16px,env(safe-area-inset-right))] short:right-[max(8px,env(safe-area-inset-right))] top-1/2 -translate-y-1/2 flex flex-col gap-px rounded-[9px] overflow-hidden bg-raised pointer-events-auto shadow-[0_3px_14px_rgba(4,14,19,0.4)]">
+        <button type="button" aria-label="Zoom in map" onClick={() => zoomAround(size.w / 2 + (canvasRef.current?.getBoundingClientRect().left ?? 0), size.h / 2 + (canvasRef.current?.getBoundingClientRect().top ?? 0), zoom * 1.6)} className={tool}>
           <Plus className="w-5 h-5" />
         </button>
-        <button type="button" aria-label="Zoom out map" onClick={() => zoomAround(size.w / 2 + (canvasRef.current?.getBoundingClientRect().left ?? 0), size.h / 2 + (canvasRef.current?.getBoundingClientRect().top ?? 0), zoom / 1.6)} className={roundBtn}>
+        <button type="button" aria-label="Zoom out map" onClick={() => zoomAround(size.w / 2 + (canvasRef.current?.getBoundingClientRect().left ?? 0), size.h / 2 + (canvasRef.current?.getBoundingClientRect().top ?? 0), zoom / 1.6)} className={tool}>
           <Minus className="w-5 h-5" />
         </button>
         <button
           type="button"
           aria-label="Center map on player"
           onClick={() => focusLocation(hud.minimap.playerX, hud.minimap.playerZ, Math.max(zoom, 0.2))}
-          className={`${roundBtn} text-sky-300`}
+          className={tool}
         >
           <Crosshair className="w-5 h-5" />
         </button>
-        <button type="button" aria-label="Fit entire open world" onClick={() => focusLocation(0, 0, activeMinZoom)} className={`${roundBtn} text-amber-300`}>
+        <button type="button" aria-label="Fit entire open world" onClick={() => focusLocation(0, 0, activeMinZoom)} className={tool}>
           <Globe className="w-5 h-5" />
         </button>
         <button
@@ -1107,34 +1095,37 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
             setViewCenter({ x: 0, z: 0 });
             setZoom(next === 'moon' ? 0.24 : 0.032);
           }}
-          className={`${roundBtn} text-[10px] font-black ${atlasRealm === 'moon' ? 'text-violet-300' : 'text-stone-200'}`}
+          className={`${tool} text-[13px] font-bold`}
         >
-          {atlasRealm === 'earth' ? 'MOON' : 'EARTH'}
+          {atlasRealm === 'earth' ? 'Moon' : 'Earth'}
         </button>
       </div>
 
-      {/* Bottom: categories + space travel + legend */}
-      <div className="absolute bottom-0 inset-x-0 p-2 sm:p-3 pb-[max(8px,env(safe-area-inset-bottom))] flex flex-col gap-2 pointer-events-none">
-        {hoverWorld && hoverDistanceMeters !== null && (
-          <div className="self-center px-3 py-1 rounded-full bg-[#101218]/90 border border-white/15 text-[11px] font-mono-tabular text-stone-200 hidden sm:block">
-            {fmtKm(hoverDistanceMeters)} away · click to set GPS
-          </div>
-        )}
-        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-14">
+      {/* Bottom: what to show, and trips off the planet */}
+      <div className="absolute bottom-0 inset-x-0 p-4 short:p-2 pb-[max(8px,env(safe-area-inset-bottom))] pl-[max(8px,env(safe-area-inset-left))] flex flex-col items-start gap-2 pointer-events-none text-white">
+        <div className="hud-shadow text-sm short:text-[13px] font-semibold px-1">
+          {hoverWorld && hoverDistanceMeters !== null
+            ? `${fmtKm(hoverDistanceMeters)} away. Click to set a route.`
+            : 'Tap the map to set a route. Pinch or scroll to zoom.'}
+        </div>
+        <div className="pointer-events-auto max-w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-[9px] bg-night p-1.5">
           {atlasRealm === 'earth' &&
-            ([
-              { id: 'all', label: 'All' },
-              { id: 'countries', label: 'Countries' },
-              { id: 'spaceports', label: 'Spaceports' },
-              { id: 'airports', label: 'Airports' },
-              { id: 'marinas', label: 'Marinas' },
-              { id: 'shops', label: 'Shops' },
-            ] as const).map((tab) => (
+            (
+              [
+                { id: 'all', label: 'Everything' },
+                { id: 'countries', label: 'Countries' },
+                { id: 'airports', label: 'Airports' },
+                { id: 'spaceports', label: 'Spaceports' },
+                { id: 'marinas', label: 'Marinas' },
+                { id: 'shops', label: 'Shops' },
+              ] as const
+            ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={filterTab === tab.id}
+                data-on={filterTab === tab.id}
                 onClick={() => {
                   setFilterTab(tab.id);
                   setPanelOpen(tab.id !== 'all');
@@ -1142,37 +1133,22 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                   else if (tab.id === 'marinas') focusLocation(225, -30, 0.36);
                   else if (tab.id === 'countries') focusLocation(0, 0, MIN_ZOOM_EARTH);
                 }}
-                className={`${chip} ${
-                  filterTab === tab.id ? 'bg-amber-400 border-amber-200 text-slate-950' : 'bg-[#101218]/90 border-white/15 text-stone-200'
-                }`}
+                className="opt whitespace-nowrap shrink-0"
               >
                 {tab.label}
               </button>
             ))}
-          <span className="w-px h-6 bg-white/15 shrink-0 mx-1" />
-          <button type="button" onClick={() => onTravelSpace('iss')} className={`${chip} bg-sky-500/20 border-sky-400/50 text-sky-200 flex items-center gap-1`}>
-            <Orbit className="w-3.5 h-3.5" /> ISS
+          <button type="button" onClick={() => onTravelSpace('iss')} className="btn !bg-space shrink-0">
+            <Orbit className="w-4 h-4" /> Space Station
           </button>
-          <button
-            type="button"
-            onClick={() => onTravelSpace('moon', 'moon-tranquility')}
-            className={`${chip} bg-violet-500/20 border-violet-400/50 text-violet-200 flex items-center gap-1`}
-          >
-            <Rocket className="w-3.5 h-3.5" /> Fly to the Moon
+          <button type="button" onClick={() => onTravelSpace('moon', 'moon-tranquility')} className="btn !bg-space shrink-0">
+            <Rocket className="w-4 h-4" /> Moon
           </button>
           {hud.realm !== 'earth' && (
-            <button type="button" onClick={() => onTravelSpace('earth')} className={`${chip} bg-amber-400 border-amber-200 text-slate-950 flex items-center gap-1`}>
-              <Globe className="w-3.5 h-3.5" /> Return to Earth
+            <button type="button" onClick={() => onTravelSpace('earth')} className="btn btn-main shrink-0">
+              Return to Earth
             </button>
           )}
-          <span className="w-px h-6 bg-white/15 shrink-0 mx-1" />
-          <span className="flex items-center gap-3 px-3 py-2 rounded-full bg-[#101218]/80 border border-white/10 text-[11px] text-stone-300 shrink-0">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400" /> You</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-300" /> GPS</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500" /> Enemy</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-violet-400" /> Spaceport</span>
-            <span className="flex items-center gap-1"><MapPin className="w-3 h-3 text-amber-400" /> Tap to set GPS · pinch to zoom</span>
-          </span>
         </div>
       </div>
     </div>

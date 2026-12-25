@@ -14,7 +14,7 @@ import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_
 import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId, WorldRealm } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
 import { FlightBookingModal } from './components/FlightBookingModal';
-import { GHANA_CITIES, MOON_CITIES, WORLD_CITIES } from './game/worldLogic';
+import { MOON_CITIES, WORLD_CITIES } from './game/worldLogic';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -190,7 +190,6 @@ export default function App() {
       // private mode
     }
   }, [steerStyle, controlSize]);
-  const [showDesktopGamepad, setShowDesktopGamepad] = useState<boolean>(false);
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
   const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
   const [bootLoading, setBootLoading] = useState<boolean>(!autostart);
@@ -341,8 +340,8 @@ export default function App() {
     const prof = CHARACTER_PROFILES[charId];
     runWithTransitionLoader(
       {
-        title: `Deploying ${prof.alias}`,
-        subtitle: `${prof.hometown} · Streaming City Grid & Traffic`,
+        title: prof.name,
+        subtitle: prof.role,
         backdrop: 'splash',
       },
       () => engineRef.current?.selectCharacter(charId, true),
@@ -355,8 +354,8 @@ export default function App() {
       const prof = CHARACTER_PROFILES[charId];
       runWithTransitionLoader(
         {
-          title: `Starting ${prof.alias}'s Story`,
-          subtitle: `Resetting Level 1 Campaign · ${prof.hometown}`,
+          title: `Starting over as ${prof.alias}`,
+          subtitle: 'Back to mission 1',
           backdrop: 'splash',
         },
         () => engineRef.current?.selectCharacter(charId, true),
@@ -369,18 +368,18 @@ export default function App() {
   const handleStartTutorial = (tutorialMode: TutorialModeId) => {
     const labelMap: Record<TutorialModeId, { title: string; subtitle: string; backdrop: LoaderBackdropKind }> = {
       'patrol-combat': {
-        title: 'Target Lock & Combat Drills',
-        subtitle: 'Spawning Patrol Sector & Live Tactical Targets',
+        title: 'Fighting lesson',
+        subtitle: 'Move, run, change weapon and take someone down',
         backdrop: 'police',
       },
       'driving-pursuit': {
-        title: 'Cruiser Pursuit & Controls',
-        subtitle: 'Staging Police Interceptor on Boulevard Grid',
+        title: 'Driving lesson',
+        subtitle: 'Take a police car, drift it and use the siren',
         backdrop: 'splash',
       },
       'heist-dining': {
-        title: 'Buildings & Bank Heists',
-        subtitle: 'Linking Bank Vaults, Restaurants & Street Shops',
+        title: 'Buildings lesson',
+        subtitle: 'Go inside, use what is there and come back out',
         backdrop: 'city',
       },
     };
@@ -412,8 +411,8 @@ export default function App() {
     const city = WORLD_CITIES.find((c) => c.id === cityId);
     runWithTransitionLoader(
       {
-        title: `Traveling to ${city?.name ?? cityId}`,
-        subtitle: `${city?.country ?? 'Earth'} · ${city?.region ?? 'Open World'} · Streaming City & Traffic`,
+        title: city?.name ?? cityId,
+        subtitle: city?.country ?? 'Ghana',
         backdrop: 'city',
       },
       () => engineRef.current?.fastTravelToCity(cityId),
@@ -461,7 +460,7 @@ export default function App() {
   return (
     <main
       ref={mainRef}
-      className={forceLandscape ? 'fixed overflow-hidden bg-[#090a0e]' : 'fixed inset-x-0 overflow-hidden bg-[#090a0e]'}
+      className={forceLandscape ? 'fixed overflow-hidden bg-night' : 'fixed inset-x-0 overflow-hidden bg-night'}
       style={
         forceLandscape
           ? {
@@ -493,7 +492,7 @@ export default function App() {
           onStartLevel={(lvl) => {
             runWithTransitionLoader(
               {
-                title: `Mission ${lvl} · ${getCampaignMission(lvl).title}`,
+                title: getCampaignMission(lvl).title,
                 subtitle: getCampaignMission(lvl).brief,
                 backdrop: 'police',
               },
@@ -536,7 +535,6 @@ export default function App() {
           onAirWarp={(on) => engineRef.current?.setAirWarp(on)}
           hud={hud}
           showTouchControls={showTouchControls}
-          showDesktopGamepad={showDesktopGamepad}
           tutorialActive={Boolean(activeTutorial)}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onToggleMap={() => engineRef.current?.toggleMap()}
@@ -546,8 +544,6 @@ export default function App() {
             if (activeTutorial) setActiveTutorial(null);
             else handleStartTutorial(hud.mode === 'driving' ? 'driving-pursuit' : 'patrol-combat');
           }}
-          onToggleDesktopGamepad={() => setShowDesktopGamepad(!showDesktopGamepad)}
-          onCycleTime={handleCycleTime}
           onCycleCamera={() => engineRef.current?.cycleCameraMode()}
           onToggleRadio={() => engineRef.current?.toggleRadio()}
           onCycleRadioStation={() => engineRef.current?.cycleRadioStation()}
@@ -566,8 +562,7 @@ export default function App() {
       )}
 
 
-
-      {phase === 'playing' && activeTutorial && (
+      {phase === 'playing' && activeTutorial && !hud.spaceFlight && !hud.airTrip && (
         <TutorialOverlay
           tutorialMode={activeTutorial}
           hud={hud}
@@ -618,6 +613,7 @@ export default function App() {
 
       {phase === 'playing' && showTouchControls && !hud.airTrip && !hud.bookingAirportId && (
         <TouchControls
+          onlyGas={Boolean(hud.spaceFlight)}
           mode={hud.mode}
           realm={hud.realm}
           isSwimming={hud.isSwimming}
@@ -664,18 +660,17 @@ export default function App() {
         />
       )}
 
-
       {(bootLoading || transitionLoader) && (
         <GameLoader
           variant={bootLoading ? 'boot' : 'transition'}
           title={
             bootLoading
-              ? 'Loading Open World Engine'
-              : transitionLoader?.title ?? 'Streaming Sector'
+              ? 'Getting the world ready'
+              : transitionLoader?.title ?? 'Loading'
           }
           subtitle={
             bootLoading
-              ? `Streaming ${GHANA_CITIES.length}+ Earth Cities, Spaceports, ISS & Moon Colony`
+              ? 'From Accra to the Moon'
               : transitionLoader?.subtitle ?? ''
           }
           backdrop={bootLoading ? 'splash' : transitionLoader?.backdrop ?? 'splash'}

@@ -107,18 +107,18 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
     fillLight.position.set(-3.2, 2.1, 1.8);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xfacc15, 1.35);
+    const rimLight = new THREE.DirectionalLight(0xffb27a, 1.35);
     rimLight.position.set(-1.2, 3.0, -3.4);
     scene.add(rimLight);
 
-    // Obsidian turntable pedestal with gold ring
+    // Round of asphalt with white and yellow road paint
     const studioGroup = new THREE.Group();
     const pedestalGeo = new THREE.CylinderGeometry(0.88, 0.98, 0.14, 36);
     const pedestalMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0f1118,
-      metalness: 0.65,
-      roughness: 0.25,
-      clearcoat: 0.85,
+      color: 0x2b3438,
+      metalness: 0.1,
+      roughness: 0.85,
+      clearcoat: 0,
     });
     const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
     pedestal.position.y = -0.07;
@@ -126,9 +126,9 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
 
     const ringGeo = new THREE.TorusGeometry(0.89, 0.018, 10, 48);
     const ringMat = new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.9,
+      color: 0xf5f8f4,
+      emissive: 0xf5f8f4,
+      emissiveIntensity: 0.35,
       metalness: 0.85,
       roughness: 0.2,
     });
@@ -138,8 +138,8 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
 
     const innerRingGeo = new THREE.TorusGeometry(0.66, 0.008, 8, 40);
     const innerRingMat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x10b981,
+      color: 0xffc928,
+      emissive: 0xffc928,
       emissiveIntensity: 0.65,
     });
     const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
@@ -307,9 +307,9 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
 
   if (contextLost) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-[#101218] text-stone-300 text-xs p-4 text-center">
-        <div className="font-semibold text-amber-300 mb-1">3D Studio Preview Paused</div>
-        <div>Your browser temporarily released the WebGL preview context.</div>
+      <div className="w-full h-full flex flex-col items-center justify-center bg-panel text-mist text-sm p-4 text-center">
+        <div className="font-bold text-white mb-1">The 3D view stopped</div>
+        <div>Leave this page and come back to see it again.</div>
       </div>
     );
   }
@@ -321,9 +321,6 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
         data-testid="character-3d-preview"
         className="w-full h-full touch-none cursor-grab active:cursor-grabbing"
       />
-      <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 pointer-events-none px-2.5 py-1 rounded bg-[#101218]/85 border border-amber-400/25 text-[11px] font-medium text-stone-200 whitespace-nowrap">
-        Drag to Rotate 360°
-      </div>
     </div>
   );
 };

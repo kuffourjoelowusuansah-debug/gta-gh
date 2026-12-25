@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { GameEmblem } from './GameLogo';
+import { GameLogo } from './GameLogo';
 import openWorldSplash from '../assets/images/open_world_splash_1796998020886.jpg';
 import cardCityHeist from '../assets/images/card_city_heist_1796998020445.jpg';
 import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.jpg';
-import { GHANA_CITIES } from '../game/worldLogic';
 
 export type LoaderBackdropKind = 'splash' | 'police' | 'city' | 'space';
 
@@ -15,146 +14,63 @@ export interface GameLoaderProps {
   progress?: number;
 }
 
-const STREET_DISPATCH_TIPS = [
-  'Board rockets at Black Star, Cape Canaveral, Paris, or Tokyo Spaceports to reach the ISS & Moon.',
-  `Explore over ${GHANA_CITIES.length} cities across 24+ countries on Earth, Orbital ISS & Lunar Colony.`,
-  'Meet Xenon Aliens on the Moon, drive Lunar Rovers, or pilot VTOL Alien Saucers across craters.',
-  'Open the Tactical Atlas [M] to pan across continents, drop GPS pins, or launch to space.',
-  'Press [6] to toss C4 Demolition Bombs or fly Skyhawk planes from major international runways.',
+const TIPS = [
+  'Every city has an airport. Pick a city on the map and tap Fly.',
+  'Police only chase what they can see. Break their line of sight and the stars fade.',
+  'You can ride horses, camels, elephants, llamas and ostriches.',
+  'Rockets leave from Accra, Cape Canaveral, Paris and Tokyo.',
+  'Most buildings have a door you can walk through.',
 ];
 
-const BACKDROP_MAP: Record<LoaderBackdropKind, string> = {
+const BACKDROP: Record<LoaderBackdropKind, string> = {
   splash: openWorldSplash,
   police: cardPolicePatrol,
   city: cardCityHeist,
   space: openWorldSplash,
 };
 
-export const GameLoader: React.FC<GameLoaderProps> = ({
-  variant,
-  title,
-  subtitle,
-  backdrop = 'splash',
-  progress,
-}) => {
-  const [autoProgress, setAutoProgress] = useState(variant === 'boot' ? 14 : 24);
-  const [tipIndex, setTipIndex] = useState(0);
+/** Loading screen: the way ahead shown as a road that gets its centre line painted. */
+export const GameLoader: React.FC<GameLoaderProps> = ({ variant, title, subtitle, backdrop = 'splash', progress }) => {
+  const [auto, setAuto] = useState(variant === 'boot' ? 14 : 24);
+  const [tip] = useState(() => Math.floor(Math.random() * TIPS.length));
 
   useEffect(() => {
     if (typeof progress === 'number') return;
-    const stepMs = variant === 'boot' ? 95 : 55;
-    const stepAmt = variant === 'boot' ? 7 : 12;
-    const timer = window.setInterval(() => {
-      setAutoProgress((prev) => (prev >= 96 ? 96 : Math.min(96, prev + stepAmt)));
-    }, stepMs);
+    const timer = window.setInterval(() => setAuto((p) => Math.min(96, p + (variant === 'boot' ? 7 : 12))), variant === 'boot' ? 95 : 55);
     return () => window.clearInterval(timer);
   }, [variant, progress]);
 
-  useEffect(() => {
-    const tipTimer = window.setInterval(() => {
-      setTipIndex((i) => (i + 1) % STREET_DISPATCH_TIPS.length);
-    }, 1800);
-    return () => window.clearInterval(tipTimer);
-  }, []);
-
-  const displayPct = Math.max(8, Math.min(100, Math.round(progress ?? autoProgress)));
-  const bgSrc = BACKDROP_MAP[backdrop];
+  const pct = Math.max(8, Math.min(100, Math.round(progress ?? auto)));
 
   return (
     <div
       data-testid="game-loader"
       role="status"
-      aria-live="polite"
       aria-label={title}
-      className="absolute inset-0 z-50 flex flex-col justify-between bg-[#090a0e] text-[#f5f2eb] pointer-events-auto overflow-hidden select-none"
+      className="absolute inset-0 z-50 bg-night text-white pointer-events-auto overflow-hidden select-none"
     >
-      {/* Full-bleed Key Art Backdrop with Obsidian/Cosmic Gradient Scrim */}
-      <img
-        src={bgSrc}
-        alt=""
-        aria-hidden="true"
-        className={`absolute inset-0 w-full h-full object-cover ${backdrop === 'space' ? 'opacity-25' : 'opacity-55'}`}
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-0"
-        style={{
-          background:
-            backdrop === 'space'
-              ? 'radial-gradient(circle at 50% 35%, rgba(30,64,175,0.38) 0%, rgba(5,7,14,0.96) 72%)'
-              : 'linear-gradient(180deg, rgba(9,10,14,0.72) 0%, rgba(9,10,14,0.45) 42%, rgba(9,10,14,0.96) 100%)',
-        }}
-      />
-
-      {/* Top Emblem Bar */}
-      <div className="relative z-10 flex items-center justify-between px-5 sm:px-8 pt-[max(16px,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-3">
-          <GameEmblem className="w-11 h-11 sm:w-12 sm:h-12" />
-          <div>
-            <div className="font-display text-2xl sm:text-3xl tracking-widest text-white leading-none">
-              OPEN WORLD
-            </div>
-            <div className="text-[10px] sm:text-xs font-semibold tracking-widest uppercase text-amber-400">
-              {GHANA_CITIES.length}+ Regions · Earth, ISS &amp; Moon
-            </div>
-          </div>
-        </div>
-        <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded bg-[#12141b]/90 border border-amber-400/35 text-[11px] font-mono-tabular text-amber-300 uppercase tracking-wider">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Engine Streaming</span>
-        </div>
+      <img src={BACKDROP[backdrop]} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover" />
+      <div className="absolute left-10 top-10 short:left-6 short:top-5 rounded-xl bg-night/90 p-5 short:p-3">
+        <GameLogo size={variant === 'boot' ? 'lg' : 'sm'} />
       </div>
-
-      {/* Center Crested Focal Lockup on Boot */}
-      {variant === 'boot' && (
-        <div className="relative z-10 flex flex-col items-center text-center px-6 my-auto">
-          <GameEmblem className="w-28 h-28 sm:w-32 sm:h-32 mb-4 drop-shadow-[0_10px_30px_rgba(245,179,1,0.35)]" />
-          <h1 className="font-game font-extrabold italic uppercase text-6xl sm:text-7xl text-white leading-none logo-wordmark">
-            OPEN WORLD
-          </h1>
-          <p className="mt-1.5 text-xs sm:text-sm font-medium tracking-wide text-amber-200/90 max-w-md">
-            Coastlines, Highland Ridges &amp; Savanna Cities — Powered by Real-Time Street Streaming
-          </p>
-        </div>
-      )}
-
-      {/* Bottom Telemetry Progress Bar & Tip Strip */}
-      <div className="relative z-10 px-5 sm:px-10 pb-[max(22px,env(safe-area-inset-bottom))] pt-6 max-w-4xl w-full mx-auto flex flex-col gap-2.5">
-        <div className="flex items-end justify-between gap-4">
+      <div className="absolute inset-x-0 bottom-0 bg-night px-10 pt-6 pb-[max(24px,env(safe-area-inset-bottom))] short:px-6 short:pt-4 short:pb-4">
+        <div className="flex items-end justify-between gap-6">
           <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-400">
-              {variant === 'boot' ? 'Initializing Open World' : 'Sector Deployment'}
-            </div>
-            <h2 className="font-display text-2xl sm:text-4xl tracking-wider text-white truncate leading-tight">
-              {title}
-            </h2>
-            <p className="text-xs sm:text-sm text-stone-300 truncate">{subtitle}</p>
+            <h2 className="font-display text-5xl short:text-3xl leading-none truncate">{title}</h2>
+            <p className="mt-1.5 text-base short:text-sm text-mist truncate">{subtitle}</p>
           </div>
-          <div className="font-mono-tabular text-xl sm:text-3xl font-bold text-amber-400 shrink-0 leading-none">
-            {displayPct}%
-          </div>
+          <div className="num font-display text-5xl short:text-3xl leading-none">{pct}%</div>
         </div>
-
-        {/* High-contrast Championship Gold Loader Track */}
-        <div className="h-2.5 w-full rounded-full bg-[#181b24] border border-white/15 overflow-hidden shadow-inner">
+        <div className="mt-4 short:mt-3 h-6 short:h-5 bg-ink flex items-center overflow-hidden rounded-[4px]" aria-hidden="true">
           <div
-            className="h-full rounded-full transition-all duration-150"
+            className="h-[5px] transition-[width] duration-150"
             style={{
-              width: `${displayPct}%`,
-              background: 'linear-gradient(90deg, #d97706 0%, #fbbf24 65%, #fef08a 100%)',
+              width: `${pct}%`,
+              background: 'repeating-linear-gradient(90deg, #ffc928 0 34px, transparent 34px 54px)',
             }}
           />
         </div>
-
-        <div className="flex items-center justify-between gap-3 pt-1 text-[11px] sm:text-xs text-stone-300">
-          <span className="truncate">
-            <strong className="text-amber-300 uppercase tracking-wider mr-1.5">Street Tip:</strong>
-            {STREET_DISPATCH_TIPS[tipIndex]}
-          </span>
-          <span className="font-mono-tabular text-[10px] uppercase tracking-wider text-stone-400 shrink-0">
-            Loading Assets
-          </span>
-        </div>
+        <p className="mt-3 text-sm short:text-[13px] text-mist truncate">{TIPS[tip]}</p>
       </div>
     </div>
   );

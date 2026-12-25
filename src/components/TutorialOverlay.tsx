@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ChevronRight, GraduationCap, Play, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { getTutorialConfig, TUTORIAL_MODES } from '../game/tutorialData';
 import type { HudSnapshot, TutorialModeId } from '../game/types';
 
@@ -147,101 +147,48 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
   const nextTutorial =
     TUTORIAL_MODES[(TUTORIAL_MODES.findIndex((t) => t.id === tutorialMode) + 1) % TUTORIAL_MODES.length];
 
+  const next = () => (stepIdx + 1 >= cfg.steps.length ? setCompleted(true) : setStepIdx((p) => p + 1));
+
   return (
     <div
       data-testid="tutorial-overlay"
-      className={`absolute z-20 pointer-events-auto ${
+      className={`absolute z-20 pointer-events-auto rounded-[9px] bg-paper text-ink ${
         showTouchControls
-          ? 'top-[calc(env(safe-area-inset-top)+134px)] left-2 right-2 sm:max-w-[330px] landscape:top-[max(8px,env(safe-area-inset-top))] landscape:left-[80px] landscape:right-[232px] landscape:max-w-[270px]'
-          : 'top-[132px] left-6 w-[348px] max-w-[92vw]'
+          ? 'top-[max(8px,env(safe-area-inset-top))] left-[calc(max(8px,env(safe-area-inset-left))+120px)] w-[290px] p-2.5'
+          : 'top-[132px] left-6 w-[380px] p-4'
       }`}
     >
-      <div className="rounded-xl bg-[#101218]/95 border border-amber-400/55 shadow-xl px-3 py-2 text-white">
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <GraduationCap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 truncate">
-              {cfg.title}
-            </span>
+      <div className="flex items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <div className={`font-display leading-none pt-0.5 ${showTouchControls ? 'text-xl' : 'text-3xl'}`}>
+            {completed ? 'Lesson complete' : currentStep.title}
           </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="font-mono-tabular text-[10px] font-semibold text-stone-300">
-              {completed ? cfg.steps.length : stepIdx + 1}/{cfg.steps.length}
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close tutorial"
-              className="w-5 h-5 rounded bg-white/10 hover:bg-white/20 text-stone-200 flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
+          <p className={`leading-snug mt-0.5 ${showTouchControls ? 'text-[12.500px]' : 'text-base'}`}>
+            {completed
+              ? 'You can start another from Missions, Lessons.'
+              : showTouchControls
+                ? currentStep.touchHint
+                : currentStep.desktopHint}
+          </p>
         </div>
-
-        {/* Step Progress Dots */}
-        <div className="grid gap-1 mb-2" style={{ gridTemplateColumns: `repeat(${cfg.steps.length}, minmax(0, 1fr))` }}>
-          {cfg.steps.map((s, idx) => (
-            <div
-              key={s.id}
-              className={`h-1 rounded-full transition-colors ${
-                completed || idx < stepIdx
-                  ? 'bg-emerald-400'
-                  : idx === stepIdx
-                    ? 'bg-amber-400'
-                    : 'bg-white/15'
-              }`}
-            />
+        <button type="button" onClick={onClose} aria-label="End lesson" className="w-8 h-8 -mt-0.5 -mr-0.5 rounded-[6px] bg-ink/10 flex items-center justify-center shrink-0">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className={`flex items-center gap-2 ${showTouchControls ? 'mt-1.5' : 'mt-3'}`}>
+        <div className="flex-1 flex gap-1" role="img" aria-label={`Step ${stepIdx + 1} of ${cfg.steps.length}`}>
+          {cfg.steps.map((s, i) => (
+            <span key={s.id} className={`h-2 flex-1 rounded-[2px] ${completed || i < stepIdx ? 'bg-sign' : i === stepIdx ? 'bg-road' : 'bg-ink/15'}`} />
           ))}
         </div>
-
         {completed ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-emerald-300">Lesson Complete!</div>
-                <div className="text-[11px] text-stone-300 truncate">Ready for Police Patrol &amp; Heists.</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onSelectTutorial(nextTutorial.id)}
-                className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-[#0a0b0f] font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-              >
-                <Play className="w-3 h-3 fill-current" />
-                <span>Next Lesson</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white font-semibold text-[11px] cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
+          <button type="button" onClick={() => onSelectTutorial(nextTutorial.id)} className="btn btn-small">
+            Next lesson
+          </button>
         ) : (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white leading-snug">{currentStep.title}</div>
-              <div className="text-[11px] text-stone-300 leading-snug">
-                {showTouchControls ? currentStep.touchHint : currentStep.desktopHint}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (stepIdx + 1 >= cfg.steps.length) setCompleted(true);
-                else setStepIdx((p) => p + 1);
-              }}
-              className="shrink-0 px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 text-amber-300 font-semibold text-[11px] flex items-center gap-0.5 cursor-pointer"
-            >
-              <span>Next</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button type="button" onClick={next} className="btn btn-small !min-h-[32px]">
+            Skip step
+          </button>
         )}
       </div>
     </div>
