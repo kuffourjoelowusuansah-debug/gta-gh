@@ -31,22 +31,30 @@ export interface VehicleRig {
   gear?: THREE.Group;
   /** Rocket landing legs (hinges). */
   legs?: THREE.Group[];
+  /** The same vehicle baked into one piece, shown further off, and the separate parts it replaces. */
+  far?: THREE.Group;
+  nearParts?: THREE.Object3D[];
 }
 
+let beamMat: THREE.ShaderMaterial | null = null;
+/** Two soft pools of light on the road that fade out with distance and at the sides. */
 function createHeadlightBeamMesh(forwardZ: number, width: number, length: number): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(width, length);
+  length *= 1.6;
+  const geo = new THREE.PlaneGeometry(width * 1.5, length);
   geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0xfef3c7,
+  beamMat ??= new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.16,
-    blending: THREE.AdditiveBlending,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -7,
-    polygonOffsetUnits: -7,
+    polygonOffsetUnits: -8,
+    blending: THREE.AdditiveBlending,
+    vertexShader: 'varying vec2 vP; void main(){ vP = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vP;
+      float lamp(float side){ float w = 0.1 + vP.y * 0.42; float d = (vP.x - side * (0.3 + vP.y * 0.12)) / w; return exp(-d * d * 1.6); }
+      void main(){ float along = smoothstep(0.0, 0.05, vP.y) * pow(1.0 - vP.y, 1.3); float a = (lamp(-1.0) + lamp(1.0)) * along * smoothstep(1.0, 0.75, abs(vP.x)); gl_FragColor = vec4(vec3(1.0, 0.93, 0.76) * a * 0.75, 1.0); }`,
   });
-  const beam = new THREE.Mesh(geo, mat);
+  const beam = new THREE.Mesh(geo, beamMat);
   beam.position.set(0, 0.13, forwardZ + length * 0.5);
   beam.visible = false;
   return beam;

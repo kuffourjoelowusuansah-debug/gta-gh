@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CharacterRig } from './models';
 import { BUTT_POINTS, GRIP_POINTS, SUPPORT_POINTS } from './weaponModels';
 import { kenteRegionOn, makeSurfaceUniforms, patchBodyShader, patternForColor } from './bodyShader';
+import { ownsBones } from './perf';
 import type { BodyLandmarks } from './bodyShader';
 
 /**
@@ -487,10 +488,50 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   surface.uFemale.value = opts.female ? 1 : 0;
   if (!opts.female) surface.uBeard.value = seed < 0.55 ? 0.35 + seed * 0.6 : 0;
 
-  mesh.onBeforeRender = (renderer) => {
+  // The blocks are never drawn again, and nothing needs to look through them or the bones each frame.
+  const loose = blocks
+    .filter((b) => {
+      let used = false;
+      b.traverse((o) => (used ||= o !== b && (keep.has(o) || o === rig.weaponGroup)));
+      return !used;
+    })
+    .map((b) => ({ b, parent: b.parent! }));
+  const stowBlocks = (away: boolean) => {
+    if (away) for (const { b } of loose) b.removeFromParent();
+    else for (const { b, parent } of loose) if (parent) parent.add(b);
+  };
+  stowBlocks(true);
+  mesh.children.length = 0; // the root bone keeps the mesh as its parent
+  const moveBones = () => {
+    mesh.updateMatrixWorld(true);
+    rootBone.updateMatrixWorld(true);
+  };
+
+  // The renderer refreshes bones before calling us; we place them ourselves and refresh them once, below.
+  ownsBones(mesh);
+  const skeleton = mesh.skeleton;
+  const refreshBones = skeleton.update.bind(skeleton);
+  skeleton.update = () => {};
+  let poseFrame = -100;
+  const phase = Math.floor(Math.random() * 4);
+
+  mesh.onBeforeRender = (renderer, _scene, camera) => {
     const frame = renderer.info.render.frame;
     if (frame === lastFrame) return;
     lastFrame = frame;
+    if (detail === 'lo') {
+      // an unarmed passer-by has nothing left to draw on the jointed rig
+      const holding = rig.weaponGroup.visible && rig.heldWeapon !== 'fists';
+      rig.hips.visible = holding;
+      const e = mesh.matrixWorld.elements;
+      const c = camera.matrixWorld.elements;
+      const d = Math.hypot(e[12] - c[12], e[14] - c[14]);
+      // beyond 60 m a stride is a few pixels: every second frame is plenty
+      mesh.castShadow = d < 32;
+      const every = d < 60 || holding ? 1 : 2;
+      if (frame - poseFrame < 8 && (frame + phase) % every !== 0) return;
+      poseFrame = frame;
+    }
     hideBlocks();
 
     tints[0].copy(skinSrc);
@@ -565,7 +606,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     solveBones();
 
     mesh.position.y = (rig.hips.position.y - 0.92) / (mesh.scale.y || 1);
-    mesh.updateMatrixWorld(true);
+    moveBones();
 
     // Weapon hold. Long guns (and a raised pistol) are placed against the body first, then
     // both arms reach for them; otherwise the gun simply sits in the right hand.
@@ -631,11 +672,11 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
         solveArmIK(false, lTarget, lAxis);
         solveBones();
       }
-      mesh.updateMatrixWorld(true);
+      moveBones();
     }
     // The renderer refreshed the bone matrices before calling us; refresh them again so this
     // frame shows this frame's pose (otherwise the body lags a frame and pops in posed late).
-    mesh.skeleton.update();
+    refreshBones();
   };
 
   function solveBones() {
@@ -703,6 +744,8 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     hideBlocks,
     setEnabled: (on: boolean) => {
       enabled = on;
+      stowBlocks(on);
+      rig.hips.visible = true;
       mesh.visible = on;
       if (on) hideBlocks();
       else for (const b of blocks) b.visible = true;

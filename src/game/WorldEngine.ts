@@ -1,3 +1,4 @@
+import { freeze, mergedLamps, mergedVehicle, useFastSceneWalk } from './perf';
 import { GroundCover } from './groundCover';
 import { ISS_AXIS, buildEvaSuit, clampToIss, createIssStage, insideIss, pushOutOfIss, type IssStage } from './issModel';
 import * as THREE from 'three';
@@ -281,15 +282,15 @@ const TIME_PRESETS: Record<
   }
 > = {
   golden: {
-    elevation: 10.5,
+    elevation: 17,
     azimuth: 118,
     turbidity: 6.2,
     rayleigh: 2.4,
     sunColor: 0xffba73,
-    sunIntensity: 2.45,
+    sunIntensity: 4.6,
     hemiSky: 0x7dd3fc,
     hemiGround: 0x8f664a,
-    hemiIntensity: 1.12,
+    hemiIntensity: 0.62,
     fogColor: 0xf7b98f,
     fogDensity: 0.00088,
     exposure: 1.06,
@@ -301,10 +302,10 @@ const TIME_PRESETS: Record<
     turbidity: 2.2,
     rayleigh: 1.55,
     sunColor: 0xfff8e7,
-    sunIntensity: 2.55,
+    sunIntensity: 4.2,
     hemiSky: 0x93c5fd,
     hemiGround: 0x9c8266,
-    hemiIntensity: 1.2,
+    hemiIntensity: 0.6,
     fogColor: 0xbfe0fa,
     fogDensity: 0.00066,
     exposure: 1.0,
@@ -316,10 +317,10 @@ const TIME_PRESETS: Record<
     turbidity: 4.5,
     rayleigh: 2.1,
     sunColor: 0xffa8b8,
-    sunIntensity: 2.05,
+    sunIntensity: 3.8,
     hemiSky: 0xa5b4fc,
     hemiGround: 0x6b5a63,
-    hemiIntensity: 1.08,
+    hemiIntensity: 0.62,
     fogColor: 0xd9b8cb,
     fogDensity: 0.00092,
     exposure: 1.05,
@@ -331,10 +332,10 @@ const TIME_PRESETS: Record<
     turbidity: 8,
     rayleigh: 0.75,
     sunColor: 0x93c5fd,
-    sunIntensity: 1.35,
+    sunIntensity: 1.7,
     hemiSky: 0x4b6a99,
     hemiGround: 0x2c384a,
-    hemiIntensity: 1.18,
+    hemiIntensity: 0.8,
     fogColor: 0x182640,
     fogDensity: 0.00105,
     exposure: 1.18,
@@ -1047,6 +1048,7 @@ export class GhanaWorldEngine {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    useFastSceneWalk(this.scene);
     this.scene.fog = new THREE.FogExp2(0xf7b98f, 0.00125);
     this.scene.add(this.worldGroup);
     this.interiorGroup.visible = false;
@@ -1080,6 +1082,7 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  private visFrame = 0;
   private basePixelRatio(quality = this.graphicsQuality): number {
     if (this.isSoftwareGl) return 1;
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
@@ -1094,7 +1097,7 @@ export class GhanaWorldEngine {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
     void dpr;
     const wantShadows = this.shadowsEnabled && !this.isSoftwareGl && quality !== 'fast';
-    const targetShadowRes = quality === 'high' ? 2048 : 1024;
+    const targetShadowRes = quality === 'high' || this.isMobileGpu ? 2048 : 1024;
 
     if (quality === 'fast') {
       this.renderer.setPixelRatio(this.basePixelRatio(quality));
@@ -1121,6 +1124,9 @@ export class GhanaWorldEngine {
       }
     }
 
+    // phones redraw the shadow map every other frame: same shadows, half the work
+    this.renderer.shadowMap.autoUpdate = !this.isMobileGpu;
+    this.renderer.shadowMap.needsUpdate = true;
     this.camera.updateProjectionMatrix();
     this.applyTimeOfDay(this.timeOfDay);
   }
@@ -1196,7 +1202,7 @@ export class GhanaWorldEngine {
     this.earthProps = this.props;
     this.earthSpatialIndex = this.spatialIndex;
     // Villages, suburbs, farms, forests and wildlife between the cities (streamed around you)
-    this.countryside = new Countryside(() => this.earthSpatialIndex, this.isSoftwareGl || this.isMobileGpu, {
+    this.countryside = new Countryside(() => this.earthSpatialIndex, this.isSoftwareGl, this.isMobileGpu, {
       map: this.textures.facadeMap,
       emissive: this.textures.facadeEmissive,
     });
@@ -1237,7 +1243,7 @@ export class GhanaWorldEngine {
       metalness: 0.02,
     });
     this.terrain = new TerrainRings(this.terrainMat, this.isMobileGpu);
-    this.groundCover = new GroundCover(this.isMobileGpu || this.isSoftwareGl);
+    this.groundCover = new GroundCover(this.isSoftwareGl ? 34 : this.isMobileGpu ? 46 : 60);
     this.worldGroup.add(this.groundCover.group);
     this.worldGroup.add(this.terrain.group);
     this.terrain.update(0, 0, true);
@@ -1565,6 +1571,7 @@ export class GhanaWorldEngine {
           if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > (b.style === 'landmark' ? landmarkMountSq : mountDistSq)) continue;
           const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
           mergeStaticGroup(group);
+          freeze(group);
           group.userData.building = b;
           this.worldGroup.add(group);
           this.activeBuildingGroups.set(b.id, group);
@@ -2826,6 +2833,7 @@ export class GhanaWorldEngine {
       this.hemiLight.color.setHex(0xe8eef6);
       this.hemiLight.groundColor.setHex(0x5a7391);
       this.hemiLight.intensity = 0.55;
+      this.scene.environmentIntensity = 1;
       this.renderer.toneMappingExposure = 1.0;
 
       this.player.x = 0;
@@ -2847,6 +2855,7 @@ export class GhanaWorldEngine {
       this.hemiLight.color.setHex(0x94a3b8);
       this.hemiLight.groundColor.setHex(0x1e293b);
       this.hemiLight.intensity = 1.15;
+      this.scene.environmentIntensity = 1;
       this.renderer.toneMappingExposure = 1.08;
 
       const mCity = (cityId ? MOON_CITIES.find((c) => c.id === cityId) : null) ?? MOON_CITIES[0];
@@ -5028,6 +5037,8 @@ export class GhanaWorldEngine {
     this.hemiLight.color.setHex(p.hemiSky);
     this.hemiLight.groundColor.setHex(p.hemiGround);
     this.hemiLight.intensity = p.hemiIntensity;
+    // sky fill stays well under the sun, or it washes every shadow out
+    this.scene.environmentIntensity = this.activeInterior ? 1 : tod === 'night' ? 0.4 : 0.5;
 
     this.scene.background = new THREE.Color(p.fogColor);
     if (this.scene.fog instanceof THREE.FogExp2) {
@@ -5041,6 +5052,31 @@ export class GhanaWorldEngine {
       v.headlightsOn = p.nightLights;
     }
     this.countryside?.setNightGlow(p.nightLights ? 1.1 : 0);
+    mergedLamps.value = p.nightLights ? 2.6 : 0.25;
+  }
+
+  private farBuilds = 0;
+  /** Draw a vehicle further off as one piece (same shape, same finish), and take it apart again up close. */
+  private showMerged(v: VehicleState, rig: VehicleRig, far: boolean) {
+    if (!far) {
+      if (!rig.far?.visible) return;
+      rig.far.visible = false;
+      for (const o of rig.nearParts!) o.visible = true;
+      return;
+    }
+    if (rig.far?.visible) return;
+    if (!rig.far) {
+      if (this.farBuilds >= 1) return; // at most one baked per frame
+      this.farBuilds++;
+      const keep = new Set<THREE.Object3D | undefined>([rig.targetMarker, rig.lockMarker, rig.headlightBeam]);
+      const parts = rig.group.children.filter((o) => !keep.has(o) && o.visible && !((o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined)?.isMeshBasicMaterial);
+      const { name, kind, bodyColor, accentColor, length, width, height } = v.spec;
+      rig.far = mergedVehicle([kind, name, bodyColor, accentColor, length, width, height].join('|'), rig.group, (o) => o === rig.driverHead || keep.has(o));
+      rig.nearParts = parts;
+      rig.group.add(rig.far);
+    }
+    rig.far.visible = true;
+    for (const o of rig.nearParts!) o.visible = false;
   }
 
   private updateShadowFrustumCenter() {
@@ -5699,6 +5735,7 @@ export class GhanaWorldEngine {
       : createInteriorStage(kind, this.textures, this.textures.contactShadowMap, culture === 'west-africa');
     this.interiorGroup.add(stage.group);
 
+    this.scene.environmentIntensity = 1;
     this.activeInterior = {
       building: b,
       shopType: kind,
@@ -5750,6 +5787,7 @@ export class GhanaWorldEngine {
     const label = doorLabel(this.activeInterior.building);
 
     this.activeInterior = null;
+    this.scene.environmentIntensity = this.timeOfDay === 'night' ? 0.4 : 0.5;
     this.interiorGroup.visible = false;
     this.worldGroup.visible = this.realm === 'earth';
     this.issGroup.visible = this.realm === 'iss';
@@ -9684,7 +9722,7 @@ export class GhanaWorldEngine {
       foliageUniforms.uWind.value = this.weather === 'storm' ? 2.6 : this.weather === 'rain' ? 1.6 : 1;
       {
         const p = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.color : this.sunLight.color;
-        const power = this.timeOfDay === 'night' ? 0.35 : TIME_PRESETS[this.timeOfDay].sunIntensity * (this.weather === 'clear' ? 1 : this.weather === 'rain' ? 0.62 : 0.42);
+        const power = this.timeOfDay === 'night' ? 0.35 : TIME_PRESETS[this.timeOfDay].sunIntensity * 0.58 * (this.weather === 'clear' ? 1 : this.weather === 'rain' ? 0.62 : 0.42);
         const stormy = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.55 : 0;
         this.water.update(this.elapsedSec, dt, this.camera.position, 0.85 + stormy * 1.9, _sunDir, this.sunLight.color, power, p);
         p.getRGB(this.sky.material.uniforms.uHaze.value, THREE.SRGBColorSpace);
@@ -9857,6 +9895,9 @@ export class GhanaWorldEngine {
       }
     }
 
+    this.visFrame++;
+    this.farBuilds = 0;
+    if (this.isMobileGpu && this.visFrame % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
     // Distance-Culled Pedestrian Visual Updates (Super fast 60 FPS across 40+ NPCs!)
     if (!this.activeInterior) {
       const refX = this.phase === 'title' ? 0 : this.player.x;
@@ -9918,7 +9959,8 @@ export class GhanaWorldEngine {
           }
         }
 
-        if (distSq < 78 * 78) {
+        const every = distSq < 60 * 60 ? 1 : 2;
+        if (distSq < 78 * 78 && (this.visFrame + ped.id) % every === 0) {
           const socialGesture: PedGesture | null = ped.social ? ped.social.gesture : null;
           const holding = Boolean(ped.social) || (ped.pauseTimer ?? 0) > 0 || ped.personality === 'trader';
           this.animateCharacterRig(
@@ -9931,12 +9973,12 @@ export class GhanaWorldEngine {
             ped.meleeStep ?? 1,
             ped.staggerTimer > 0,
             true,
-            dt,
+            dt * every,
             this.realm === 'iss' && !ped.hostile && !ped.social,
             ped.punchTimer !== undefined && ped.punchTimer > 0 ? THREE.MathUtils.clamp(1 - ped.punchTimer / 0.36, 0, 0.999) : -1,
             ped.meleeTimer > 0 || (ped.hostile && ped.rig.heldWeapon === 'fists' && !ped.fleeing) ? 1 : 0,
           );
-          applyGesture(ped.rig, socialGesture, this.elapsedSec + ped.id, dt);
+          applyGesture(ped.rig, socialGesture, this.elapsedSec + ped.id, dt * every);
         }
       }
 
@@ -9965,11 +10007,15 @@ export class GhanaWorldEngine {
         const rig = this.vehicleRigs.get(v.id);
         if (!rig) continue;
         const d2 = (v.x - refX) ** 2 + (v.z - refZ) ** 2;
+        const big = v.spec.isAircraft || v.spec.isSpacecraft || v.spec.length > 12;
         if (!v.isPlayerDriven && d2 > 225 * 225) {
           rig.group.visible = false;
           continue;
         }
         rig.group.visible = true;
+        // hysteresis, so a car on the boundary does not flicker between the two
+        const farCar = !big && !v.isPlayerDriven && !v.destroyed && !(v.isPoliceChaser && d2 < 80 * 80) && d2 > (26 * (rig.far?.visible ? 0.92 : 1)) ** 2;
+        this.showMerged(v, rig, farCar);
         rig.driverHead.visible = v.hasDriver && !v.driverEliminated && !v.isPlayerDriven && !v.destroyed;
         rig.group.position.set(v.x, v.y, v.z);
         rig.group.rotation.y = v.heading;
@@ -9989,6 +10035,7 @@ export class GhanaWorldEngine {
             rig.lockMarker.rotation.y = -this.elapsedSec * 4.5;
           }
         }
+        if (farCar) continue;
 
         const bodyRoll =
           v.spec.isAircraft || v.spec.isWatercraft ? 0 : v.spec.isMotorcycle
@@ -10109,7 +10156,7 @@ export class GhanaWorldEngine {
     this.fx.gravity = this.realm === 'moon' ? MOON_GRAVITY : this.realm === 'iss' ? 0 : GRAVITY;
     this.fx.update(dt, this.activeInterior ? () => 0 : (x, z) => Math.max(this.activeGroundY(x, z), this.realm === 'earth' && this.activeInWater(x, z) ? SEA_LEVEL : -99));
     const fogNow = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
-    this.fx.light(_sunDir, this.sunLight.color, this.activeInterior ? 1.2 : this.timeOfDay === 'night' ? 0.35 : this.sunLight.intensity, fogNow?.color ?? new THREE.Color(0), fogNow?.density ?? 0);
+    this.fx.light(_sunDir, this.sunLight.color, this.activeInterior ? 1.2 : this.timeOfDay === 'night' ? 0.35 : this.sunLight.intensity * (this.realm === 'earth' ? 0.58 : 1), fogNow?.color ?? new THREE.Color(0), fogNow?.density ?? 0);
     this.fx.sync(this.camera);
 
     // Pooled Projectiles
@@ -10797,6 +10844,12 @@ export class GhanaWorldEngine {
   private tick = () => {
     if (this.disposed) return;
     const now = performance.now();
+    // 120 Hz phones: draw 60 steady frames rather than run hot. Paused: the picture stands still, so barely draw.
+    const gap = this.phase === 'paused' && !this.isSoftwareGl ? 220 : this.isMobileGpu && !this.isSoftwareGl ? 10 : 0;
+    if (now - this.lastTimeMs < gap) {
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
     const rawDt = (now - this.lastTimeMs) * 0.001;
     this.lastTimeMs = now;
     this.adaptResolution(rawDt);
@@ -10833,14 +10886,21 @@ export class GhanaWorldEngine {
           this.emitHud();
         }
       } else if (this.phase === 'playing') {
-        this.simAccumSec = Math.min(this.simAccumSec + dt, FIXED_DT * 4);
-        while (this.simAccumSec >= FIXED_DT) {
-          this.stepSimulation(FIXED_DT);
-          this.simAccumSec -= FIXED_DT;
-          if (this.phase !== 'playing') break;
+        if (dt > 0.024 && !this.isSoftwareGl) {
+          // slow frame: fewer, longer steps, so catching up does not make the next frame slower still
+          const n = Math.ceil(dt / 0.034);
+          for (let k = 0; k < n && this.phase === 'playing'; k++) this.stepSimulation(dt / n);
+          this.simAccumSec = 0;
+        } else {
+          this.simAccumSec = Math.min(this.simAccumSec + dt, FIXED_DT * 4);
+          while (this.simAccumSec >= FIXED_DT) {
+            this.stepSimulation(FIXED_DT);
+            this.simAccumSec -= FIXED_DT;
+            if (this.phase !== 'playing') break;
+          }
         }
         this.hudAccumSec += dt;
-        if (this.hudAccumSec >= (this.isMobileGpu ? 0.12 : 0.08)) {
+        if (this.hudAccumSec >= (this.isMobileGpu ? 0.16 : 0.08)) {
           this.hudAccumSec = 0;
           this.emitHud();
         }
@@ -10921,14 +10981,9 @@ export class GhanaWorldEngine {
     let next = this.dynScale;
     if (this.frameMsAvg > 26) next -= 0.06;
     else if (this.frameMsAvg > 21) next -= 0.03;
-    else if (this.frameMsAvg < 15.5) next += 0.04;
-    // Never drop far enough to look pixelated; past the floor, give up shadows instead
-    const floor = 0.82;
-    if (next < floor && this.frameMsAvg > 26 && this.sunLight.castShadow) {
-      this.sunLight.castShadow = false;
-      this.renderer.shadowMap.enabled = false;
-    }
-    next = THREE.MathUtils.clamp(next, floor, 1);
+    else if (this.frameMsAvg < 17.5) next += 0.04;
+    // Only ever a sliver of sharpness, too little to see; nothing else in the picture is reduced
+    next = THREE.MathUtils.clamp(next, 0.9, 1);
     if (Math.abs(next - this.dynScale) < 0.01) return;
     this.dynScale = next;
     this.renderer.setPixelRatio(this.basePixelRatio() * this.dynScale);

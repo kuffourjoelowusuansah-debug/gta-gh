@@ -196,6 +196,9 @@ interface Ring {
   snap: number;
   heights: Float32Array;
   colors: Float32Array;
+  /** The next position's ground, filled in while the current one is still shown. */
+  nextH: Float32Array;
+  nextC: Float32Array;
   cx: number;
   cz: number;
   job: { cx: number; cz: number; row: number } | null;
@@ -211,8 +214,8 @@ export class TerrainRings {
 
   constructor(mat: THREE.MeshStandardMaterial, lowEnd: boolean) {
     const sizes: Array<[number, number, number]> = lowEnd
-      ? [[840, 120, 64], [2100, 84, 200], [5400, 90, 600]]
-      : [[840, 146, 64], [2300, 116, 180], [6000, 128, 560]];
+      ? [[840, 120, 70], [2100, 84, 200], [5400, 90, 600]]
+      : [[840, 140, 60], [2300, 115, 200], [6000, 120, 600]];
     sizes.forEach(([half, cells, snap], level) => {
       const n = cells + 1;
       const geo = new THREE.PlaneGeometry(half * 2, half * 2, cells, cells);
@@ -244,7 +247,7 @@ export class TerrainRings {
       this.group.add(mesh);
       this.rings.push({
         mesh, n, spacing: (half * 2) / cells, half, snap,
-        heights: new Float32Array(n * n), colors: new Float32Array(n * n * 3),
+        heights: new Float32Array(n * n), colors: new Float32Array(n * n * 3), nextH: new Float32Array(n * n), nextC: new Float32Array(n * n * 3),
         cx: 1e9, cz: 1e9, job: null, hole,
       });
     });
@@ -264,7 +267,12 @@ export class TerrainRings {
       if ((force || lost) && Math.max(Math.abs(r.job.cx - cx), Math.abs(r.job.cz - cz)) > 0) r.job = { cx, cz, row: 0 };
       while (r.job.row < r.n) {
         this.fillRow(r, r.job.cx, r.job.cz, r.job.row++);
-        if (!force && !lost && performance.now() - t0 > 3.2) return;
+        if (!force && !lost && performance.now() - t0 > 2.4) return;
+      }
+      // the new shape is written behind the scenes too, and only shown (uploaded) once complete
+      while (r.job.row < r.n * 2) {
+        this.shapeRow(r, r.job.row++ - r.n);
+        if (!force && !lost && performance.now() - t0 > 2.4) return;
       }
       this.finish(r);
       if (!force && !lost) return;
@@ -273,20 +281,31 @@ export class TerrainRings {
 
   private fillRow(r: Ring, cx: number, cz: number, row: number) {
     const wz = cz - r.half + row * r.spacing;
+    // rings move by whole grid steps, so most of the ground is already known
+    const dc = Math.round((cx - r.cx) / r.spacing);
+    const oldRow = row + Math.round((cz - r.cz) / r.spacing);
+    const known = Math.abs(dc) < r.n && oldRow >= 0 && oldRow < r.n;
     for (let c = 0; c < r.n; c++) {
-      const wx = cx - r.half + c * r.spacing;
       const i = row * r.n + c;
-      r.heights[i] = sampleGround(wx, wz, r.spacing);
-      r.colors[i * 3] = tmpCol.r;
-      r.colors[i * 3 + 1] = tmpCol.g;
-      r.colors[i * 3 + 2] = tmpCol.b;
+      if (known && c + dc >= 0 && c + dc < r.n) {
+        const o = oldRow * r.n + c + dc;
+        r.nextH[i] = r.heights[o];
+        r.nextC[i * 3] = r.colors[o * 3];
+        r.nextC[i * 3 + 1] = r.colors[o * 3 + 1];
+        r.nextC[i * 3 + 2] = r.colors[o * 3 + 2];
+        continue;
+      }
+      r.nextH[i] = sampleGround(cx - r.half + c * r.spacing, wz, r.spacing);
+      r.nextC[i * 3] = tmpCol.r;
+      r.nextC[i * 3 + 1] = tmpCol.g;
+      r.nextC[i * 3 + 2] = tmpCol.b;
     }
   }
 
-  /** Swap the finished heights in: positions, smooth normals, bare rock on cliffs, a skirt at the rim. */
-  private finish(r: Ring) {
+  /** One row of the new shape: positions, smooth normals, bare rock on cliffs, a skirt at the rim. */
+  private shapeRow(r: Ring, j: number) {
     const { cx, cz } = r.job!;
-    const { n, spacing, heights: h, colors } = r;
+    const { n, spacing, nextH: h, nextC: colors } = r;
     const geo = r.mesh.geometry;
     const pos = geo.attributes.position.array as Float32Array;
     const nor = geo.attributes.normal.array as Float32Array;
@@ -294,7 +313,7 @@ export class TerrainRings {
     const uv = geo.attributes.uv.array as Float32Array;
     const bx = Math.floor(cx / 1200) * 1200;
     const bz = Math.floor(cz / 1200) * 1200;
-    for (let j = 0; j < n; j++) {
+    {
       for (let i = 0; i < n; i++) {
         const k = j * n + i;
         const x0 = h[i > 0 ? k - 1 : k];
@@ -324,6 +343,23 @@ export class TerrainRings {
         col[k * 3 + 2] = colors[k * 3 + 2] * (red ? m : 1) * micro + (colRock.b - warm * 0.06) * red;
       }
     }
+    if (r === this.rings[0]) {
+      const data = this.depthMap.image.data as unknown as Uint16Array;
+      for (let i = 0; i < n; i++) {
+        const k = j * n + i;
+        data[k * 2] = THREE.DataUtils.toHalfFloat(Math.max(-60, Math.min(400, h[k])));
+        const open = h[k] < 0.2 ? 1 - Math.min(1, continentFactorAt(cx - r.half + i * spacing, cz - r.half + j * spacing) * 1.4) : 0;
+        data[k * 2 + 1] = THREE.DataUtils.toHalfFloat(Math.max(0, open));
+      }
+    }
+  }
+
+  /** Show the finished shape. */
+  private finish(r: Ring) {
+    const { cx, cz } = r.job!;
+    const geo = r.mesh.geometry;
+    [r.heights, r.nextH] = [r.nextH, r.heights];
+    [r.colors, r.nextC] = [r.nextC, r.colors];
     for (const a of ['position', 'normal', 'color', 'uv']) geo.attributes[a].needsUpdate = true;
     r.mesh.position.set(cx, 0, cz);
     r.cx = cx;
@@ -332,12 +368,6 @@ export class TerrainRings {
     const outer = this.rings[this.rings.indexOf(r) + 1];
     if (outer?.hole) outer.hole.value.set(cx, cz, r.half - r.spacing * 1.05, 0);
     if (r === this.rings[0]) {
-      const data = this.depthMap.image.data as unknown as Uint16Array;
-      for (let i = 0; i < h.length; i++) {
-        data[i * 2] = THREE.DataUtils.toHalfFloat(Math.max(-60, Math.min(400, h[i])));
-        const open = h[i] < 0.2 ? 1 - Math.min(1, continentFactorAt(cx - r.half + (i % n) * spacing, cz - r.half + Math.floor(i / n) * spacing) * 1.4) : 0;
-        data[i * 2 + 1] = THREE.DataUtils.toHalfFloat(Math.max(0, open));
-      }
       this.depthMap.needsUpdate = true;
       this.depthRect.set(cx - r.half, cz - r.half, r.half * 2, 0);
     }

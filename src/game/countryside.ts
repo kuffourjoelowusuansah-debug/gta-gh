@@ -788,10 +788,10 @@ export class Countryside {
   private lowEnd: boolean;
   private getIndex: () => SpatialIndex;
 
-  constructor(getIndex: () => SpatialIndex, lowEnd: boolean, facade?: { map: THREE.Texture; emissive?: THREE.Texture }) {
+  constructor(getIndex: () => SpatialIndex, lowEnd: boolean, phone: boolean, facade?: { map: THREE.Texture; emissive?: THREE.Texture }) {
     this.getIndex = getIndex;
     this.lowEnd = lowEnd;
-    this.density = lowEnd ? 0.5 : 1;
+    this.density = lowEnd ? 0.5 : phone ? 0.75 : 1;
     this.group.name = 'countryside';
     this.buildMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 });
     this.plantMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
@@ -810,7 +810,7 @@ export class Countryside {
       emissiveIntensity: 0,
       roughness: 0.78,
     });
-    this.wildlife = new WildlifeSystem(lowEnd);
+    this.wildlife = new WildlifeSystem(lowEnd || phone);
     this.group.add(this.wildlife.group);
   }
 
@@ -819,8 +819,8 @@ export class Countryside {
     this.urbanMat.emissiveIntensity = v;
   }
 
-  /** Stream cells in and out around the focus. Builds at most one new cell per call. */
-  update(px: number, pz: number, active: boolean) {
+  /** Stream cells in and out around the focus. New cells are built a slice at a time, so driving never waits for them. */
+  update(px: number, pz: number, active: boolean, now = false) {
     this.group.visible = active;
     if (!active) return;
     const ccx = Math.floor(px / CELL);
@@ -829,6 +829,10 @@ export class Countryside {
       const mx = (cell.cx + 0.5) * CELL;
       const mz = (cell.cz + 0.5) * CELL;
       if (Math.max(Math.abs(mx - px), Math.abs(mz - pz)) > UNLOAD_R) this.unload(key);
+    }
+    if (this.job) {
+      this.work(px, pz, now);
+      return;
     }
     const span = Math.ceil(LOAD_R / CELL);
     let bestKey: [number, number] | null = null;
@@ -849,15 +853,37 @@ export class Countryside {
         }
       }
     }
-    if (bestKey) this.load(bestKey[0], bestKey[1]);
+    if (bestKey) {
+      this.job = { key: `${bestKey[0]},${bestKey[1]}`, cx: bestKey[0], cz: bestKey[1], steps: this.load(bestKey[0], bestKey[1]) };
+      this.work(px, pz, now);
+    }
+  }
+
+  private job: { key: string; cx: number; cz: number; steps: Generator<void> } | null = null;
+  private lastWork = 0;
+  private work(px: number, pz: number, now: boolean) {
+    const job = this.job!;
+    const t0 = performance.now();
+    // several simulation steps can share one frame: only the first does any building
+    if (!now && t0 - this.lastWork < 7) return;
+    const near = Math.max(Math.abs((job.cx + 0.5) * CELL - px), Math.abs((job.cz + 0.5) * CELL - pz)) < 260;
+    const budget = near ? 6 : 2.2;
+    while (now || performance.now() - t0 < budget) {
+      if (job.steps.next().done) {
+        this.job = null;
+        break;
+      }
+    }
+    this.lastWork = performance.now();
   }
 
   /** Build every missing cell around the focus right away (after teleports). */
   fill(px: number, pz: number) {
     for (let i = 0; i < 40; i++) {
       const before = this.cells.size;
-      this.update(px, pz, true);
-      if (this.cells.size === before) break;
+      const busy = this.job !== null;
+      this.update(px, pz, true, true);
+      if (!busy && this.cells.size === before) break;
     }
   }
 
@@ -879,6 +905,7 @@ export class Countryside {
   }
 
   private unload(key: string) {
+    if (this.job?.key === key) this.job = null;
     const cell = this.cells.get(key);
     if (!cell) return;
     for (const m of cell.meshes) {
@@ -890,7 +917,7 @@ export class Countryside {
     this.cells.delete(key);
   }
 
-  private load(cx: number, cz: number) {
+  private *load(cx: number, cz: number): Generator<void> {
     const key = `${cx},${cz}`;
     const x0 = cx * CELL;
     const z0 = cz * CELL;
@@ -980,6 +1007,7 @@ export class Countryside {
       const index = this.getIndex();
       const LOTW = 24;
       for (let lx = Math.ceil(x0 / LOTW) * LOTW; lx < x0 + CELL; lx += LOTW) {
+        yield;
         for (let lz = Math.ceil(z0 / LOTW) * LOTW; lz < z0 + CELL; lz += LOTW) {
           if (Math.abs(lx - sat.x) > CITY_FOOTPRINT_HALF - 8 || Math.abs(lz - sat.z) > CITY_FOOTPRINT_HALF - 8) continue;
           const hr = rngFor(Math.floor(hash2(lx, lz, 53) * 4294967295));
@@ -1047,6 +1075,7 @@ export class Countryside {
         let minLot = Infinity;
         let maxLot = -Infinity;
         for (let lx = Math.ceil(x0 / LOT) * LOT; lx < x0 + CELL; lx += LOT) {
+          yield;
           for (const side of [-1, 1]) {
             const hx = lx + (hash2(lx, sz, side) - 0.5) * 3;
             const hz = sz + side * 13;
@@ -1129,6 +1158,7 @@ export class Countryside {
     if (farmable && rural && hash2(cx, cz, 23) < 0.6) {
       const nFields = 1 + Math.floor(r() * 3);
       for (let f = 0; f < nFields; f++) {
+        yield;
         const fw = 50 + r() * 50;
         const fd = 36 + r() * 40;
         const fx = x0 + 10 + r() * (CELL - fw - 20);
@@ -1239,6 +1269,7 @@ export class Countryside {
     const flora = floraFor(biome, lat, lon, coastal);
     const n = Math.floor(flora.density * this.density * (rural ? 1 : 0.45));
     for (let i = 0; i < n; i++) {
+      if (i % 6 === 0) yield;
       const tx = x0 + r() * CELL;
       const tz = z0 + r() * CELL;
       // large-scale noise decides where the forests are
@@ -1271,6 +1302,7 @@ export class Countryside {
     }
 
     const shadows = !this.lowEnd;
+    yield;
     if (!build.empty) {
       const m = new THREE.Mesh(build.build(), this.buildMat);
       m.castShadow = shadows;
@@ -1278,6 +1310,7 @@ export class Countryside {
       this.group.add(m);
       cell.meshes.push(m);
     }
+    yield;
     if (!urban.empty) {
       const m = new THREE.Mesh(urban.build(), this.urbanMat);
       m.castShadow = shadows;
@@ -1285,6 +1318,7 @@ export class Countryside {
       this.group.add(m);
       cell.meshes.push(m);
     }
+    yield;
     if (!plants.empty) {
       const m = new THREE.Mesh(plants.build(), this.plantMat);
       m.castShadow = shadows;
@@ -1292,6 +1326,7 @@ export class Countryside {
       this.group.add(m);
       cell.meshes.push(m);
     }
+    yield;
     if (!leaves.empty) {
       const m = new THREE.Mesh(leaves.build(), leafMaterial());
       m.castShadow = shadows;
@@ -1299,6 +1334,7 @@ export class Countryside {
       this.group.add(m);
       cell.meshes.push(m);
     }
+    yield;
     if (!ground.empty) {
       const m = new THREE.Mesh(ground.build(), this.groundMat);
       m.receiveShadow = true;

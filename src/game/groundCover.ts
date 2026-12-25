@@ -54,8 +54,9 @@ export class GroundCover {
   private ci = 1e9;
   private cj = 1e9;
 
-  constructor(low: boolean) {
-    this.n = low ? 34 : 60;
+  constructor(cells: number) {
+    const low = cells < 60;
+    this.n = cells;
     if (low) this.step = 1.35;
     const N = this.n * this.n;
     this.grass = new THREE.InstancedMesh(tuft('fine', low ? 4 : 6), leafMaterial(), N);
