@@ -274,52 +274,45 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   const [skyC, skyCtx] = makeCanvas(512, 512);
   const [skyEmC, skyEmCtx] = makeCanvas(512, 512);
   const [skyBC, skyBCtx] = makeCanvas(512, 512);
-  skyCtx.fillStyle = '#182232';
+  // Neutral glass, tinted per tower: one tile is 12 bays x 12 storeys (18 m x 42 m)
+  skyCtx.fillStyle = '#8d979f';
   skyCtx.fillRect(0, 0, 512, 512);
   skyEmCtx.fillStyle = '#000000';
   skyEmCtx.fillRect(0, 0, 512, 512);
   skyBCtx.fillStyle = '#d8d8d8';
   skyBCtx.fillRect(0, 0, 512, 512);
-
-  const cols = 10;
-  const rows = 18;
+  const cols = 12;
+  const rows = 12;
   const cw = 512 / cols;
   const ch = 512 / rows;
   for (let r = 0; r < rows; r++) {
+    // spandrel panel between the storeys
+    skyCtx.fillStyle = '#6d7a86';
+    skyCtx.fillRect(0, r * ch, 512, ch * 0.24);
     for (let c = 0; c < cols; c++) {
-      const lit = Math.random();
-      const x0 = c * cw + 4;
-      const y0 = r * ch + 4;
-      const pw = cw - 8;
-      const ph = ch - 7;
-
-      const glassGrad = skyCtx.createLinearGradient(x0, y0, x0 + pw, y0 + ph);
-      if (lit > 0.62) {
-        glassGrad.addColorStop(0, '#93c5fd');
-        glassGrad.addColorStop(0.55, '#3b82f6');
-        glassGrad.addColorStop(1, '#1e3a5f');
-        skyEmCtx.fillStyle = lit > 0.86 ? '#fde68a' : lit > 0.74 ? '#bae6fd' : '#60a5fa';
-        skyEmCtx.fillRect(x0 + 2, y0 + 2, pw - 4, ph - 4);
-      } else {
-        glassGrad.addColorStop(0, '#3b506b');
-        glassGrad.addColorStop(0.5, '#1e293b');
-        glassGrad.addColorStop(1, '#0f172a');
-      }
-      skyCtx.fillStyle = glassGrad;
+      const x0 = c * cw + 1.5;
+      const y0 = r * ch + ch * 0.24;
+      const pw = cw - 3;
+      const ph = ch * 0.76 - 1.5;
+      const v = Math.random();
+      const base = 74 + Math.floor(v * 26);
+      const g = skyCtx.createLinearGradient(x0, y0, x0 + pw * 0.4, y0 + ph);
+      g.addColorStop(0, `rgb(${base + 58},${base + 76},${base + 92})`);
+      g.addColorStop(1, `rgb(${base},${base + 18},${base + 34})`);
+      skyCtx.fillStyle = g;
       skyCtx.fillRect(x0, y0, pw, ph);
-
-      if (lit > 0.35) {
-        skyCtx.fillStyle = 'rgba(255,255,255,0.14)';
-        skyCtx.fillRect(x0, y0, pw, ph * 0.25);
+      if (v > 0.8) {
+        // blinds part-way down
+        skyCtx.fillStyle = 'rgba(226,226,218,0.5)';
+        skyCtx.fillRect(x0, y0, pw, ph * (0.25 + Math.random() * 0.4));
       }
-
-      skyBCtx.fillStyle = '#484848';
+      if (Math.random() > 0.8) {
+        skyEmCtx.fillStyle = Math.random() > 0.5 ? '#8a6a3a' : '#5f5a48';
+        skyEmCtx.fillRect(x0, y0, pw, ph);
+      }
+      skyBCtx.fillStyle = '#505050';
       skyBCtx.fillRect(x0, y0, pw, ph);
     }
-    skyCtx.fillStyle = '#0f172a';
-    skyCtx.fillRect(0, r * ch, 512, 4);
-    skyBCtx.fillStyle = '#ffffff';
-    skyBCtx.fillRect(0, r * ch, 512, 4);
   }
   const skyscraperMap = configureTex(new THREE.CanvasTexture(skyC), true, maxAniso, 2, 3);
   const skyscraperEmissive = configureTex(new THREE.CanvasTexture(skyEmC), true, maxAniso, 2, 3);

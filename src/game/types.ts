@@ -1,3 +1,4 @@
+import type { CityCulture } from './earthGeo';
 import type { GamepadButtonsState } from './gamepad';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'story-choice' | 'mission-complete' | 'gameover';
@@ -309,7 +310,21 @@ export interface VehicleState {
   driverPersonality: 'civilian' | 'armed' | 'police';
 }
 
-export type ShopType = 'armory' | 'safehouse' | 'club' | 'bank' | 'chopbar' | 'garage' | 'church';
+export type ShopType =
+  | 'armory'
+  | 'safehouse'
+  | 'club'
+  | 'bank'
+  | 'chopbar'
+  | 'garage'
+  | 'church'
+  // Ordinary buildings you can walk into
+  | 'home'
+  | 'apartment'
+  | 'office'
+  | 'store'
+  | 'depot'
+  | 'prayer';
 
 export interface CityTeleportTarget {
   id: string;
@@ -323,6 +338,8 @@ export interface CityTeleportTarget {
   heading: number;
   description: string;
   isSpaceport?: boolean;
+  isTown?: boolean;
+  tier?: 1 | 2 | 3;
 }
 
 export interface BuildingCollider {
@@ -363,6 +380,8 @@ export interface BuildingCollider {
   color: number;
   accentColor: number;
   label?: string;
+  /** Regional building tradition (roofs, balconies, doors). */
+  culture?: CityCulture;
   enterable?: boolean;
   shopType?: ShopType;
   doorX?: number;
@@ -407,6 +426,9 @@ export interface RoadSegment {
   width: number;
   lanes: number;
   name: string;
+  /** Mitred half-width vectors at each end, so bends in a curving road join without gaps. */
+  m1?: [number, number];
+  m2?: [number, number];
 }
 
 export interface ActiveInteriorState {
@@ -469,6 +491,8 @@ export interface HudSnapshot {
   nearbyAirportName: string | null;
   /** The booking screen is open for this airport. */
   bookingAirportId: string | null;
+  /** Destination picked on the map before reaching the airport. */
+  bookingDestId?: string | null;
   /** Flying as a passenger on an airliner. */
   airTrip: {
     stage: string;

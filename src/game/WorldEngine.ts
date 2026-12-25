@@ -7,7 +7,8 @@ import { setKenteRegion } from './bodyShader';
 import { biomeAt } from './biomes';
 import { Countryside } from './countryside';
 import { BorderScenery } from './borderScenery';
-import { AirlineFlight, AirportScenery, airportById, flightPrice, nearestAirportDesk } from './airline';
+import { CITY_PLANS } from './roadNet';
+import { AirlineFlight, AirportScenery, airportById, allAirports, flightPrice, nearestAirportDesk } from './airline';
 import { PET_NAMES, RIDEABLE, speciesInfo, type Animal, type Species } from './wildlife';
 import {
   createDisconnectedGamepadSnapshot,
@@ -40,6 +41,8 @@ import {
   IssStage,
   VehicleRig,
 } from './models';
+import { doorLabel, interiorFor, nearestDoor } from './architecture';
+import { createRoomStage, isRoomKind } from './interiors';
 import { createWorldTextures, WorldTextureSet } from './textures';
 import type {
   VehicleKind,
@@ -62,6 +65,7 @@ import type {
   VehicleState,
   WeaponId,
   WorldRealm,
+  RoadSegment,
 } from './types';
 import {
   applyStoryChoiceOutcome,
@@ -79,6 +83,7 @@ import {
   ALL_SATELLITE_CITIES,
   baseTerrainHeightAt,
   buildSpatialIndex,
+  buildingsInCell,
   computeCameraRelativeMoveAngle,
   computeStreetRouteWaypoints,
   createInitialCollectibles,
@@ -108,6 +113,8 @@ import {
   nearestCityCulture,
   ROAD_SEGMENTS,
   roadSegmentsNear,
+  roadsWithin,
+  kerbSpots,
   reliefInfoAt,
   SpatialIndex,
   speedToGear,
@@ -241,6 +248,7 @@ interface ActiveInteriorRuntime {
   building: BuildingCollider;
   shopType: Exclude<ShopType, 'garage'>;
   stage: InteriorStage;
+  robKey: string;
   robbed: boolean;
   vaultOpen: boolean;
   guardAlive: boolean;
@@ -448,6 +456,57 @@ function mergeKey(m: THREE.Material): string | null {
  * Merge a static building's many small meshes into a few: parts that differ only in colour are
  * combined with the colour baked into the vertices, so a building costs a handful of draw calls.
  */
+/** Runways, taxiways and aprons: drawn once with their own surface, not streamed as roads. */
+function isPavedArea(s: RoadSegment): boolean {
+  return s.name.includes('Runway') || s.name.includes('Apron') || s.name.includes('Taxiway');
+}
+
+/** One stretch of road (or its pavement, `extra` metres wider each side) draped on the ground. */
+function roadStrip(s: RoadSegment, extra: number, lift: number): THREE.BufferGeometry {
+  const dx = s.x2 - s.x1;
+  const dz = s.z2 - s.z1;
+  const len = Math.hypot(dx, dz) || 1;
+  const half = s.width * 0.5;
+  const flat: [number, number] = [(dz / len) * half, (-dx / len) * half];
+  const k = (half + extra) / half;
+  const a = s.m1 ?? flat;
+  const b = s.m2 ?? flat;
+  const rows = Math.max(1, Math.ceil(len / 14));
+  const cols = [-1, 0, 1];
+  const pos = new Float32Array((rows + 1) * 3 * 3);
+  const uv = new Float32Array((rows + 1) * 3 * 2);
+  const idx: number[] = [];
+  for (let r = 0; r <= rows; r++) {
+    const t = r / rows;
+    const mx = (a[0] + (b[0] - a[0]) * t) * k;
+    const mz = (a[1] + (b[1] - a[1]) * t) * k;
+    const cx = s.x1 + dx * t;
+    const cz = s.z1 + dz * t;
+    cols.forEach((c, i) => {
+      const n = r * 3 + i;
+      const x = cx + mx * c;
+      const z = cz + mz * c;
+      pos[n * 3] = x;
+      pos[n * 3 + 1] = groundHeightAt(x, z) + lift;
+      pos[n * 3 + 2] = z;
+      uv[n * 2] = (c + 1) / 2;
+      uv[n * 2 + 1] = (t * len) / 28;
+    });
+    if (r < rows) {
+      for (const i of [0, 1]) {
+        const n = r * 3 + i;
+        idx.push(n, n + 3, n + 1, n + 1, n + 3, n + 4);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 function mergeStaticGroup(group: THREE.Group) {
   group.updateMatrixWorld(true);
   _mergeInv.copy(group.matrixWorld).invert();
@@ -602,6 +661,9 @@ export class GhanaWorldEngine {
   private airFogDensity = 0;
   /** Departures desk the booking screen is open for. */
   private bookingAirportId: string | null = null;
+  /** Where the player said they want to fly; preselected when they reach the departures desk. */
+  private flightDestId: string | null = null;
+  private flightRouteAirportId: string | null = null;
   private petsAssigned = false;
   private oceanNormalTex: THREE.Texture | null = null;
   private lastTerrainSnapX = 999999;
@@ -664,7 +726,7 @@ export class GhanaWorldEngine {
       if (route.some(([rx, rz]) => Math.abs(rx - x) + Math.abs(rz - z) < 700)) near.push(idx);
     });
     if (near.length) return near[seed % near.length];
-    let best: { x: number; z: number } | null = null;
+    let best: { id: string; x: number; z: number } | null = null;
     let bestD = Infinity;
     for (const c of ALL_SATELLITE_CITIES) {
       const d = Math.abs(c.x - x) + Math.abs(c.z - z);
@@ -673,10 +735,15 @@ export class GhanaWorldEngine {
         best = c;
       }
     }
-    const cx = best && bestD < 1500 ? best.x : Math.round(x);
-    const cz = best && bestD < 1500 ? best.z : Math.round(z);
-    const r = 118.5;
-    const ring: Array<[number, number]> = [[cx + r, cz - r], [cx + r, cz + r], [cx - r, cz + r], [cx - r, cz - r]];
+    // Local traffic goes round the town's inner ring street, keeping to its own lane
+    const plan = best ? CITY_PLANS.get(best.id) : null;
+    if (!best || !plan) return seed % TRAFFIC_ROUTES.length;
+    const { x: cx, z: cz } = best;
+    const lane = seed % 2 ? -2.6 : 2.6;
+    const ring = plan.loop.map(([px, pz]): [number, number] => {
+      const d = Math.hypot(px - cx, pz - cz) || 1;
+      return [px + ((px - cx) / d) * lane, pz + ((pz - cz) / d) * lane];
+    });
     if (seed % 2) ring.reverse();
     this.dynamicTrafficRoutes.push(ring);
     if (this.dynamicTrafficRoutes.length > 400) this.dynamicTrafficRoutes.splice(0, 200);
@@ -1377,9 +1444,12 @@ export class GhanaWorldEngine {
       polygonOffsetUnits: -2,
     });
 
+    this.apronMat = apronMat;
     const runwayEdgeLights: Array<[number, number, boolean]> = [];
-
+    // The hand-built cores' runways and aprons are always there; every other road streams in
+    // around the player (streamRoadsAround)
     for (const seg of ROAD_SEGMENTS) {
+      if (!isPavedArea(seg)) continue;
       const dx = seg.x2 - seg.x1;
       const dz = seg.z2 - seg.z1;
       const isNorthSouth = Math.abs(dx) < Math.abs(dz);
@@ -1541,6 +1611,7 @@ export class GhanaWorldEngine {
     const colSeabed = new THREE.Color(0x2f4f4f);
     const colRock = new THREE.Color(0x77736b);
     const colSnow = new THREE.Color(0xf4f7fa);
+    const colPaving = new THREE.Color(0x9a958b);
     const colStrataA = new THREE.Color(0xb4532a);
     const colStrataB = new THREE.Color(0xd99a5b);
     const colRiver = new THREE.Color(0x2f6f73);
@@ -1602,7 +1673,10 @@ export class GhanaWorldEngine {
         if (sc) {
           const d = Math.max(Math.abs(wx - sc.x), Math.abs(wz - sc.z));
           const w = Math.min(1, (340 - d) / 140);
-          tmpCol.lerp(colCity, w * 0.55);
+          tmpCol.lerp(colCity, w * 0.3);
+          // Paved courts and squares between the blocks, broken by green gardens and parks
+          const park = Math.sin(wx * 0.021 + sc.x) * Math.cos(wz * 0.024 + sc.z) > 0.42;
+          if (!park) tmpCol.lerp(colPaving, Math.max(0, Math.min(1, ((sc.isTown ? 170 : 310) - d) / 90)) * (sc.isTown ? 0.6 : 0.86));
         }
         // Canyon walls: banded red / buff rock strata, with a green river floor
         const relief = reliefInfoAt(wx, wz);
@@ -1712,6 +1786,7 @@ export class GhanaWorldEngine {
     }
     this.borderScenery?.update(focusX, focusZ, force);
     this.airportScenery?.update(focusX, focusZ);
+    this.streamRoadsAround(focusX, focusZ, force);
     if (!force && Math.hypot(focusX - this.lastStreamX, focusZ - this.lastStreamZ) < 48) {
       return;
     }
@@ -1730,8 +1805,7 @@ export class GhanaWorldEngine {
     const landmarkMountSq = 1800 * 1800;
     const landmarkUnmountSq = 2000 * 2000;
     for (const [id, group] of this.activeBuildingGroups.entries()) {
-      const b = this.buildings.find((item) => item.id === id);
-      if (!b) continue;
+      const b = group.userData.building as BuildingCollider;
       const cx = (b.minX + b.maxX) * 0.5;
       const cz = (b.minZ + b.maxZ) * 0.5;
       if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > (b.style === 'landmark' ? landmarkUnmountSq : unmountDistSq)) {
@@ -1740,17 +1814,102 @@ export class GhanaWorldEngine {
       }
     }
 
-    for (const b of this.buildings) {
-      if (this.activeBuildingGroups.has(b.id)) continue;
-      const cx = (b.minX + b.maxX) * 0.5;
-      const cz = (b.minZ + b.maxZ) * 0.5;
-      if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 <= (b.style === 'landmark' ? landmarkMountSq : mountDistSq)) {
-        const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
-        mergeStaticGroup(group);
-        this.worldGroup.add(group);
-        this.activeBuildingGroups.set(b.id, group);
+    if (!this.buildingBuckets) {
+      this.buildingBuckets = new Map();
+      for (const b of this.buildings) {
+        const k = `${Math.floor((b.minX + b.maxX) / 2000)},${Math.floor((b.minZ + b.maxZ) / 2000)}`;
+        const list = this.buildingBuckets.get(k);
+        if (list) list.push(b);
+        else this.buildingBuckets.set(k, [b]);
       }
     }
+    for (let bx = Math.floor((focusX - 1800) / 1000); bx <= Math.floor((focusX + 1800) / 1000); bx++) {
+      for (let bz = Math.floor((focusZ - 1800) / 1000); bz <= Math.floor((focusZ + 1800) / 1000); bz++) {
+        for (const b of this.buildingBuckets.get(`${bx},${bz}`) ?? []) {
+          if (this.activeBuildingGroups.has(b.id)) continue;
+          const cx = (b.minX + b.maxX) * 0.5;
+          const cz = (b.minZ + b.maxZ) * 0.5;
+          if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > (b.style === 'landmark' ? landmarkMountSq : mountDistSq)) continue;
+          const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
+          mergeStaticGroup(group);
+          group.userData.building = b;
+          this.worldGroup.add(group);
+          this.activeBuildingGroups.set(b.id, group);
+        }
+      }
+    }
+  }
+
+  private buildingBuckets: Map<string, BuildingCollider[]> | null = null;
+  private apronMat!: THREE.Material;
+  private pavementMat = new THREE.MeshStandardMaterial({ color: 0xa8a49b, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  private roadChunks = new Map<string, THREE.Group>();
+  private static readonly ROAD_CHUNK = 500;
+  private static roadChunkIndex: Map<string, RoadSegment[]> | null = null;
+
+  /** Lay the roads and pavements within about a kilometre; take up the ones left behind. */
+  private streamRoadsAround(x: number, z: number, force: boolean) {
+    const S = GhanaWorldEngine.ROAD_CHUNK;
+    if (!GhanaWorldEngine.roadChunkIndex) {
+      const index = new Map<string, RoadSegment[]>();
+      for (const s of ROAD_SEGMENTS) {
+        if (isPavedArea(s)) continue;
+        const k = `${Math.floor((s.x1 + s.x2) / 2 / S)},${Math.floor((s.z1 + s.z2) / 2 / S)}`;
+        const list = index.get(k);
+        if (list) list.push(s);
+        else index.set(k, [s]);
+      }
+      GhanaWorldEngine.roadChunkIndex = index;
+    }
+    const far = 1500;
+    for (const [k, g] of this.roadChunks) {
+      const [c, r] = k.split(',').map(Number);
+      if (Math.abs((c + 0.5) * S - x) < far + S && Math.abs((r + 0.5) * S - z) < far + S) continue;
+      this.worldGroup.remove(g);
+      g.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      this.roadChunks.delete(k);
+    }
+    const want: Array<{ k: string; d: number }> = [];
+    for (let c = Math.floor((x - far) / S); c <= Math.floor((x + far) / S); c++) {
+      for (let r = Math.floor((z - far) / S); r <= Math.floor((z + far) / S); r++) {
+        const k = `${c},${r}`;
+        if (this.roadChunks.has(k) || !GhanaWorldEngine.roadChunkIndex.has(k)) continue;
+        want.push({ k, d: Math.hypot((c + 0.5) * S - x, (r + 0.5) * S - z) });
+      }
+    }
+    want.sort((p, q) => p.d - q.d);
+    // nearest first, two chunks a frame unless we have just arrived
+    for (const { k } of force ? want : want.slice(0, 2)) {
+      const g = this.buildRoadChunk(GhanaWorldEngine.roadChunkIndex.get(k)!);
+      this.roadChunks.set(k, g);
+      this.worldGroup.add(g);
+    }
+  }
+
+  private buildRoadChunk(segs: RoadSegment[]): THREE.Group {
+    const group = new THREE.Group();
+    const layers: Array<{ mat: THREE.Material; order: number; geos: THREE.BufferGeometry[] }> = [
+      { mat: this.pavementMat, order: 0, geos: [] },
+      { mat: this.roadMatEW, order: 1, geos: [] },
+      { mat: this.roadMatNS, order: 2, geos: [] },
+    ];
+    segs.forEach((s, i) => {
+      const main = s.width >= 14;
+      const lift = (main ? 0.092 : 0.06) + (i % 5) * 0.003;
+      layers[main ? 2 : 1].geos.push(roadStrip(s, 0, lift));
+      if (!s.name.endsWith('Highway')) layers[0].geos.push(roadStrip(s, 2.4, 0.03));
+    });
+    for (const l of layers) {
+      if (!l.geos.length) continue;
+      const merged = mergeGeometries(l.geos, false);
+      for (const g of l.geos) g.dispose();
+      if (!merged) continue;
+      const m = new THREE.Mesh(merged, l.mat);
+      m.renderOrder = l.order;
+      m.receiveShadow = true;
+      group.add(m);
+    }
+    return group;
   }
 
   private buildVoltaBridges() {
@@ -2281,14 +2440,7 @@ export class GhanaWorldEngine {
     }
     for (const city of GHANA_CITIES.slice(6)) {
       if (city.id === 'manhyia' || city.id.includes('airport') || city.id === 'volta-marina') continue;
-      spots.push(
-        [city.x + 12, city.z + 24],
-        [city.x - 12, city.z - 24],
-        [city.x - 105, city.z - 105],
-        [city.x + 105, city.z - 105],
-        [city.x - 105, city.z + 105],
-        [city.x + 105, city.z + 105],
-      );
+      spots.push([city.x + 12, city.z + 24], [city.x - 12, city.z - 24], ...kerbSpots(city.id, 46, city.isTown ? 12 : 26, 1));
     }
 
     const postGeo = new THREE.CylinderGeometry(0.08, 0.13, 5.4, 7);
@@ -4369,22 +4521,25 @@ export class GhanaWorldEngine {
     if (this.realm !== 'earth') return;
 
     // 2. Keep ambient road vehicles circulating within ~280m of any Earth city
+    let nearRoads: RoadSegment[] | null = null;
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       if (!v.id.startsWith('ambient-veh-') || v.isPlayerDriven || v.destroyed) continue;
       const distSq = (v.x - focusX) ** 2 + (v.z - focusZ) ** 2;
       if (!force && distSq <= 310 * 310) continue;
 
-      let chosenSeg = ROAD_SEGMENTS[0];
+      if (!nearRoads) nearRoads = roadsWithin(focusX, focusZ, 260).filter((r) => !isPavedArea(r) && Math.hypot(r.x2 - r.x1, r.z2 - r.z1) > 12);
+      if (!nearRoads.length) continue;
+      let chosenSeg = nearRoads[0];
       let bestScore = Infinity;
-      const startOffset = (i * 17) % ROAD_SEGMENTS.length;
-      for (let k = 0; k < ROAD_SEGMENTS.length; k++) {
-        const seg = ROAD_SEGMENTS[(startOffset + k) % ROAD_SEGMENTS.length];
+      for (let k = 0; k < nearRoads.length; k++) {
+        const seg = nearRoads[(i * 17 + k) % nearRoads.length];
         const mx = (seg.x1 + seg.x2) * 0.5;
         const mz = (seg.z1 + seg.z2) * 0.5;
-        const d = Math.hypot(mx - focusX, mz - focusZ);
-        if (d < 360 && Math.abs(d - 135) < bestScore) {
-          bestScore = Math.abs(d - 135);
+        // each car aims for its own distance so they spread over the streets
+        const score = Math.abs(Math.hypot(mx - focusX, mz - focusZ) - (70 + (i % 6) * 26));
+        if (score < bestScore) {
+          bestScore = score;
           chosenSeg = seg;
         }
       }
@@ -4581,7 +4736,63 @@ export class GhanaWorldEngine {
 
   public closeFlightBooking() {
     this.bookingAirportId = null;
+    this.flightDestId = null;
     this.emitHud();
+  }
+
+  /** The airport that serves a city: its own, or the closest one. */
+  private airportForCity(cityId: string): string | null {
+    const own = airportById(`air-${cityId}`);
+    if (own) return own.id;
+    const c = WORLD_CITIES.find((w) => w.id === cityId);
+    if (!c) return null;
+    let best: string | null = null;
+    let bd = Infinity;
+    for (const a of allAirports()) {
+      const d = Math.hypot(a.deskX - c.x, a.deskZ - c.z);
+      if (d < bd) {
+        bd = d;
+        best = a.id;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * "Fly somewhere": at an airport this opens the departures desk; anywhere else it sets the GPS
+   * to the nearest airport's departures desk and remembers the destination for when you get there.
+   */
+  public planFlight(destCityId?: string): string {
+    if (this.realm !== 'earth') return 'Flights leave from airports on Earth.';
+    const destAirport = destCityId ? this.airportForCity(destCityId) : null;
+    let near: ReturnType<typeof allAirports>[number] | null = null;
+    let nd = Infinity;
+    for (const a of allAirports()) {
+      const d = Math.hypot(a.deskX - this.player.x, a.deskZ - this.player.z);
+      if (d < nd) {
+        nd = d;
+        near = a;
+      }
+    }
+    if (!near) return 'No airport found.';
+    this.flightDestId = destAirport && destAirport !== near.id ? destAirport : null;
+    if (nd < 40 && !this.player.drivenVehicleId) {
+      this.bookingAirportId = near.id;
+      this.flightRouteAirportId = null;
+      this.emitHud();
+      return `At ${near.name}`;
+    }
+    this.flightRouteAirportId = near.id;
+    this.setCustomWaypoint(near.deskX, near.deskZ);
+    this.stuntBanner = `GPS: ${near.name.toUpperCase()} · DEPARTURES`;
+    this.stuntBannerTimer = 4;
+    this.missionDialogue = {
+      speaker: 'Travel',
+      text: `Head to ${near.name}. Walk into the blue Departures ring and press E (or tap Fly) to book your seat.`,
+      timer: 7,
+    };
+    this.emitHud();
+    return `Route set to ${near.name}`;
   }
 
   /** Buy a ticket from the open departures desk and fly as a passenger. */
@@ -4594,6 +4805,7 @@ export class GhanaWorldEngine {
     if (this.player.cash < price) return `You need ₵${price} for this ticket`;
     this.player.cash -= price;
     this.bookingAirportId = null;
+    this.flightDestId = null;
     if (this.mount) this.tryMountOrDismount();
     this.airTrip = new AirlineFlight(this.scene, from, to, this.textures.contactShadowMap);
     this.airYaw0 = this.camState.yaw;
@@ -5352,6 +5564,26 @@ export class GhanaWorldEngine {
         best = b;
       }
     }
+    if (best || this.realm !== 'earth') return best;
+    // Any ordinary building nearby, including streamed towns and villages: stand at its door
+    let doorSq = 2.4 * 2.4;
+    const cs = this.spatialIndex.cellSize;
+    const px = this.player.x;
+    const pz = this.player.z;
+    for (let cx = Math.floor((px - 4) / cs); cx <= Math.floor((px + 4) / cs); cx++) {
+      for (let cz = Math.floor((pz - 4) / cs); cz <= Math.floor((pz + 4) / cs); cz++) {
+        for (const b of buildingsInCell(this.spatialIndex, cx, cz)) {
+          if (px < b.minX - 4 || px > b.maxX + 4 || pz < b.minZ - 4 || pz > b.maxZ + 4) continue;
+          if (!interiorFor(b)) continue;
+          const door = nearestDoor(b, px, pz);
+          const d2 = (px - door.x) ** 2 + (pz - door.z) ** 2;
+          if (d2 < doorSq) {
+            doorSq = d2;
+            best = b;
+          }
+        }
+      }
+    }
     return best;
   }
 
@@ -5521,21 +5753,32 @@ export class GhanaWorldEngine {
     return best;
   }
 
+  /** Rooms already robbed, by door, with the time it happened. */
+  private robbedRooms = new Map<string, number>();
+
   private enterBuildingInterior(b: BuildingCollider) {
-    if (!b.shopType || b.shopType === 'garage') return;
+    const kind = interiorFor(b);
+    if (!kind) return;
     if (this.player.drivenVehicleId) return;
+    const culture = b.culture ?? nearestCityCulture(this.player.x, this.player.z);
+    const door = nearestDoor(b, this.player.x, this.player.z);
+    // Each front door has its own rooms
+    const seed = Math.abs(Math.round(door.x * 7 + door.z * 13)) % 99991;
 
     while (this.interiorGroup.children.length > 0) {
       this.interiorGroup.remove(this.interiorGroup.children[0]);
     }
-    const stage = createInteriorStage(b.shopType, this.textures, this.textures.contactShadowMap);
+    const stage = isRoomKind(kind)
+      ? createRoomStage(kind, culture, seed, this.textures)
+      : createInteriorStage(kind, this.textures, this.textures.contactShadowMap, culture === 'west-africa');
     this.interiorGroup.add(stage.group);
 
     this.activeInterior = {
       building: b,
-      shopType: b.shopType,
+      shopType: kind,
       stage,
-      robbed: false,
+      robKey: `${b.id}@${seed}`,
+      robbed: (this.robbedRooms.get(`${b.id}@${seed}`) ?? -1e9) > this.elapsedSec - 600,
       vaultOpen: false,
       guardAlive: Boolean(stage.guardRig),
       guardHp: 120,
@@ -5546,8 +5789,8 @@ export class GhanaWorldEngine {
       guardHostile: false,
       activeActivity: 'none',
       activityProgress: 0,
-      exitWorldX: b.doorX ?? (b.minX + b.maxX) * 0.5,
-      exitWorldZ: b.doorZ ?? b.maxZ + 3.2,
+      exitWorldX: door.x,
+      exitWorldZ: door.z,
     };
 
     this.worldGroup.visible = false;
@@ -5569,7 +5812,7 @@ export class GhanaWorldEngine {
           ? `${(b.label ?? 'RESTAURANT').toUpperCase()} — WALK TO TABLE OR LOUNGE!`
           : b.shopType === 'church'
             ? `${(b.label ?? 'CHURCH').toUpperCase()} — SANCTUARY HEALING & PEACE`
-            : `ENTERED: ${(b.label ?? 'BUILDING').toUpperCase()}`;
+            : `ENTERED: ${doorLabel(b).toUpperCase()}`;
     this.stuntBannerTimer = 2.8;
     this.emitHud();
   }
@@ -5578,7 +5821,7 @@ export class GhanaWorldEngine {
     if (!this.activeInterior) return;
     const exitX = this.activeInterior.exitWorldX;
     const exitZ = this.activeInterior.exitWorldZ;
-    const label = this.activeInterior.building.label ?? 'BUILDING';
+    const label = doorLabel(this.activeInterior.building);
 
     this.activeInterior = null;
     this.interiorGroup.visible = false;
@@ -5617,7 +5860,25 @@ export class GhanaWorldEngine {
 
     const interior = this.activeInterior;
     const shop = interior.shopType;
-    if (action === 'crack' || action === 'rob') {
+    if (action === 'rob' && isRoomKind(shop) && shop !== 'prayer') {
+      if (interior.robbed) {
+        this.stuntBanner = 'NOTHING LEFT TO TAKE';
+      } else {
+        interior.robbed = true;
+        this.robbedRooms.set(interior.robKey, this.elapsedSec);
+        const loot = Math.round((shop === 'office' ? 500 + Math.random() * 900 : shop === 'store' ? 250 + Math.random() * 500 : 120 + Math.random() * 380) / 10) * 10;
+        this.player.cash += loot;
+        if (shop === 'depot') {
+          this.ammo.pistol += 36;
+          this.ammo.smg += 60;
+        }
+        this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 24);
+        const w = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, true, 0);
+        this.player.wantedLevel = w.wantedLevel;
+        this.stuntBanner = `STOLE ₵${loot.toLocaleString()}${shop === 'depot' ? ' + AMMO' : ''} — THEY CALLED THE POLICE!`;
+        this.audio.playPickup();
+      }
+    } else if (action === 'crack' || action === 'rob') {
       if (shop !== 'bank') return;
       if (interior.vaultOpen) {
         this.stuntBanner = 'VAULT OPEN — WALK INSIDE TO COLLECT GOLD STACKS!';
@@ -5632,9 +5893,9 @@ export class GhanaWorldEngine {
       }
     } else if (action === 'eat' || (action === 'heal' && shop === 'chopbar')) {
       if (interior.activeActivity === 'eating') return;
-      const cost = 120;
+      const cost = shop === 'chopbar' ? 120 : shop === 'store' ? 30 : 0;
       if (this.player.cash < cost) {
-        this.stuntBanner = `NEED ₵${cost} FOR RESTAURANT MEAL`;
+        this.stuntBanner = `NEED ₵${cost} TO EAT`;
         this.stuntBannerTimer = 1.8;
         this.emitHud();
         return;
@@ -5642,13 +5903,14 @@ export class GhanaWorldEngine {
       this.player.cash -= cost;
       interior.activeActivity = 'eating';
       interior.activityProgress = 0;
-      this.stuntBanner = 'ENJOYING JOLLOF & GRILLED TILAPIA...';
+      this.stuntBanner =
+        shop === 'office' ? 'POURING A COFFEE...' : shop === 'store' ? 'HAVING A SNACK...' : shop !== 'chopbar' ? 'RAIDING THE FRIDGE...' : nearestCityCulture(interior.exitWorldX, interior.exitWorldZ) === 'west-africa' ? 'ENJOYING JOLLOF & GRILLED TILAPIA...' : 'ENJOYING THE HOUSE SPECIAL...';
       this.audio.playPickup();
     } else if (action === 'relax') {
       if (interior.activeActivity === 'relaxing') return;
       interior.activeActivity = 'relaxing';
       interior.activityProgress = 0;
-      this.stuntBanner = shop === 'church' ? 'PRAYING & RESTING IN SANCTUARY...' : 'RELAXING IN LOUNGE...';
+      this.stuntBanner = shop === 'church' || shop === 'prayer' ? 'A QUIET MOMENT...' : 'RELAXING...';
       this.audio.playPickup();
     } else if (action === 'heal') {
       if (shop === 'safehouse' || shop === 'church') {
@@ -5798,7 +6060,7 @@ export class GhanaWorldEngine {
     if (this.activeInterior) {
       const stage = this.activeInterior.stage;
       const distExit = Math.hypot(this.player.x - stage.exitX, this.player.z - stage.exitZ);
-      if (distExit < 2.6) {
+      if (distExit < (stage.obstacles ? 1.6 : 2.6)) {
         this.exitCurrentInterior(true);
         return;
       }
@@ -5813,7 +6075,7 @@ export class GhanaWorldEngine {
       if (
         stage.eatSpotX !== undefined &&
         stage.eatSpotZ !== undefined &&
-        Math.hypot(this.player.x - stage.eatSpotX, this.player.z - stage.eatSpotZ) < 2.8
+        Math.hypot(this.player.x - stage.eatSpotX, this.player.z - stage.eatSpotZ) < (stage.obstacles ? 1.3 : 2.8)
       ) {
         this.interactInterior('eat');
         return;
@@ -5821,17 +6083,19 @@ export class GhanaWorldEngine {
       if (
         stage.relaxSpotX !== undefined &&
         stage.relaxSpotZ !== undefined &&
-        Math.hypot(this.player.x - stage.relaxSpotX, this.player.z - stage.relaxSpotZ) < 2.8
+        Math.hypot(this.player.x - stage.relaxSpotX, this.player.z - stage.relaxSpotZ) < (stage.obstacles ? 1.3 : 2.8)
       ) {
         this.interactInterior('relax');
         return;
       }
       const distCounter = Math.hypot(this.player.x - stage.counterX, this.player.z - stage.counterZ);
-      if (distCounter < 3.6) {
+      if (distCounter < (stage.obstacles ? 1.4 : 3.6)) {
         const s = this.activeInterior.shopType;
         if (s === 'bank') this.interactInterior('clearheat');
         else if (s === 'armory') this.interactInterior('ammo');
-        else if (s === 'chopbar') this.interactInterior('eat');
+        else if (s === 'chopbar' || s === 'store') this.interactInterior('eat');
+        else if (s === 'home' || s === 'apartment' || s === 'office' || s === 'depot') this.interactInterior('rob');
+        else if (s === 'prayer') this.interactInterior('relax');
         else this.interactInterior('heal');
       }
       return;
@@ -5847,7 +6111,7 @@ export class GhanaWorldEngine {
     }
 
     if (this.realm === 'earth' && !this.player.drivenVehicleId) {
-      const desk = nearestAirportDesk(this.player.x, this.player.z, 4.5);
+      const desk = nearestAirportDesk(this.player.x, this.player.z, 7);
       if (desk) {
         this.bookingAirportId = desk.id;
         this.emitHud();
@@ -6367,7 +6631,25 @@ export class GhanaWorldEngine {
       let outX = THREE.MathUtils.clamp(x, -s.halfW, s.halfW);
       let outZ = THREE.MathUtils.clamp(z, -s.halfD, s.halfD);
 
-      if (this.activeInterior.shopType === 'bank') {
+      if (s.obstacles) {
+        const r = 0.32;
+        for (let pass = 0; pass < 2; pass++) {
+          for (const o of s.obstacles) {
+            if (outX <= o.minX - r || outX >= o.maxX + r || outZ <= o.minZ - r || outZ >= o.maxZ + r) continue;
+            const l = outX - (o.minX - r);
+            const rt = o.maxX + r - outX;
+            const n = outZ - (o.minZ - r);
+            const f = o.maxZ + r - outZ;
+            const least = Math.min(l, rt, n, f);
+            if (least === l) outX = o.minX - r;
+            else if (least === rt) outX = o.maxX + r;
+            else if (least === n) outZ = o.minZ - r;
+            else outZ = o.maxZ + r;
+          }
+        }
+        outX = THREE.MathUtils.clamp(outX, -s.halfW, s.halfW);
+        outZ = THREE.MathUtils.clamp(outZ, -s.halfD, s.halfD);
+      } else if (this.activeInterior.shopType === 'bank') {
         // Bank teller counter on left side (X: -7.2..0.4, Z: -3.7..-1.9)
         if (outX > -7.2 && outX < 0.4 && outZ > -3.7 && outZ < -1.9) {
           if (Math.abs(outZ - -1.9) < Math.abs(outZ - -3.7)) outZ = -1.9;
@@ -7366,6 +7648,17 @@ export class GhanaWorldEngine {
     }
 
     this.stepPoliceDispatch(dt);
+    // Arriving at the airport you were routed to opens the departures desk
+    if (this.flightRouteAirportId && !activeDriven && this.realm === 'earth') {
+      const ap = airportById(this.flightRouteAirportId);
+      if (ap && Math.hypot(ap.deskX - this.player.x, ap.deskZ - this.player.z) < 7) {
+        this.bookingAirportId = ap.id;
+        this.flightRouteAirportId = null;
+        this.customWaypoint = null;
+        this.syncWaypointBeaconPosition();
+        this.emitHud();
+      }
+    }
     if (!policeClose && this.player.wantedLevel > 0) {
       for (const p of this.peds) {
         if (p.alive && p.personality === 'police' && p.hostile && (p.x - this.player.x) ** 2 + (p.z - this.player.z) ** 2 < 40 * 40) {
@@ -9309,7 +9602,7 @@ export class GhanaWorldEngine {
         this.player.health = this.player.maxHealth;
         this.player.stamina = 100;
         this.audio.playPickup();
-        this.stuntBanner = 'JOLLOF & TILAPIA FINISHED — FULL HP & STAMINA!';
+        this.stuntBanner = 'ALL DONE — FULL HEALTH & STAMINA!';
         this.stuntBannerTimer = 2.6;
       }
     } else if (interior.activeActivity === 'relaxing') {
@@ -9560,7 +9853,9 @@ export class GhanaWorldEngine {
       // Animate interior disco floor lights, bank vault door swing, alarm light, guard & clerk
       const interior = this.activeInterior;
       const stage = interior.stage;
-      stage.clerkRig.hips.position.y = 0.92 + Math.sin(this.elapsedSec * 2.2) * 0.015;
+      if (stage.obstacles) {
+        for (const rig of [stage.clerkRig, ...(stage.people ?? [])]) this.animateCharacterRig(rig, this.elapsedSec * 1.5, 0, false, 0, true, 0, false, true, dt);
+      } else stage.clerkRig.hips.position.y = 0.92 + Math.sin(this.elapsedSec * 2.2) * 0.015;
       if (stage.vaultDoorPivot) {
         const targetRot = interior.vaultOpen ? -Math.PI * 0.58 : 0;
         stage.vaultDoorPivot.rotation.y = THREE.MathUtils.damp(stage.vaultDoorPivot.rotation.y, targetRot, 6, dt);
@@ -9962,7 +10257,7 @@ export class GhanaWorldEngine {
       const s = this.activeInterior.stage;
       desiredX = THREE.MathUtils.clamp(desiredX, -s.halfW + 0.25, s.halfW - 0.25);
       desiredZ = THREE.MathUtils.clamp(desiredZ, -s.halfD + 0.25, s.halfD - 0.25);
-      desiredY = THREE.MathUtils.clamp(desiredY, 1.3, 5.2);
+      desiredY = THREE.MathUtils.clamp(desiredY, 1.3, s.wallH ? s.wallH - 0.35 : 5.2);
     } else if (dist > 0.5) {
       const col = resolveCircleRectCollisions(desiredX, desiredZ, 0.85, this.buildings, [], this.spatialIndex);
       if (col.hit) {
@@ -10017,13 +10312,13 @@ export class GhanaWorldEngine {
     const lifeCfg = LIFE_PATHS[this.story.lifePathId];
     const wp = this.getActiveWaypoint();
     const nav = wp
-      ? computeWaypointNav(this.player.x, this.player.z, this.player.heading, wp.x, wp.z)
+      ? computeWaypointNav(this.activeInterior?.exitWorldX ?? this.player.x, this.activeInterior?.exitWorldZ ?? this.player.z, this.player.heading, wp.x, wp.z)
       : { distanceMeters: 0, bearingDeg: 0 };
 
     let interiorHud: ActiveInteriorState | null = null;
     if (this.activeInterior) {
       const s = this.activeInterior.stage;
-      const atExitDoor = Math.hypot(this.player.x - s.exitX, this.player.z - s.exitZ) < 2.6;
+      const atExitDoor = Math.hypot(this.player.x - s.exitX, this.player.z - s.exitZ) < (s.obstacles ? 1.6 : 2.6);
       const nearVault =
         s.vaultZoneX !== undefined &&
         s.vaultZoneZ !== undefined &&
@@ -10031,12 +10326,12 @@ export class GhanaWorldEngine {
       const nearEat =
         s.eatSpotX !== undefined &&
         s.eatSpotZ !== undefined &&
-        Math.hypot(this.player.x - s.eatSpotX, this.player.z - s.eatSpotZ) < 2.8;
+        Math.hypot(this.player.x - s.eatSpotX, this.player.z - s.eatSpotZ) < (s.obstacles ? 1.3 : 2.8);
       const nearRelax =
         s.relaxSpotX !== undefined &&
         s.relaxSpotZ !== undefined &&
-        Math.hypot(this.player.x - s.relaxSpotX, this.player.z - s.relaxSpotZ) < 2.8;
-      const canInteractCounter = Math.hypot(this.player.x - s.counterX, this.player.z - s.counterZ) < 3.6;
+        Math.hypot(this.player.x - s.relaxSpotX, this.player.z - s.relaxSpotZ) < (s.obstacles ? 1.3 : 2.8);
+      const canInteractCounter = Math.hypot(this.player.x - s.counterX, this.player.z - s.counterZ) < (s.obstacles ? 1.4 : 3.6);
 
       const nearZone: ActiveInteriorState['nearZone'] = atExitDoor
         ? 'exit'
@@ -10052,7 +10347,7 @@ export class GhanaWorldEngine {
 
       interiorHud = {
         buildingId: this.activeInterior.building.id,
-        label: this.activeInterior.building.label ?? 'Interior',
+        label: doorLabel(this.activeInterior.building),
         shopType: this.activeInterior.shopType,
         robbed: this.activeInterior.robbed,
         vaultOpen: this.activeInterior.vaultOpen,
@@ -10215,7 +10510,7 @@ export class GhanaWorldEngine {
       characterId: this.characterId,
       characterName: charProfile.name,
       district: this.activeInterior
-        ? `${this.activeInterior.building.label ?? 'Indoor'} · Inside`
+        ? `${doorLabel(this.activeInterior.building)} · Inside`
         : loc.district,
       timeOfDay: this.timeOfDay,
       timeString,
@@ -10276,9 +10571,10 @@ export class GhanaWorldEngine {
       ridingName: this.mount ? (RIDEABLE[this.mount.species]?.name ?? null) : null,
       nearbyAirportName:
         this.realm === 'earth' && !activeDriven && !this.airTrip
-          ? (nearestAirportDesk(this.player.x, this.player.z, 4.5)?.name ?? null)
+          ? (nearestAirportDesk(this.player.x, this.player.z, 7)?.name ?? null)
           : null,
       bookingAirportId: this.bookingAirportId,
+      bookingDestId: this.flightDestId,
       airTrip: this.airTrip
         ? {
             stage: this.airTrip.state.stage,
@@ -10307,7 +10603,7 @@ export class GhanaWorldEngine {
       nearbyVehicleIsSpacecraft: Boolean(near?.spec.isSpacecraft),
       nearbyVehicleIsRocket: near?.spec.spacecraftRole === 'rocket',
       nearbySpaceDestPrompt,
-      enterableBuildingName: nearBldg ? (nearBldg.label ?? 'Enterable Building') : null,
+      enterableBuildingName: nearBldg ? doorLabel(nearBldg) : null,
       nearbyTraderName: nearTrader ? (nearTrader.traderName ?? 'Market Trader') : null,
       interior: interiorHud,
       mapOpen: this.mapOpen,

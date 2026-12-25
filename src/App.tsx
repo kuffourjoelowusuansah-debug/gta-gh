@@ -507,6 +507,10 @@ export default function App() {
           onFastTravel={handleFastTravelCity}
           onTravelSpace={handleTravelSpace}
           onOpenMap={() => engineRef.current?.toggleMap()}
+          onPlanFlight={() => {
+            engineRef.current?.setPhase('playing');
+            engineRef.current?.planFlight();
+          }}
           onResetProgress={() => engineRef.current?.resetProgress()}
           onSelectWeapon={(wId) => engineRef.current?.selectWeapon(wId)}
           onApplyRespray={(hex) => engineRef.current?.applyVehicleRespray(hex)}
@@ -578,6 +582,10 @@ export default function App() {
           onFastTravel={handleFastTravelCity}
           onTravelSpace={handleTravelSpace}
           onSetWaypoint={(x, z) => engineRef.current?.setCustomWaypoint(x, z)}
+          onPlanFlight={(cityId) => {
+            engineRef.current?.planFlight(cityId);
+            engineRef.current?.toggleMap();
+          }}
         />
       )}
 
@@ -599,6 +607,7 @@ export default function App() {
       {phase === 'playing' && hud.bookingAirportId && (
         <FlightBookingModal
           airportId={hud.bookingAirportId}
+          destId={hud.bookingDestId}
           cash={hud.cash}
           onBook={(id) => engineRef.current?.bookFlight(id) ?? null}
           onClose={() => engineRef.current?.closeFlightBooking()}

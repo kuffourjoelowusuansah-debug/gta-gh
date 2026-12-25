@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CITY_FOOTPRINT_HALF, landFactorAt, relocateCorePoint } from './earthGeo';
+import { relocateCorePoint } from './earthGeo';
+import { AIRPORT_SITES } from './roadNet';
 import { createVehicleMesh } from './models';
 import { VEHICLE_SPECS, WORLD_CITIES, groundHeightAt } from './worldLogic';
 
@@ -56,51 +57,23 @@ export function allAirports(): Airport[] {
       generated: false,
     });
   }
-  const seen = new Set<string>();
-  for (const c of WORLD_CITIES) {
-    if ((c.country ?? 'Ghana') === 'Ghana' || c.isSpaceport || seen.has(c.id)) continue;
-    seen.add(c.id);
-    // a runway just outside town, on flat dry land
-    const off = CITY_FOOTPRINT_HALF + 260;
-    const tries: Array<[number, number]> = [
-      [0, off],
-      [0, -off],
-      [off, 0],
-      [-off, 0],
-      [off, off],
-      [-off, -off],
-    ];
-    for (const [ox, oz] of tries) {
-      const cx = c.x + ox;
-      const cz = c.z + oz;
-      const alongX = Math.abs(oz) >= Math.abs(ox);
-      const dx = alongX ? 1 : 0;
-      const dz = alongX ? 0 : 1;
-      const L = 900;
-      let ok = true;
-      for (let t = -0.5; t <= 0.5; t += 0.125) {
-        if (landFactorAt(cx + dx * L * t, cz + dz * L * t) < 0.97) ok = false;
-      }
-      if (!ok) continue;
-      const sx = cx - dx * L * 0.5;
-      const sz = cz - dz * L * 0.5;
-      const side = alongX ? Math.sign(oz) : Math.sign(ox);
-      out.push({
-        id: `air-${c.id}`,
-        name: `${c.name} International Airport`,
-        city: c.name,
-        country: c.country ?? '',
-        x: sx,
-        z: sz,
-        heading: Math.atan2(dx, dz),
-        length: L,
-        // the terminal sits on the town side of the runway
-        deskX: cx - (alongX ? 0 : side * 70),
-        deskZ: cz - (alongX ? side * 70 : 0),
-        generated: true,
-      });
-      break;
-    }
+  const byId = new Map(WORLD_CITIES.map((c) => [c.id, c]));
+  for (const p of AIRPORT_SITES) {
+    const c = byId.get(p.cityId);
+    if (!c) continue;
+    out.push({
+      id: `air-${c.id}`,
+      name: `${c.name} International Airport`,
+      city: c.name,
+      country: c.country ?? '',
+      x: p.x1,
+      z: p.z1,
+      heading: Math.atan2(p.x2 - p.x1, p.z2 - p.z1),
+      length: Math.hypot(p.x2 - p.x1, p.z2 - p.z1),
+      deskX: p.deskX,
+      deskZ: p.deskZ,
+      generated: true,
+    });
   }
   AIRPORTS = out;
   return out;
@@ -250,8 +223,12 @@ export class AirportScenery {
       // terminal: long low hall with a glass front, plus a control tower
       const ty = groundHeightAt(a.deskX, a.deskZ);
       const tAng = a.heading;
-      const backX = a.deskX + (a.deskX - (a.x + fx * a.length * 0.5)) * 0.35;
-      const backZ = a.deskZ + (a.deskZ - (a.z + fz * a.length * 0.5)) * 0.35;
+      // the hall stands behind the desk, square to the runway
+      const along = (a.deskX - a.x) * fx + (a.deskZ - a.z) * fz;
+      const rwX = a.x + fx * along;
+      const rwZ = a.z + fz * along;
+      const backX = a.deskX + (a.deskX - rwX) * 0.35;
+      const backZ = a.deskZ + (a.deskZ - rwZ) * 0.35;
       const hx = (a.deskX + backX) / 2;
       const hz = (a.deskZ + backZ) / 2;
       geos.push(box(16, 9, 110, hx, ty - 0.3, hz, tAng, 0xe5e7eb));
@@ -266,7 +243,7 @@ export class AirportScenery {
       geos.push(box(8, 4, 8, towerX, ty + 30, towerZ, 0, 0x1f2937));
       geos.push(box(9, 0.6, 9, towerX, ty + 34, towerZ, 0, 0xe5e7eb));
       // apron
-      geos.push(box(60, 0.1, 120, (hx + a.x + fx * a.length * 0.5) / 2, ty - 0.02, (hz + a.z + fz * a.length * 0.5) / 2, tAng, 0x52525b));
+      geos.push(box(60, 0.1, 120, (hx + rwX) / 2, ty - 0.02, (hz + rwZ) / 2, tAng, 0x52525b));
     }
     if (geos.length) {
       const m = new THREE.Mesh(mergeGeometries(geos, false)!, this.mat);
@@ -277,21 +254,34 @@ export class AirportScenery {
     }
     // departures desk: glowing ring + sign
     const dy = groundHeightAt(a.deskX, a.deskZ);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.0, 32), this.markerMat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.6, 4.6, 40), this.markerMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(a.deskX, dy + 0.08, a.deskZ);
     g.add(ring);
     this.markers.push(ring);
+    // a light pillar you can see from across town
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.6, 60, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.set(a.deskX, dy + 30, a.deskZ);
+    g.add(beam);
     const tex = signTex('✈ DEPARTURES', a.name);
     if (tex) {
-      const sm = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.9), sm);
-      sign.position.set(a.deskX, dy + 4.2, a.deskZ);
-      sign.rotation.y = a.heading + Math.PI / 2;
-      g.add(sign);
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.3, 0.2), this.mat);
-      pole.position.set(a.deskX, dy + 1.6, a.deskZ);
-      g.add(pole);
+      const sm = new THREE.MeshBasicMaterial({ map: tex });
+      const turn = a.heading + Math.PI / 2;
+      // readable from both sides, on two posts that leave the desk clear
+      for (const side of [0, Math.PI]) {
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.9), sm);
+        sign.position.set(a.deskX + Math.sin(turn + side) * 0.05, dy + 4.2, a.deskZ + Math.cos(turn + side) * 0.05);
+        sign.rotation.y = turn + side;
+        g.add(sign);
+      }
+      for (const s of [-3.1, 3.1]) {
+        const pole = new THREE.Mesh(new THREE.BoxGeometry(0.2, 5.2, 0.2), this.mat);
+        pole.position.set(a.deskX + Math.cos(turn) * s, dy + 2.6, a.deskZ - Math.sin(turn) * s);
+        g.add(pole);
+      }
     }
     this.group.add(g);
     this.built.set(a.id, g);

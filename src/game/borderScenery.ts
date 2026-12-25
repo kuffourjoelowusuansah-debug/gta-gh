@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bordersNear, type BorderSeg } from './borders';
 import { landFactorAt, toCoreSource } from './earthGeo';
-import { ROAD_SEGMENTS, groundHeightAt, type SpatialIndex, addCollidersToIndex, removeCollidersFromIndex } from './worldLogic';
+import { roadsWithin, groundHeightAt, type SpatialIndex, addCollidersToIndex, removeCollidersFromIndex } from './worldLogic';
 import type { BuildingCollider } from './types';
 
 /**
@@ -98,8 +98,9 @@ export class BorderScenery {
     for (const s of segs) this.addPillars(s, px, pz, geos);
     // checkpoints where roads cross
     const done: Array<{ x: number; z: number }> = [];
+    const roads = roadsWithin(px, pz, RANGE).filter((r) => r.name.endsWith('Highway'));
     for (const s of segs) {
-      for (const r of ROAD_SEGMENTS) {
+      for (const r of roads) {
         if (Math.max(r.x1, r.x2) < Math.min(s.x1, s.x2) || Math.min(r.x1, r.x2) > Math.max(s.x1, s.x2)) continue;
         if (Math.max(r.z1, r.z2) < Math.min(s.z1, s.z2) || Math.min(r.z1, r.z2) > Math.max(s.z1, s.z2)) continue;
         const hit = segIntersect(r.x1, r.z1, r.x2, r.z2, s.x1, s.z1, s.x2, s.z2);

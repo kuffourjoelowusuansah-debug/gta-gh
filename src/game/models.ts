@@ -3,6 +3,7 @@ import { buildBoat, buildMotorcycle } from './bikeBoat';
 import { buildPistol, buildRifle, buildShotgun, buildSmg, makeGunMats } from './weaponModels';
 import { createLandmarkMesh } from './landmarks';
 import type { LandmarkKind } from './landmarks';
+import { addPorticos, buildArchitecture } from './architecture';
 import type { BuildingCollider, ShopType, VehicleSpec, WeaponId } from './types';
 import type { WorldTextureSet } from './textures';
 import { attachRealisticBody, realisticBodyOf } from './humanModels';
@@ -1866,6 +1867,10 @@ export function createBuildingGroup(
 
   // Helper: attach glowing green entry portal or Respray Garage bay if interactive
   const addDoorMarker = () => {
+    if (!b.enterable && b.shopType !== 'garage') {
+      addPorticos(group, b);
+      return;
+    }
     if (b.doorX === undefined || b.doorZ === undefined) return;
     const lx = b.doorX - cx;
     const lz = b.doorZ - cz;
@@ -1888,63 +1893,7 @@ export function createBuildingGroup(
     group.add(ring, pillar);
   };
 
-  if (b.style === 'house') {
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, bumpMap: textures.stuccoBump, bumpScale: 0.06, roughness: 0.88 });
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: b.color,
-      bumpMap: textures.stuccoBump,
-      bumpScale: 0.045,
-      roughness: 0.68,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
-    const roofMat = new THREE.MeshStandardMaterial({
-      color: b.accentColor,
-      map: textures.terracottaMap,
-      roughness: 0.66,
-    });
-    const winMat = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.48,
-      roughness: 0.2,
-      metalness: 0.15,
-    });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
-    const tankMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.38 });
-
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.75, d * 0.96), stoneMat);
-    plinth.position.y = 0.375;
-    const wallH = Math.max(3.6, b.height * 0.64);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, wallH, d * 0.88), wallMat);
-    body.position.y = 0.75 + wallH * 0.5;
-    body.castShadow = !isSoftwareGl;
-    body.receiveShadow = true;
-
-    const eaveTrim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.93, 0.24, d * 0.93), trimMat);
-    eaveTrim.position.y = 0.75 + wallH;
-
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, Math.max(2.6, b.height * 0.44), 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 0.82 + wallH + Math.max(1.3, b.height * 0.22);
-
-    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 1.56, d * 0.64), trimMat);
-    winFrame.position.y = 0.75 + wallH * 0.56;
-    const winBand = new THREE.Mesh(new THREE.BoxGeometry(w * 0.91, 1.3, d * 0.58), winMat);
-    winBand.position.y = 0.75 + wallH * 0.56;
-
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.2, 2.55, d * 0.905), trimMat);
-    doorFrame.position.set(0, 1.95, 0);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, 2.35, d * 0.915), woodMat);
-    door.position.set(0, 1.85, 0);
-
-    const veranda = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, 0.22, d * 0.98), roofMat);
-    veranda.position.y = 3.25;
-
-    // Rooftop poly water tank (signature West African residential detail)
-    const waterTank = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.58, 1.05, 10), tankMat);
-    waterTank.position.set(w * 0.26, 0.75 + wallH + 0.55, -d * 0.24);
-
-    group.add(plinth, body, eaveTrim, roof, winFrame, winBand, doorFrame, door, veranda, waterTank);
+  if (buildArchitecture(group, b, textures, isSoftwareGl)) {
     addDoorMarker();
     return group;
   }
@@ -2276,6 +2225,7 @@ export function createBuildingGroup(
       }
     }
     group.add(hall, dome, finial);
+    addDoorMarker();
     return group;
   }
 
@@ -2534,229 +2484,6 @@ export function createBuildingGroup(
     return group;
   }
 
-  if (b.style === 'villa') {
-    const stuccoMat = new THREE.MeshStandardMaterial({ color: b.color, bumpMap: textures.stuccoBump, bumpScale: 0.045, roughness: 0.56 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-    const winMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.42, roughness: 0.2 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: textures.terracottaMap, roughness: 0.68 });
-    const mainWing = new THREE.Mesh(new THREE.BoxGeometry(w, b.height * 0.75, d * 0.8), stuccoMat);
-    mainWing.position.y = b.height * 0.375;
-    mainWing.castShadow = !isSoftwareGl;
-    mainWing.receiveShadow = true;
-    const lowerWin = new THREE.Mesh(new THREE.BoxGeometry(w * 1.01, 1.5, d * 0.48), winMat);
-    lowerWin.position.y = b.height * 0.38;
-    const upperWing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, b.height * 0.45, d * 0.58), stuccoMat);
-    upperWing.position.y = b.height * 0.88;
-    const cornice = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.26, d * 0.62), trimMat);
-    cornice.position.y = b.height * 1.1;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.54, 3.6, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = b.height + 2.2;
-    group.add(mainWing, lowerWin, upperWing, cornice, roof);
-    addDoorMarker();
-    return group;
-  }
-
-  if (b.style === 'apartment' || b.style === 'townhouse' || b.style === 'shops') {
-    const seed = Math.abs(Math.round(cx * 0.37 + cz * 0.71));
-    const wallTex = new THREE.MeshStandardMaterial({
-      color: b.color,
-      map: textures.facadeMap,
-      bumpMap: textures.facadeBump,
-      bumpScale: 0.05,
-      emissive: 0xffffff,
-      emissiveMap: textures.facadeEmissive,
-      emissiveIntensity: 0.32,
-      roughness: 0.82,
-    });
-    const roofFlatMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.95 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: shadeHex(b.color, 0, -0.18), roughness: 0.7 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.6, roughness: 0.4 });
-    const glassRailMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.3, roughness: 0.15, transparent: true, opacity: 0.55 });
-    const shopMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: textures.shopfrontMap,
-      emissive: 0xffffff,
-      emissiveMap: textures.shopfrontEmissive,
-      emissiveIntensity: 0.55,
-      roughness: 0.5,
-    });
-
-    if (b.style === 'townhouse') {
-      // A terrace of narrow, individually painted houses with gable roofs and chimneys
-      const units = Math.max(3, Math.round(w / 9));
-      const unitW = w / units;
-      const bodyD = d * 0.78;
-      const wallH = Math.max(7.5, b.height - 3.4);
-      const roofMats = [0x7a3b2e, 0x44403c, 0x57534e, 0x8b4a33];
-      for (let u = 0; u < units; u++) {
-        const ux = -w * 0.5 + unitW * (u + 0.5);
-        const col = shadeHex(b.color, ((seed + u * 7) % 5) * 0.025 - 0.05, ((seed + u * 3) % 4) * 0.05 - 0.08);
-        const unitMat = wallTex.clone();
-        unitMat.color.setHex(col);
-        const hVar = wallH + ((seed + u) % 3) * 0.6;
-        const body = new THREE.Mesh(facadeBoxGeometry(unitW - 0.15, hVar, bodyD, 12, 12), [unitMat, unitMat, roofFlatMat, roofFlatMat, unitMat, unitMat]);
-        body.position.set(ux, hVar * 0.5, 0);
-        body.castShadow = !isSoftwareGl;
-        body.receiveShadow = true;
-        const roofMat = new THREE.MeshStandardMaterial({ color: roofMats[(seed + u) % roofMats.length], map: textures.terracottaMap, roughness: 0.78 });
-        const roof = new THREE.Mesh(gableRoofGeometry(unitW - 0.1, bodyD, 3.2, 0.4), roofMat);
-        roof.position.set(ux, hVar, 0);
-        roof.castShadow = !isSoftwareGl;
-        const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.4, 0.9), trimMat);
-        chimney.position.set(ux + unitW * 0.3, hVar + 2.2, bodyD * 0.18);
-        // front & back doors with steps and a fanlight
-        const doorMat = new THREE.MeshStandardMaterial({ color: [0x1e3a8a, 0x14532d, 0x7f1d1d, 0x111827, 0x854d0e][(seed + u) % 5], roughness: 0.5 });
-        for (const side of [-1, 1]) {
-          const door = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.3, 0.12), doorMat);
-          door.position.set(ux - unitW * 0.22, 1.35, side * (bodyD * 0.5 + 0.04));
-          const step = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.25, 0.7), trimMat);
-          step.position.set(ux - unitW * 0.22, 0.12, side * (bodyD * 0.5 + 0.35));
-          group.add(door, step);
-        }
-        group.add(body, roof, chimney);
-      }
-      addDoorMarker();
-      return group;
-    }
-
-    const groundH = b.style === 'shops' ? 4.5 : 3.6;
-    const upperH = Math.max(3, b.height - groundH);
-    const bw = w * 0.92;
-    const bd = d * 0.92;
-
-    // Ground floor: shopfronts (shops) or a recessed lobby band (apartments)
-    const ground = new THREE.Mesh(
-      facadeBoxGeometry(bw, groundH, bd, b.style === 'shops' ? 24 : 36, groundH),
-      [shopMat, shopMat, roofFlatMat, roofFlatMat, shopMat, shopMat],
-    );
-    ground.position.y = groundH * 0.5;
-    ground.receiveShadow = true;
-    group.add(ground);
-
-    const upper = new THREE.Mesh(facadeBoxGeometry(bw, upperH, bd, 12, 12), [wallTex, wallTex, roofFlatMat, roofFlatMat, wallTex, wallTex]);
-    upper.position.y = groundH + upperH * 0.5;
-    upper.castShadow = !isSoftwareGl;
-    upper.receiveShadow = true;
-    group.add(upper);
-
-    const corniceBand = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.5, 0.45, bd + 0.5), trimMat);
-    corniceBand.position.y = groundH;
-    const parapet = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.3, 0.9, bd + 0.3), trimMat);
-    parapet.position.y = b.height + 0.45;
-    group.add(corniceBand, parapet);
-
-    if (b.style === 'shops') {
-      // Striped fabric awnings over each shop unit on both street faces
-      const units = Math.max(2, Math.round(bw / 6));
-      const awnCols = [0xb91c1c, 0x15803d, 0x1d4ed8, 0xca8a04, 0x7c2d12, 0x0f766e];
-      for (const side of [-1, 1]) {
-        for (let u = 0; u < units; u++) {
-          const awn = new THREE.Mesh(
-            new THREE.BoxGeometry(bw / units - 0.5, 0.12, 1.6),
-            new THREE.MeshStandardMaterial({ color: awnCols[(seed + u + (side > 0 ? 2 : 0)) % awnCols.length], roughness: 0.85 }),
-          );
-          awn.position.set(-bw * 0.5 + (bw / units) * (u + 0.5), groundH - 0.55, side * (bd * 0.5 + 0.75));
-          awn.rotation.x = side * 0.32;
-          group.add(awn);
-        }
-      }
-    } else {
-      // Balcony slabs with glass railings on the two long faces (instanced: one draw call each)
-      const floors = Math.max(1, Math.floor(upperH / 3));
-      const slabGeo = new THREE.BoxGeometry(bw * 0.86, 0.18, 1.3);
-      const railGeo = new THREE.BoxGeometry(bw * 0.86, 0.95, 0.06);
-      const slabs = new THREE.InstancedMesh(slabGeo, trimMat, floors * 2);
-      const rails = new THREE.InstancedMesh(railGeo, glassRailMat, floors * 2);
-      const dummy = new THREE.Object3D();
-      let k = 0;
-      for (let f = 0; f < floors; f++) {
-        const y = groundH + f * 3 + 0.05;
-        for (const side of [-1, 1]) {
-          dummy.position.set(0, y, side * (bd * 0.5 + 0.65));
-          dummy.updateMatrix();
-          slabs.setMatrixAt(k, dummy.matrix);
-          dummy.position.set(0, y + 0.55, side * (bd * 0.5 + 1.28));
-          dummy.updateMatrix();
-          rails.setMatrixAt(k, dummy.matrix);
-          k++;
-        }
-      }
-      slabs.instanceMatrix.needsUpdate = true;
-      rails.instanceMatrix.needsUpdate = true;
-      group.add(slabs, rails);
-
-      // Entrance canopy
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.2, 2.2), metalMat);
-      canopy.position.set(0, groundH - 0.4, bd * 0.5 + 1.1);
-      group.add(canopy);
-    }
-
-    // Rooftop clutter: stair/lift housing, water tanks, AC units
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(Math.min(6, bw * 0.3), 2.8, Math.min(5, bd * 0.3)), roofFlatMat);
-    housing.position.set(-bw * 0.18, b.height + 1.4, bd * 0.12);
-    group.add(housing);
-    for (let i = 0; i < 3; i++) {
-      const ac = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 1.2), metalMat);
-      ac.position.set(bw * (0.1 + i * 0.12), b.height + 0.45, -bd * 0.2);
-      group.add(ac);
-    }
-    if ((seed & 1) === 0) {
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.8, 12), new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 }));
-      tank.position.set(bw * 0.3, b.height + 0.9, bd * 0.25);
-      group.add(tank);
-    }
-    addDoorMarker();
-    return group;
-  }
-
-  // Downtown Skyscraper
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: b.color === 0x0f172a || b.color === 0x1e293b ? 0xdbeafe : 0xffffff,
-    map: textures.skyscraperMap,
-    bumpMap: textures.skyscraperBump,
-    bumpScale: 0.14,
-    emissive: 0xfef3c7,
-    emissiveMap: textures.skyscraperEmissive,
-    emissiveIntensity: 0.65,
-    metalness: 0.42,
-    roughness: 0.24,
-    clearcoat: 0.72,
-  });
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.45, roughness: 0.42 });
-  const podium = new THREE.Mesh(
-    new THREE.BoxGeometry(w + 1.2, 5.4, d + 1.2),
-    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.18 }),
-  );
-  podium.position.y = 2.7;
-  const lobbyBand = new THREE.Mesh(
-    new THREE.BoxGeometry(w + 1.32, 1.5, d + 1.32),
-    new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xfef08a,
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
-      metalness: 0.1,
-    }),
-  );
-  lobbyBand.position.y = 3.1;
-  const lowerH = b.height * 0.68;
-  const upperH = b.height * 0.32;
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, d), glassMat);
-  lower.position.y = lowerH * 0.5;
-  lower.castShadow = !isSoftwareGl;
-  lower.receiveShadow = true;
-  const upper = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, upperH, d * 0.78), glassMat);
-  upper.position.y = lowerH + upperH * 0.5;
-  const crownAccent = new THREE.Mesh(
-    new THREE.BoxGeometry(w * 0.8, 0.6, d * 0.8),
-    new THREE.MeshStandardMaterial({ color: b.accentColor, emissive: b.accentColor, emissiveIntensity: 1.35 }),
-  );
-  crownAccent.position.y = b.height - 0.3;
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.45, 7.5, 8), frameMat);
-  spire.position.set(0, b.height + 3.7, 0);
-  group.add(podium, lobbyBand, lower, upper, crownAccent, spire);
-  addDoorMarker();
   return group;
 }
 
@@ -2778,6 +2505,12 @@ export interface InteriorStage {
   halfW: number;
   halfD: number;
   clerkRig: CharacterRig;
+  /** Other people in the room. */
+  people?: CharacterRig[];
+  /** Furniture you cannot walk through. */
+  obstacles?: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  /** Ceiling height, when lower than the big halls. */
+  wallH?: number;
   guardRig?: CharacterRig;
   vaultDoorPivot?: THREE.Group;
   vaultZoneX?: number;
@@ -2793,9 +2526,11 @@ export interface InteriorStage {
 
 // Walkable 3D Building Interior Stage (Armory, Club, Bank Heist, Real Restaurant, Safehouse)
 export function createInteriorStage(
-  shopType: Exclude<ShopType, 'garage'>,
+  shopType: Exclude<ShopType, 'garage' | 'home' | 'apartment' | 'office' | 'store' | 'depot' | 'prayer'>,
   textures: WorldTextureSet,
   shadowTex: THREE.CanvasTexture,
+  /** Kente and local dress only belong in West Africa. */
+  westAfrican = true,
 ): InteriorStage {
   const group = new THREE.Group();
   const halfW = 11.5;
@@ -2858,7 +2593,7 @@ export function createInteriorStage(
     new THREE.MeshStandardMaterial({ map: textures.kenteMap, roughness: 0.55 }),
   );
   kenteWall.position.set(0, 4.3, (shopType === 'bank' ? -8.7 : -halfD) + 0.3);
-  group.add(kenteWall);
+  if (westAfrican) group.add(kenteWall);
 
   // Exit Door Mat at front (Z = halfD - 1.2)
   const exitMat = new THREE.Mesh(
@@ -3036,7 +2771,7 @@ export function createInteriorStage(
       for (const tz of [-1.2, 3.2]) {
         const tbl = new THREE.Mesh(
           new THREE.BoxGeometry(2.4, 0.85, 1.8),
-          new THREE.MeshStandardMaterial({ map: textures.kenteMap, roughness: 0.7 }),
+          new THREE.MeshStandardMaterial(westAfrican ? { map: textures.kenteMap, roughness: 0.7 } : { color: 0xf1ede2, roughness: 0.7 }),
         );
         tbl.position.set(tx, 0.425, tz);
         const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.08, 12), plateMat);

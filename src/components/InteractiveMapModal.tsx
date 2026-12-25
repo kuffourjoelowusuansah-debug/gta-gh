@@ -1,12 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Globe, MapPin, Minus, Orbit, Plus, Rocket, Search, X } from 'lucide-react';
+import { Crosshair, Globe, MapPin, Minus, Orbit, Plane, Plus, Rocket, Search, X } from 'lucide-react';
+import { CITY_PLANS, HIGHWAY_EDGES } from '../game/roadNet';
+import type { BuildingCollider, RoadSegment } from '../game/types';
+import { allAirports } from '../game/airline';
 import { GameEmblem } from './GameLogo';
 import type { HudSnapshot, WorldRealm } from '../game/types';
-import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, ROAD_SEGMENTS, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
+import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, createWorldBuildings, roadsWithin, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
 import { EARTH_LANDMASSES, HOME_REGION_BOX, relocateCorePoint } from '../game/earthGeo';
 import { countryOutlinesWorld } from '../game/borders';
+import { biomeAt } from '../game/biomes';
 
 const COUNTRY_OUTLINES = countryOutlinesWorld();
+/** One name per country, in the middle of its largest piece. */
+const COUNTRY_LABELS = COUNTRY_OUTLINES.map((c) => {
+  let best = { name: c.name, x: 0, z: 0, w: 0 };
+  for (const ring of c.rings) {
+    const xs = ring.map((p) => p[0]);
+    const zs = ring.map((p) => p[1]);
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    if (x1 - x0 > best.w) best = { name: c.name, x: (x0 + x1) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2, w: x1 - x0 };
+  }
+  return best;
+}).sort((p, q) => q.w - p.w);
 
 interface InteractiveMapModalProps {
   hud: HudSnapshot;
@@ -14,6 +30,8 @@ interface InteractiveMapModalProps {
   onFastTravel: (cityId: string) => void;
   onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
   onSetWaypoint: (x: number, z: number) => void;
+  /** Route to the nearest airport and book a flight to this city. */
+  onPlanFlight?: (cityId: string) => void;
 }
 
 type MapFilterTab = 'all' | 'countries' | 'spaceports' | 'airports' | 'marinas' | 'shops';
@@ -25,11 +43,61 @@ const MIN_ZOOM_MOON = 0.16;   // Fits full 2,800m Moon colony expanse
 const MAX_ZOOM = 1.45;  // City block runway & pier zoom
 
 const at = <T extends { x: number; z: number }>(o: T): T => ({ ...o, ...relocateCorePoint(o.x, o.z) });
-const AIRPORT_RUNWAYS = [
-  { id: 'kotoka-airport', label: 'KOTOKA INT. (ACCRA)', x: 480, z: -30, length: 300, width: 30 },
-  { id: 'kumasi-airport', label: 'KUMASI AIRPORT', x: -560, z: 140, length: 240, width: 26 },
-  { id: 'tamale-airport', label: 'TAMALE AIRPORT', x: -260, z: -560, length: 240, width: 26 },
-].map(at);
+// Every airport in the world: runway centre, direction and the departures desk
+let MAP_BUILDINGS: BuildingCollider[] | null = null;
+/** Footprints for the close-up map, made once when first needed. */
+const GROUND: Record<string, [number, number, number]> = {
+  ice: [196, 208, 214],
+  tundra: [104, 112, 100],
+  boreal: [42, 74, 58],
+  temperate: [62, 92, 56],
+  mediterranean: [104, 108, 62],
+  steppe: [126, 116, 72],
+  desert: [158, 132, 86],
+  redDesert: [150, 104, 68],
+  savanna: [116, 112, 58],
+  rainforest: [32, 74, 42],
+};
+let groundCanvas: HTMLCanvasElement | null = null;
+/** The world's climate painted once, half a degree to the pixel, to lay under the map. */
+function mapGround(): HTMLCanvasElement {
+  if (groundCanvas) return groundCanvas;
+  const c = document.createElement('canvas');
+  c.width = 720;
+  c.height = 320;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(720, 320);
+  for (let y = 0; y < 320; y++) {
+    for (let x = 0; x < 720; x++) {
+      // wobble the climate zones so that they do not end in straight lines
+      const lat = 85 - y / 2 + Math.sin(x * 0.11 + y * 0.05) * 1.1 + Math.sin(x * 0.31) * 0.6;
+      const lon = -180 + x / 2 + Math.sin(y * 0.13 + x * 0.04) * 1.2;
+      const col = GROUND[biomeAt(lat, lon)] ?? GROUND.temperate;
+      const n = 0.9 + 0.16 * Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 0.5 + Math.sin(x * 0.7 + y * 0.9) * 0.5);
+      const i = (y * 720 + x) * 4;
+      for (let k = 0; k < 3; k++) img.data[i + k] = col[k] * n * 0.82;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return (groundCanvas = c);
+}
+
+const mapBuildings = () => (MAP_BUILDINGS ??= createWorldBuildings());
+
+const AIRPORT_RUNWAYS = allAirports().map((ap) => ({
+  id: ap.id,
+  cityName: ap.city,
+  label: ap.name.toUpperCase(),
+  x: ap.x + Math.sin(ap.heading) * ap.length * 0.5,
+  z: ap.z + Math.cos(ap.heading) * ap.length * 0.5,
+  heading: ap.heading,
+  length: ap.length,
+  width: 45,
+  deskX: ap.deskX,
+  deskZ: ap.deskZ,
+}));
+const AIRPORT_CITY_NAMES = new Set(AIRPORT_RUNWAYS.map((a) => a.cityName));
 
 const MARINA_DOCKS = [
   { id: 'volta-marina', label: 'VOLTA BOAT MARINA', x: 215, z: -30 },
@@ -45,6 +113,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
   onFastTravel,
   onTravelSpace,
   onSetWaypoint,
+  onPlanFlight,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragStateRef = useRef<{
@@ -104,7 +173,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     const q = cityQuery.trim().toLowerCase();
     return cityCatalog.filter((c) => {
       if (atlasRealm === 'earth') {
-        if (filterTab === 'airports' && !c.id.includes('airport')) return false;
+        if (filterTab === 'airports' && !AIRPORT_CITY_NAMES.has(c.name)) return false;
         if (filterTab === 'marinas' && !HARBOR_CITY_IDS.has(c.id)) return false;
         if (filterTab === 'spaceports' && !c.isSpaceport) return false;
         if (filterTab === 'countries' && (c.country ?? 'Ghana') === 'Ghana') return false;
@@ -156,19 +225,28 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       // 1. Real continents over a deep-ocean background
       ctx.fillStyle = '#0a2540';
       ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = '#1f3a2a';
-      ctx.strokeStyle = 'rgba(148, 197, 160, 0.45)';
+      ctx.strokeStyle = 'rgba(214, 226, 200, 0.5)';
       ctx.lineWidth = 1;
+      const relief = mapGround();
+      const coast = new Path2D();
       for (const land of EARTH_LANDMASSES) {
-        ctx.beginPath();
         land.ring.forEach(([lx, lz], k) => {
-          if (k === 0) ctx.moveTo(toMapX(lx), toMapY(lz));
-          else ctx.lineTo(toMapX(lx), toMapY(lz));
+          if (k === 0) coast.moveTo(toMapX(lx), toMapY(lz));
+          else coast.lineTo(toMapX(lx), toMapY(lz));
         });
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        coast.closePath();
       }
+      // Land in its natural colours: forest, savanna, desert, tundra, ice
+      ctx.save();
+      ctx.clip(coast);
+      ctx.fillStyle = '#2f4a33';
+      ctx.fillRect(0, 0, width, height);
+      const gx = toMapX((-180 + 0.197) * 2000);
+      const gy = toMapY((5.556 - 85) * 2000);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(relief, gx, gy, 360 * 2000 * zoom, 160 * 2000 * zoom);
+      ctx.restore();
+      ctx.stroke(coast);
       // Country borders
       ctx.strokeStyle = zoom > 0.002 ? 'rgba(251, 191, 36, 0.55)' : 'rgba(251, 191, 36, 0.3)';
       ctx.lineWidth = zoom > 0.002 ? 1.4 : 0.8;
@@ -259,106 +337,173 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.stroke();
     }
 
-    // 4. City Territory Footprints
+    // 4. Built-up areas
     for (const city of cityCatalog) {
       const cx = toMapX(city.x);
       const cy = toMapY(city.z);
-      if (cx < -80 || cx > width + 80 || cy < -80 || cy > height + 80) continue;
-      ctx.fillStyle = city.isSpaceport
-        ? 'rgba(192, 132, 252, 0.22)'
-        : city.id.includes('airport')
-          ? 'rgba(56, 189, 248, 0.14)'
-          : city.id === 'volta-marina'
-            ? 'rgba(34, 211, 238, 0.15)'
-            : 'rgba(255, 255, 255, 0.06)';
+      const reach = 300 * zoom + 20;
+      if (cx < -reach || cx > width + reach || cy < -reach || cy > height + reach) continue;
+      const plan = atlasRealm === 'earth' ? CITY_PLANS.get(city.id) : undefined;
+      if (plan && zoom > 0.012) {
+        // the town spreads a little beyond its streets
+        ctx.fillStyle = city.isTown ? 'rgba(203, 213, 225, 0.13)' : 'rgba(203, 213, 225, 0.18)';
+        const grow = city.isTown ? 1.45 : 1.95;
+        ctx.beginPath();
+        plan.loop.forEach(([lx, lz], k) => {
+          const px = toMapX(city.x + (lx - city.x) * grow);
+          const py = toMapY(city.z + (lz - city.z) * grow);
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fill();
+        continue;
+      }
+      if (city.isTown) continue;
+      ctx.fillStyle = city.isSpaceport ? 'rgba(192, 132, 252, 0.22)' : 'rgba(255, 255, 255, 0.07)';
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(5, 150 * zoom), 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(4, 150 * zoom), 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 5. Dual-Pass Highway & Street Network
-    const roadList = atlasRealm === 'moon' ? MOON_ROADS : ROAD_SEGMENTS;
+    // 5. Roads: highways from afar, then main streets, then every lane and building up close
     ctx.lineCap = 'round';
-    for (const pass of ['casing', 'core'] as const) {
-      ctx.strokeStyle =
-        atlasRealm === 'moon'
-          ? pass === 'casing'
-            ? '#312e81'
-            : '#a5b4fc'
-          : pass === 'casing'
-            ? '#334155'
-            : '#94a3b8';
-      for (const r of roadList) {
-        const x1 = toMapX(r.x1);
-        const y1 = toMapY(r.z1);
-        const x2 = toMapX(r.x2);
-        const y2 = toMapY(r.z2);
-        if (
-          (x1 < -50 && x2 < -50) ||
-          (x1 > width + 50 && x2 > width + 50) ||
-          (y1 < -50 && y2 < -50) ||
-          (y1 > height + 50 && y2 > height + 50)
-        ) {
-          continue;
+    ctx.lineJoin = 'round';
+    if (atlasRealm === 'earth' && zoom < 0.05) {
+      if (zoom > 0.0022) {
+        const w = Math.max(0.7, Math.min(3.2, zoom * 110));
+        const skip = zoom < 0.006 ? 6 : zoom < 0.015 ? 3 : 1;
+        for (const pass of ['casing', 'core'] as const) {
+          if (pass === 'casing' && zoom < 0.008) continue;
+          ctx.strokeStyle = pass === 'casing' ? '#7c4a12' : zoom < 0.008 ? 'rgba(245, 185, 90, 0.6)' : '#f5b95a';
+          ctx.lineWidth = pass === 'casing' ? w + 1.6 : w;
+          ctx.beginPath();
+          for (const e of HIGHWAY_EDGES) {
+            const p0 = e.pts[0];
+            const p1 = e.pts[e.pts.length - 1];
+            const slack = e.len * 0.5 * zoom;
+            const mx = toMapX((p0[0] + p1[0]) / 2);
+            const my = toMapY((p0[1] + p1[1]) / 2);
+            if (mx < -slack || mx > width + slack || my < -slack || my > height + slack) continue;
+            ctx.moveTo(toMapX(p0[0]), toMapY(p0[1]));
+            for (let k = skip; k < e.pts.length - 1; k += skip) ctx.lineTo(toMapX(e.pts[k][0]), toMapY(e.pts[k][1]));
+            ctx.lineTo(toMapX(p1[0]), toMapY(p1[1]));
+          }
+          ctx.stroke();
         }
-        const baseW = Math.max(1.2, r.width * zoom * 0.85);
-        ctx.lineWidth = pass === 'casing' ? baseW + 1.4 : Math.max(0.8, baseW * 0.56);
+      }
+    }
+    if (atlasRealm === 'moon' || zoom >= 0.02) {
+      const visible = atlasRealm === 'moon' ? MOON_ROADS : roadsWithin(viewCenter.x, viewCenter.z, Math.max(halfX, halfY) / zoom);
+      const classes: Array<{ test: (r: RoadSegment) => boolean; casing: string; core: string; min: number }> =
+        atlasRealm === 'moon'
+          ? [{ test: () => true, casing: '#312e81', core: '#a5b4fc', min: 1.4 }]
+          : [
+              { test: (r) => r.width < 11, casing: '#28323f', core: '#8d9aab', min: 0.6 },
+              { test: (r) => r.width >= 11 && !r.name.endsWith('Highway'), casing: '#28323f', core: '#e2e8f0', min: 1.1 },
+              { test: (r) => zoom >= 0.05 && r.name.endsWith('Highway'), casing: '#7c4a12', core: '#f5b95a', min: 2 },
+            ];
+      if (zoom > 0.16 && atlasRealm === 'earth') {
+        // Building footprints
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.25)';
+        ctx.lineWidth = 0.6;
+        const wx0 = viewCenter.x - halfX / zoom;
+        const wx1 = viewCenter.x + halfX / zoom;
+        const wz0 = viewCenter.z - halfY / zoom;
+        const wz1 = viewCenter.z + halfY / zoom;
         ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
+        for (const b of mapBuildings()) {
+          if (b.maxX < wx0 || b.minX > wx1 || b.maxZ < wz0 || b.minZ > wz1) continue;
+          ctx.rect(toMapX(b.minX), toMapY(b.minZ), (b.maxX - b.minX) * zoom, (b.maxZ - b.minZ) * zoom);
+        }
+        ctx.fill();
         ctx.stroke();
+      }
+      for (const pass of ['casing', 'core'] as const) {
+        for (const c of classes) {
+          ctx.strokeStyle = pass === 'casing' ? c.casing : c.core;
+          const byWidth = new Map<number, RoadSegment[]>();
+          for (const r of visible) {
+            if (!c.test(r)) continue;
+            const list = byWidth.get(r.width);
+            if (list) list.push(r);
+            else byWidth.set(r.width, [r]);
+          }
+          for (const [w, list] of byWidth) {
+            const px = Math.max(c.min, w * zoom * 0.8);
+            ctx.lineWidth = pass === 'casing' ? px + 1.6 : px;
+            ctx.beginPath();
+            for (const r of list) {
+              ctx.moveTo(toMapX(r.x1), toMapY(r.z1));
+              ctx.lineTo(toMapX(r.x2), toMapY(r.z2));
+            }
+            ctx.stroke();
+          }
+        }
       }
     }
 
-    // 6. Airport Runways (Earth only)
+    // 6. Airports (Earth only): runway when close, a plane badge at the departures desk
     for (const ap of atlasRealm === 'earth' ? AIRPORT_RUNWAYS : []) {
-      const rx = toMapX(ap.x);
-      const rz = toMapY(ap.z);
-      if (rx < -120 || rx > width + 120 || rz < -120 || rz > height + 120) continue;
-
-      const rwPx = Math.max(8, ap.width * zoom);
-      const rlPx = Math.max(28, ap.length * zoom);
       const highlighted = filterTab === 'airports';
-
-      // Apron & Runway Tarmac
+      if (zoom < 0.006 && !highlighted) continue;
+      const bx = toMapX(ap.deskX);
+      const by = toMapY(ap.deskZ);
+      if (bx < -160 || bx > width + 160 || by < -160 || by > height + 160) continue;
       ctx.save();
-      ctx.fillStyle = highlighted ? '#0ea5e9' : '#1e293b';
-      ctx.strokeStyle = highlighted ? '#e0f2fe' : '#38bdf8';
-      ctx.lineWidth = highlighted ? 2 : 1.3;
-      ctx.fillRect(rx - rwPx / 2, rz - rlPx / 2, rwPx, rlPx);
-      ctx.strokeRect(rx - rwPx / 2, rz - rlPx / 2, rwPx, rlPx);
-
-      // White dashed runway centerline
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = Math.max(1, rwPx * 0.1);
-      ctx.setLineDash([Math.max(3, rlPx * 0.08), Math.max(3, rlPx * 0.08)]);
-      ctx.beginPath();
-      ctx.moveTo(rx, rz - rlPx * 0.44);
-      ctx.lineTo(rx, rz + rlPx * 0.44);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Plane Emblem Badge
-      ctx.fillStyle = '#0c4a6e';
-      ctx.strokeStyle = '#7dd3fc';
+      if (zoom > 0.02) {
+        const rx = toMapX(ap.x);
+        const rz = toMapY(ap.z);
+        ctx.translate(rx, rz);
+        ctx.rotate(-ap.heading);
+        const rwPx = Math.max(4, ap.width * zoom);
+        const rlPx = Math.max(16, ap.length * zoom);
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-rwPx / 2, -rlPx / 2, rwPx, rlPx);
+        ctx.strokeRect(-rwPx / 2, -rlPx / 2, rwPx, rlPx);
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = Math.max(0.8, rwPx * 0.08);
+        ctx.setLineDash([Math.max(3, rlPx * 0.05), Math.max(3, rlPx * 0.05)]);
+        ctx.beginPath();
+        ctx.moveTo(0, -rlPx * 0.45);
+        ctx.lineTo(0, rlPx * 0.45);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      const r = highlighted || zoom > 0.02 ? 10 : 7;
+      ctx.fillStyle = highlighted ? '#0284c7' : '#0c4a6e';
+      ctx.strokeStyle = '#bae6fd';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(rx, rz, 10, 0, Math.PI * 2);
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      ctx.fillStyle = '#e0f2fe';
+      const k = r / 10;
+      ctx.fillStyle = '#f0f9ff';
       ctx.beginPath();
-      ctx.moveTo(rx, rz - 6);
-      ctx.lineTo(rx + 5, rz + 2);
-      ctx.lineTo(rx + 1.5, rz + 1.5);
-      ctx.lineTo(rx + 2, rz + 5);
-      ctx.lineTo(rx, rz + 3.5);
-      ctx.lineTo(rx - 2, rz + 5);
-      ctx.lineTo(rx - 1.5, rz + 1.5);
-      ctx.lineTo(rx - 5, rz + 2);
+      ctx.moveTo(bx, by - 6 * k);
+      ctx.lineTo(bx + 5 * k, by + 2 * k);
+      ctx.lineTo(bx + 1.5 * k, by + 1.5 * k);
+      ctx.lineTo(bx + 2 * k, by + 5 * k);
+      ctx.lineTo(bx, by + 3.5 * k);
+      ctx.lineTo(bx - 2 * k, by + 5 * k);
+      ctx.lineTo(bx - 1.5 * k, by + 1.5 * k);
+      ctx.lineTo(bx - 5 * k, by + 2 * k);
       ctx.closePath();
       ctx.fill();
+      if (zoom > 0.05) {
+        ctx.font = '600 10px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(2,6,23,0.85)';
+        ctx.strokeText(ap.label, bx, by + r + 12);
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillText(ap.label, bx, by + r + 12);
+      }
       ctx.restore();
     }
 
@@ -501,64 +646,69 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
 
     // 13. City & Landmark Labels (with Spaceport/Airport/Marina highlights)
     ctx.textAlign = 'center';
-    for (let i = 0; i < cityCatalog.length; i++) {
+    // Most important places first; a label is dropped when it would cover another
+    const taken: Array<[number, number, number, number]> = [];
+    const place = (x0: number, y0: number, x1: number, y1: number) => {
+      if (taken.some((t) => x0 < t[2] && x1 > t[0] && y0 < t[3] && y1 > t[1])) return false;
+      taken.push([x0, y0, x1, y1]);
+      return true;
+    };
+    if (atlasRealm === 'earth' && zoom > 0.0016 && zoom < 0.02) {
+      ctx.font = '700 11px Plus Jakarta Sans, sans-serif';
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.72)';
+      for (const c of COUNTRY_LABELS) {
+        if (c.w * zoom < c.name.length * 7) continue;
+        const x = toMapX(c.x);
+        const y = toMapY(c.z);
+        if (x < 0 || x > width || y < 0 || y > height) continue;
+        const tw = ctx.measureText(c.name.toUpperCase()).width / 2 + 4;
+        if (place(x - tw, y - 10, x + tw, y + 4)) ctx.fillText(c.name.toUpperCase(), x, y);
+      }
+    }
+    const rank = (i: number) => {
+      const c = cityCatalog[i];
+      if (i === 0 || c.isSpaceport) return 0;
+      if (c.isTown) return 4;
+      if ((c.country ?? 'Ghana') === 'Ghana' && i >= 9) return 4;
+      return 4 - (c.tier ?? 2);
+    };
+    const order = cityCatalog.map((_, i) => i).sort((p, q) => rank(p) - rank(q));
+    for (const i of order) {
       const city = cityCatalog[i];
       const cx = toMapX(city.x);
       const cy = toMapY(city.z);
       if (cx < -60 || cx > width + 60 || cy < -60 || cy > height + 60) continue;
-      const isAirport = city.id.includes('airport');
-      const isSpaceport = Boolean(city.isSpaceport);
-      const isMarina = city.id === 'volta-marina';
-      const isIntl = atlasRealm === 'earth' && (city.country ?? 'Ghana') !== 'Ghana';
-      const isCore = atlasRealm === 'moon' || i < 9 || isAirport || isMarina || isSpaceport || isIntl;
-
-      if (!isAirport && !isMarina) {
-        ctx.fillStyle = isSpaceport ? '#c084fc' : city.color;
+      const tag = city.id.includes('airport') || city.id === 'volta-marina' || Boolean(city.isSpaceport);
+      const level = atlasRealm === 'moon' ? 0 : rank(i);
+      // small towns appear as you zoom in
+      if (level >= 4 && zoom < 0.007) continue;
+      if (tag && !city.isSpaceport && zoom < 0.03) continue;
+      if (!city.id.includes('airport') && city.id !== 'volta-marina') {
+        ctx.fillStyle = city.isSpaceport ? '#c084fc' : level >= 4 ? 'rgba(226, 232, 240, 0.85)' : city.color;
+        ctx.strokeStyle = 'rgba(7, 16, 28, 0.9)';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(cx, cy, isSpaceport ? 5.2 : isCore ? 4.2 : 3.0, 0, Math.PI * 2);
+        ctx.arc(cx, cy, city.isSpaceport ? 5 : level >= 4 ? 2.4 : level === 1 ? 4.4 : 3.4, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
-
-      const showLabel =
-        atlasRealm === 'moon' ||
-        i === 0 ||
-        isAirport ||
-        isSpaceport ||
-        isMarina ||
-        (isIntl && (zoom >= 0.0045 || (zoom >= 0.0018 && (city as { tier?: number }).tier === 3))) ||
-        (isCore && !isIntl && zoom >= 0.14) ||
-        (!isCore && zoom >= 0.065);
-      if (showLabel) {
-        const text = isIntl && city.country
-          ? `${city.name.toUpperCase()} (${city.country.toUpperCase()})`
-          : city.name.toUpperCase();
-        const labelY = cy - (isAirport || isMarina || isSpaceport ? 15 : 8);
-        ctx.font = isCore
-          ? 'bold 10.5px Plus Jakarta Sans, sans-serif'
-          : '600 9.5px Plus Jakarta Sans, sans-serif';
-        if (isAirport || isMarina || isSpaceport) {
-          const tw = ctx.measureText(text).width + 10;
-          ctx.fillStyle = 'rgba(7, 16, 28, 0.9)';
-          ctx.fillRect(cx - tw / 2, labelY - 10, tw, 13);
-          ctx.strokeStyle = isSpaceport
-            ? 'rgba(192, 132, 252, 0.7)'
-            : isAirport
-              ? 'rgba(56, 189, 248, 0.55)'
-              : 'rgba(34, 211, 238, 0.55)';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(cx - tw / 2, labelY - 10, tw, 13);
-        }
-        ctx.fillStyle = isSpaceport
-          ? '#e9d5ff'
-          : isAirport
-            ? '#bae6fd'
-            : isMarina
-              ? '#a5f3fc'
-              : isCore
-                ? 'rgba(255, 255, 255, 0.96)'
-                : 'rgba(226, 232, 240, 0.85)';
-        ctx.fillText(text, cx, labelY);
+      const show = level === 0 || (level === 1 && zoom >= 0.0018) || (level === 2 && zoom >= 0.003) || (level === 3 && zoom >= 0.005) || zoom >= 0.014;
+      if (!show) continue;
+      const text = tag ? city.name.toUpperCase() : city.name;
+      ctx.font = level >= 4 ? '600 10px Plus Jakarta Sans, sans-serif' : `700 ${level <= 1 ? 13 : 11.5}px Plus Jakarta Sans, sans-serif`;
+      const tw = ctx.measureText(text).width / 2 + 5;
+      const ly = cy - (tag ? 15 : 8);
+      if (!place(cx - tw, ly - 11, cx + tw, ly + 3)) continue;
+      if (tag) {
+        ctx.fillStyle = 'rgba(7, 16, 28, 0.9)';
+        ctx.fillRect(cx - tw, ly - 10, tw * 2, 13);
+      } else {
+        ctx.strokeStyle = 'rgba(7, 16, 28, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(text, cx, ly);
       }
+      ctx.fillStyle = city.isSpaceport ? '#e9d5ff' : tag ? '#bae6fd' : level >= 4 ? 'rgba(226, 232, 240, 0.88)' : '#ffffff';
+      ctx.fillText(text, cx, ly);
     }
 
     // 14. Active GPS Waypoint
@@ -770,7 +920,14 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
     ? Math.round(Math.hypot(hoverWorld.x - hud.minimap.playerX, hoverWorld.z - hud.minimap.playerZ))
     : null;
 
-  const fmtKm = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${m} m`);
+  // Streets are true scale; between cities the map is shrunk (2 km of game per real degree),
+  // so long distances are shown as the real-world figure.
+  const fmtKm = (m: number) =>
+    m >= 4000
+      ? `${Math.round((m / 2000) * 111).toLocaleString()} km`
+      : m >= 1000
+        ? `${(m / 1000).toFixed(1)} km`
+        : `${m} m`;
   const chip = 'px-3 py-2 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer transition-colors';
   const roundBtn =
     'w-11 h-11 rounded-full bg-[#101218]/90 hover:bg-[#1e222e] border border-white/20 text-white flex items-center justify-center cursor-pointer shadow-lg backdrop-blur-sm';
@@ -853,6 +1010,17 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                     >
                       GPS
                     </button>
+                    {onPlanFlight && atlasRealm === 'earth' && (
+                      <button
+                        type="button"
+                        data-testid={`map-fly-${city.id}`}
+                        onClick={() => onPlanFlight(city.id)}
+                        title="Fly there: GPS to the nearest airport, then book a seat"
+                        className="px-2.5 py-1.5 rounded-full bg-sky-400/15 border border-sky-400/60 text-sky-200 text-[11px] font-bold cursor-pointer flex items-center gap-1"
+                      >
+                        <Plane className="w-3 h-3" /> Fly
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onFastTravel(city.id)}
@@ -938,7 +1106,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                 onClick={() => {
                   setFilterTab(tab.id);
                   setPanelOpen(tab.id !== 'all');
-                  if (tab.id === 'airports') focusLocation(480, -30, 0.34);
+                  if (tab.id === 'airports') focusLocation(hud.minimap.playerX, hud.minimap.playerZ, 0.012);
                   else if (tab.id === 'marinas') focusLocation(225, -30, 0.36);
                   else if (tab.id === 'countries') focusLocation(0, 0, MIN_ZOOM_EARTH);
                 }}

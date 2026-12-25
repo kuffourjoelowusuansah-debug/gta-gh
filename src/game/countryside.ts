@@ -10,12 +10,14 @@ import {
   anyBuildingOverlaps,
   cityLookFor,
   distanceToNearestRoadEdge,
+  footprintClearOfRoads,
   groundHeightAt,
   nearestCityCulture,
   reliefInfoAt,
   removeCollidersFromIndex,
   type SpatialIndex,
 } from './worldLogic';
+import { AIRPORT_SITES } from './roadNet';
 import { WildlifeSystem, type Species } from './wildlife';
 
 /**
@@ -432,9 +434,61 @@ function buildHouse(a: Acc, style: HouseStyle, x: number, z: number, ry: number,
       break;
     }
   }
-  const doorX = x + s * (d / 2 + 1.4);
-  const doorZ = z + c * (d / 2 + 1.4);
+  // Outside the front door, which addWindows puts in the middle bay
+  const bays = Math.max(1, Math.floor(w / 3.2));
+  const along = style === 'hut' ? 0 : -w / 2 + (w / bays) * (Math.floor(bays / 2) + 0.5);
+  const doorX = x + c * along + s * (d / 2 + 1.1);
+  const doorZ = z - s * along + c * (d / 2 + 1.1);
   return { minX: x - halfX, maxX: x + halfX, minZ: z - halfZ, maxZ: z + halfZ, h: roofTop - base, doorX, doorZ };
+}
+
+/** Doors, cornices, shopfronts, balconies and roofs that turn a plain block into a street building. */
+function dressBlock(a: Acc, culture: CityCulture, x: number, z: number, hw: number, hd: number, g: number, h: number, wall: number, roof: number, shop: boolean, r: () => number) {
+  const trim = new THREE.Color(wall).lerp(new THREE.Color(0xffffff), 0.4).getHex();
+  const dark = new THREE.Color(wall).multiplyScalar(0.62).getHex();
+  const w = hw * 2;
+  const d = hd * 2;
+  // pavement apron round the building
+  a.add(T_BOX, x, g - 0.4, z, w + 4, 0.48, d + 4, 0, 0xa8a49b);
+  a.add(T_BOX, x, g + 3.1, z, w + 0.4, 0.3, d + 0.4, 0, trim);
+  a.add(T_BOX, x, g + h - 0.35, z, w + 0.7, 0.45, d + 0.7, 0, trim);
+  // ground floor in a darker plaster or glazed shopfronts, with a door on every side
+  a.add(T_BOX, x, g - 0.3, z, w + 0.12, 3.4, d + 0.12, 0, shop ? 0x3a3f45 : dark);
+  const awn = [0xb91c1c, 0x15803d, 0x1d4ed8, 0xca8a04, 0x0f766e][Math.floor(r() * 5)];
+  for (let side = 0; side < 4; side++) {
+    const alongX = side < 2;
+    const sg = side % 2 ? -1 : 1;
+    const span = alongX ? w : d;
+    const face = alongX ? hd : hw;
+    const put = (al: number, y: number, out: number, sw: number, sh: number, t: number, col: number) =>
+      a.add(T_BOX, alongX ? x + al : x + sg * (face + out), g + y, alongX ? z + sg * (face + out) : z + al, alongX ? sw : t, sh, alongX ? t : sw, 0, col);
+    put(0, 0.05, 0.1, 1.9, 2.6, 0.12, trim);
+    put(0, 0.05, 0.16, 1.5, 2.35, 0.1, shop ? 0x5d7284 : DOOR);
+    put(0, 2.75, 0.6, 2.6, 0.12, 1.2, dark);
+    const n = Math.max(2, Math.floor(span / 3.6));
+    for (let i = 0; i < n; i++) {
+      const al = -span / 2 + (span / n) * (i + 0.5);
+      if (Math.abs(al) < 1.9) continue;
+      put(al, shop ? 0.4 : 1, 0.09, shop ? 2.7 : 1.5, shop ? 2 : 1.5, 0.08, shop ? 0x6f8798 : WIN);
+      if (shop) put(al, 2.5, 0.55, 2.9, 0.12, 1.1, awn);
+      // balconies above
+      if (culture !== 'north-america' && r() < 0.5) {
+        for (let y = 6.1; y < h - 2; y += culture === 'europe' ? 6 : 3) {
+          put(al, y, 0.5, 2.6, 0.12, 1, trim);
+          put(al, y + 0.12, 0.97, 2.6, 0.8, 0.06, culture === 'europe' ? 0x2a2d31 : trim);
+        }
+      }
+    }
+  }
+  if (culture === 'europe' || culture === 'latin-america') {
+    a.add(T_PYR, x, g + h + 0.05, z, w + 0.9, culture === 'europe' ? 4.4 : 2.4, d + 0.9, 0, roof);
+    if (culture === 'europe') a.add(T_BOX, x + hw * 0.45, g + h, z, 1.6, 3.6, 0.7, 0, 0x9a6a50);
+  } else {
+    a.add(T_BOX, x, g + h, z + hd, w + 0.4, 0.8, 0.3, 0, trim);
+    a.add(T_BOX, x, g + h, z - hd, w + 0.4, 0.8, 0.3, 0, trim);
+    a.add(T_BOX, x + hw, g + h, z, 0.3, 0.8, d, 0, trim);
+    a.add(T_BOX, x - hw, g + h, z, 0.3, 0.8, d, 0, trim);
+  }
 }
 
 /** A landmark for the middle of a village: church, mosque, pagoda or temple. */
@@ -835,16 +889,49 @@ export class Countryside {
     const ground = new Acc();
     const taken: Placed[] = [];
 
+    const nearCities = WORLD_CITIES.filter((c) => Math.abs(c.x - mx) < 900 && Math.abs(c.z - mz) < 900);
+    const nearAirfields = AIRPORT_SITES.filter((a) => Math.abs((a.x1 + a.x2) / 2 - mx) < 1000 && Math.abs((a.z1 + a.z2) / 2 - mz) < 1000);
     const okSpot = (x: number, z: number, pad: number, roadPad: number) => {
       if (landFactorAt(x, z) < 0.96) return false;
       if (toCoreSource(x, z)) return false;
-      for (const c of WORLD_CITIES) {
+      for (const c of nearCities) {
         if (Math.abs(c.x - x) < CITY_FOOTPRINT_HALF + pad && Math.abs(c.z - z) < CITY_FOOTPRINT_HALF + pad) return false;
+      }
+      for (const a of nearAirfields) {
+        if (x > Math.min(a.x1, a.x2, a.deskX) - 70 - pad && x < Math.max(a.x1, a.x2, a.deskX) + 70 + pad && z > Math.min(a.z1, a.z2, a.deskZ) - 70 - pad && z < Math.max(a.z1, a.z2, a.deskZ) + 70 + pad) return false;
       }
       if (distanceToNearestRoadEdge(x, z) < roadPad) return false;
       if (reliefInfoAt(x, z).canyon > 0.05) return false;
       for (const t of taken) if (x > t.minX - pad && x < t.maxX + pad && z > t.minZ - pad && z < t.maxZ + pad) return false;
       return true;
+    };
+
+    /** A lane along x or z that breaks off at city limits, airfields and the coast. */
+    const lane = (xa: number, za: number, xb: number, zb: number, lift: number, col: number) => {
+      const alongX = xb - xa > zb - za;
+      const from = alongX ? xa : za;
+      const to = alongX ? xb : zb;
+      const clear = (v: number) => {
+        const x = alongX ? v : (xa + xb) / 2;
+        const z = alongX ? (za + zb) / 2 : v;
+        if (landFactorAt(x, z) < 0.96 || toCoreSource(x, z)) return false;
+        for (const c of nearCities) if (Math.abs(c.x - x) < CITY_FOOTPRINT_HALF && Math.abs(c.z - z) < CITY_FOOTPRINT_HALF) return false;
+        for (const a of nearAirfields) {
+          if (x > Math.min(a.x1, a.x2, a.deskX) - 60 && x < Math.max(a.x1, a.x2, a.deskX) + 60 && z > Math.min(a.z1, a.z2, a.deskZ) - 60 && z < Math.max(a.z1, a.z2, a.deskZ) + 60) return false;
+        }
+        return true;
+      };
+      let start = -1;
+      for (let v = from; ; v = Math.min(to, v + 8)) {
+        const ok = clear(v);
+        if (ok && start < 0) start = v;
+        if (start >= 0 && (!ok || v >= to) && v > start) {
+          if (alongX) ground.drape(start, za, v, zb, 8, lift, () => col);
+          else ground.drape(xa, start, xb, v, 8, lift, () => col);
+        }
+        if (!ok) start = -1;
+        if (v >= to) break;
+      }
     };
 
     // ---- inside a city: fill the empty lots with mid-rise blocks in the city's own style
@@ -861,28 +948,43 @@ export class Countryside {
         for (let lz = Math.ceil(z0 / LOTW) * LOTW; lz < z0 + CELL; lz += LOTW) {
           if (Math.abs(lx - sat.x) > CITY_FOOTPRINT_HALF - 8 || Math.abs(lz - sat.z) > CITY_FOOTPRINT_HALF - 8) continue;
           const hr = rngFor(Math.floor(hash2(lx, lz, 53) * 4294967295));
-          if (hr() > Math.min(0.95, look.density + 0.15)) continue;
+          // Towns thin out towards the edge; cities stay dense
+          const reach = Math.max(Math.abs(lx - sat.x), Math.abs(lz - sat.z)) / CITY_FOOTPRINT_HALF;
+          if (hr() > (sat.isTown ? 1.05 - reach * 0.55 : Math.min(0.95, look.density + 0.2))) continue;
           const hw = 7 + hr() * 4;
           const hd = 7 + hr() * 4;
           const bx = lx + (hr() - 0.5) * 3;
           const bz = lz + (hr() - 0.5) * 3;
-          if (distanceToNearestRoadEdge(bx, bz) < Math.max(hw, hd) + 3.5) continue;
+          if (!footprintClearOfRoads(bx, bz, hw, hd, 3)) continue;
           if (anyBuildingOverlaps(index, bx - hw, bx + hw, bz - hd, bz + hd, 3)) continue;
           let clash = false;
           for (const t of taken) if (bx - hw < t.maxX + 2 && bx + hw > t.minX - 2 && bz - hd < t.maxZ + 2 && bz + hd > t.minZ - 2) clash = true;
           if (clash) continue;
+          // Low-rise neighbourhoods: detached houses with gardens instead of blocks
+          if (hr() < (sat.isTown ? 0.35 + reach * 0.6 : look.towerChance < 0.12 ? reach * 0.45 : 0)) {
+            const style = styleFor(culture, biome, false, hr);
+            const placed = buildHouse(build, style, bx, bz, hr() < 0.5 ? 0 : Math.PI, hr, 1);
+            if (footprintClearOfRoads((placed.minX + placed.maxX) / 2, (placed.minZ + placed.maxZ) / 2, (placed.maxX - placed.minX) / 2, (placed.maxZ - placed.minZ) / 2, 1.5)) {
+              taken.push(placed);
+              cell.buildings.push({ id: `cs-${key}-h${lx}_${lz}`, minX: placed.minX, maxX: placed.maxX, minZ: placed.minZ, maxZ: placed.maxZ, height: placed.h + 2, style: 'house', color: 0xffffff, accentColor: 0x333333, culture, doorX: placed.doorX, doorZ: placed.doorZ });
+            }
+            continue;
+          }
           const centre = 1 - Math.min(1, Math.max(Math.abs(bx - sat.x), Math.abs(bz - sat.z)) / CITY_FOOTPRINT_HALF);
           const h = Math.round(look.mid[0] + hr() * (look.mid[1] - look.mid[0]) * (0.6 + centre * 0.6));
           const g = Math.min(groundHeightAt(bx - hw, bz - hd), groundHeightAt(bx + hw, bz + hd), groundHeightAt(bx, bz));
           const wall = walls[Math.floor(hr() * walls.length) % walls.length];
           urban.facadeBox(bx - hw, bz - hd, bx + hw, bz + hd, g - 0.4, g + h, wall, roofs[Math.floor(hr() * 4) % 4]);
+          const groundShop = hr() < 0.35;
+          const roofCol = look.roofs?.[Math.floor(hr() * look.roofs.length)] ?? pal.accents[Math.floor(hr() * pal.accents.length)];
+          dressBlock(build, culture, bx, bz, hw, hd, g, h, wall, roofCol, groundShop, hr);
           // rooftop details: plant rooms, water tanks
-          if (hr() < 0.6) build.add(T_BOX, bx + (hr() - 0.5) * hw, g + h, bz + (hr() - 0.5) * hd, 2.5 + hr() * 2, 1.6, 2 + hr() * 2, 0, 0x9ca3af);
+          if (culture !== 'europe' && hr() < 0.6) build.add(T_BOX, bx + (hr() - 0.5) * hw, g + h, bz + (hr() - 0.5) * hd, 2.5 + hr() * 2, 1.6, 2 + hr() * 2, 0, 0x9ca3af);
           if (sat.culture === 'south-asia' || sat.culture === 'middle-east' || sat.culture === 'west-africa' || sat.culture === 'east-africa') {
             if (hr() < 0.5) build.add(T_CYL, bx - hw * 0.5, g + h, bz - hd * 0.4, 0.7, 1.4, 0.7, 0, 0x1f2937);
           }
           taken.push({ minX: bx - hw, maxX: bx + hw, minZ: bz - hd, maxZ: bz + hd });
-          cell.buildings.push({ id: `cs-${key}-u${lx}_${lz}`, minX: bx - hw, maxX: bx + hw, minZ: bz - hd, maxZ: bz + hd, height: h, style: 'apartment', color: wall, accentColor: 0x333333 });
+          cell.buildings.push({ id: `cs-${key}-u${lx}_${lz}`, minX: bx - hw, maxX: bx + hw, minZ: bz - hd, maxZ: bz + hd, height: h, style: groundShop ? 'shops' : 'apartment', color: wall, accentColor: 0x333333, culture });
         }
       }
     }
@@ -936,6 +1038,9 @@ export class Countryside {
               style: 'house',
               color: 0xffffff,
               accentColor: 0x333333,
+              culture,
+              doorX: placed.doorX,
+              doorZ: placed.doorZ,
             });
             cell.spots.push({ x: placed.doorX, z: sz + side * 3.5, dir: Math.PI / 2 });
             minLot = Math.min(minLot, hx);
@@ -961,7 +1066,7 @@ export class Countryside {
           // the street itself, draped over the hills
           const xa = Math.max(x0, minLot - 12);
           const xb = Math.min(x0 + CELL, maxLot + 12);
-          ground.drape(xa, sz - 3, xb, sz + 3, 8, 0.12, (x, z) => (distanceToNearestRoadEdge(x, z) < 1 ? streetCol : streetCol));
+          lane(xa, sz - 3, xb, sz + 3, 0.12, streetCol);
           for (let px = xa; px < xb; px += 9) cell.spots.push({ x: px, z: sz + (hash2(px, sz) < 0.5 ? -4.2 : 4.2), dir: Math.PI / 2 });
         }
       }
@@ -971,7 +1076,7 @@ export class Countryside {
         let any = false;
         for (const t of taken) if (Math.abs((t.minX + t.maxX) / 2 - sx) < 60) any = true;
         if (!any) continue;
-        ground.drape(sx - 3, z0, sx + 3, z0 + CELL, 8, 0.11, () => streetCol);
+        lane(sx - 3, z0, sx + 3, z0 + CELL, 0.11, streetCol);
       }
       if (villageC && houses > 3) {
         const c = buildVillageCentre(build, culture, villageC.x, villageC.z, lat);

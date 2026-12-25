@@ -84,6 +84,7 @@ interface GameMenuHubProps {
   onFastTravel: (cityId: string) => void;
   onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
   onOpenMap: () => void;
+  onPlanFlight?: () => void;
   onResetProgress?: () => void;
   onSelectWeapon: (weaponId: WeaponId) => void;
   onApplyRespray: (colorHex: number) => void;
@@ -240,6 +241,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onFastTravel,
   onTravelSpace,
   onOpenMap,
+  onPlanFlight,
   onResetProgress,
   onSelectWeapon,
   onApplyRespray,
@@ -454,6 +456,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         hud={hud}
         onResume={onResume}
         onOpenMap={onOpenMap}
+        onPlanFlight={onPlanFlight}
         onRespawn={() => {
           onRespawn();
           onResume();

@@ -6,6 +6,9 @@
 // exactly as big relative to the rest of the world as it really is. Continents come from
 // real (coarse) coastlines.
 
+import { biomeAt } from './biomes';
+import { WORLD_TOWNS } from './worldTowns';
+
 export type CityCulture =
   | 'west-africa'
   | 'north-africa'
@@ -35,6 +38,8 @@ export interface GeoCitySeed {
   color: string;
   description: string;
   isSpaceport?: boolean;
+  /** A smaller regional town (no airport of its own, streamed houses instead of a fixed ring). */
+  isTown?: boolean;
 }
 
 // One true-scale projection for the whole planet: an equirectangular map with Accra
@@ -443,191 +448,65 @@ function placeCities(seeds: GeoCitySeed[]): PlacedGeoCity[] {
   return placed;
 }
 
-export const PLACED_GEO_CITIES: PlacedGeoCity[] = placeCities(GEO_CITIES);
-
 // ---------------------------------------------------------------------------
-// Inter-city highway network
+// Regional towns in every country (worldTowns.ts)
 // ---------------------------------------------------------------------------
 
-export interface GeoRoad {
-  x1: number;
-  z1: number;
-  x2: number;
-  z2: number;
-  name: string;
+// Countries that have towns but none of the big cities above
+const EXTRA_COUNTRY_CULTURE: Record<string, CityCulture> = {
+  Togo: 'west-africa', Gambia: 'west-africa', 'Guinea-Bissau': 'west-africa', 'Equatorial Guinea': 'west-africa', Congo: 'west-africa',
+  'Central African Republic': 'east-africa', Chad: 'north-africa', Burundi: 'east-africa', Eritrea: 'east-africa', Djibouti: 'east-africa',
+  'South Sudan': 'east-africa', Malawi: 'southern-africa', Botswana: 'southern-africa', Lesotho: 'southern-africa', Eswatini: 'southern-africa',
+  Yemen: 'middle-east', Oman: 'middle-east', Kuwait: 'middle-east', Bahrain: 'middle-east', Syria: 'middle-east', Lebanon: 'middle-east',
+  Israel: 'middle-east', Afghanistan: 'middle-east', Turkmenistan: 'middle-east', Tajikistan: 'middle-east', Kyrgyzstan: 'middle-east',
+  Azerbaijan: 'middle-east', Georgia: 'europe', Armenia: 'europe', Bhutan: 'south-asia', 'North Korea': 'east-asia', Laos: 'southeast-asia',
+  'Timor-Leste': 'southeast-asia', Brunei: 'southeast-asia', Luxembourg: 'europe', Estonia: 'europe', Latvia: 'europe', Lithuania: 'europe',
+  Slovakia: 'europe', Slovenia: 'europe', Croatia: 'europe', 'Bosnia and Herzegovina': 'europe', Montenegro: 'europe', Albania: 'europe',
+  'North Macedonia': 'europe', Bulgaria: 'europe', Moldova: 'europe', Cyprus: 'europe', Malta: 'europe', Belarus: 'europe',
+  'El Salvador': 'latin-america', Honduras: 'latin-america', Nicaragua: 'latin-america', Belize: 'latin-america', Haiti: 'latin-america',
+  'Puerto Rico': 'latin-america', 'Trinidad and Tobago': 'latin-america', Bahamas: 'latin-america', Guyana: 'latin-america',
+  Suriname: 'latin-america', 'French Guiana': 'latin-america', 'Solomon Islands': 'oceania', 'New Caledonia': 'oceania',
+  Vanuatu: 'oceania', Samoa: 'oceania',
+};
+const TOWN_COLORS = ['#38bdf8', '#f59e0b', '#22c55e', '#f97316', '#a3e635', '#e879f9', '#2dd4bf', '#facc15'];
+
+const slug = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** Towns take only the free ground: any that would crowd a placed city or hand-built core is left out. */
+function placeTowns(placed: PlacedGeoCity[]): PlacedGeoCity[] {
+  const cultureOf = new Map<string, CityCulture>();
+  for (const c of GEO_CITIES) if (!cultureOf.has(c.country)) cultureOf.set(c.country, c.culture);
+  const ids = new Set(placed.map((c) => c.id));
+  const all = placed.slice();
+  const out: PlacedGeoCity[] = [];
+  WORLD_TOWNS.forEach(([name, country, lat, lon], i) => {
+    const p = geoToWorld(lat, lon);
+    const x = Math.round(p.x);
+    const z = Math.round(p.z);
+    if (all.some((c) => Math.abs(c.x - x) < MIN_CITY_GAP + 40 && Math.abs(c.z - z) < MIN_CITY_GAP + 40)) return;
+    if (CORE_WORLD_BOXES.some((b) => inBox(b, x, z, CITY_FOOTPRINT_HALF + 260))) return;
+    let id = slug(name);
+    if (ids.has(id)) id = `${id}-${slug(country)}`;
+    ids.add(id);
+    const biome = biomeAt(lat, lon);
+    const town: PlacedGeoCity = {
+      id, name, country, lat, lon, x, z,
+      biome: biome === 'rainforest' || biome === 'mediterranean' ? 'coast' : biome === 'temperate' || biome === 'boreal' || biome === 'tundra' || biome === 'ice' ? 'volta' : 'savanna',
+      culture: cultureOf.get(country) ?? EXTRA_COUNTRY_CULTURE[country] ?? 'europe',
+      tier: 1,
+      color: TOWN_COLORS[i % TOWN_COLORS.length],
+      description: `Regional town in ${country}.`,
+      isTown: true,
+    };
+    all.push(town);
+    out.push(town);
+  });
+  return out;
 }
 
-interface NetNode {
-  x: number;
-  z: number;
-  name: string;
-  /** For Ghana border gateways: the only direction the first leg may take. */
-  gateway?: 'east' | 'west' | 'north' | 'south';
-}
-
-/** Axis-aligned leg; returns how many foreign city blocks (or the home region) it would cut through. */
-function legConflicts(
-  x1: number,
-  z1: number,
-  x2: number,
-  z2: number,
-  cities: PlacedGeoCity[],
-): number {
-  const minX = Math.min(x1, x2);
-  const maxX = Math.max(x1, x2);
-  const minZ = Math.min(z1, z2);
-  const maxZ = Math.max(z1, z2);
-  const horizontal = z1 === z2;
-  let n = 0;
-  const pad = CITY_FOOTPRINT_HALF + 20;
-  for (const c of cities) {
-    if (maxX < c.x - pad || minX > c.x + pad || maxZ < c.z - pad || minZ > c.z + pad) continue;
-    // Passing straight through a city's central avenue is fine (that corridor is kept clear)
-    if (horizontal && Math.abs(z1 - c.z) <= 4) continue;
-    if (!horizontal && Math.abs(x1 - c.x) <= 4) continue;
-    n++;
-  }
-  for (const box of CORE_WORLD_BOXES) {
-    const hb = inflate(box, -40);
-    if (!(maxX < hb.minX || minX > hb.maxX || maxZ < hb.minZ || minZ > hb.maxZ)) n += 10;
-  }
-  return n;
-}
-
-/** Add an axis-aligned road, minus any stretch an existing collinear road already covers. */
-function pushWithoutOverlap(roads: GeoRoad[], r: GeoRoad) {
-  const horizontal = r.z1 === r.z2;
-  const lo = horizontal ? Math.min(r.x1, r.x2) : Math.min(r.z1, r.z2);
-  const hi = horizontal ? Math.max(r.x1, r.x2) : Math.max(r.z1, r.z2);
-  const covered: Array<[number, number]> = [];
-  for (const o of roads) {
-    if (horizontal && o.z1 === o.z2 && o.z1 === r.z1) covered.push([Math.min(o.x1, o.x2), Math.max(o.x1, o.x2)]);
-    if (!horizontal && o.x1 === o.x2 && o.x1 === r.x1) covered.push([Math.min(o.z1, o.z2), Math.max(o.z1, o.z2)]);
-  }
-  covered.sort((a, b) => a[0] - b[0]);
-  let cur = lo;
-  const parts: Array<[number, number]> = [];
-  for (const [a, b] of covered) {
-    if (b <= cur) continue;
-    if (a > cur) parts.push([cur, Math.min(a, hi)]);
-    cur = Math.max(cur, b);
-    if (cur >= hi) break;
-  }
-  if (cur < hi) parts.push([cur, hi]);
-  for (const [a, b] of parts) {
-    if (b - a <= 4) continue;
-    roads.push(horizontal ? { x1: a, z1: r.z1, x2: b, z2: r.z1, name: r.name } : { x1: r.x1, z1: a, x2: r.x1, z2: b, name: r.name });
-  }
-}
-
-function buildNetwork(cities: PlacedGeoCity[]): GeoRoad[] {
-  const roads: GeoRoad[] = [];
-  const connected: Array<NetNode & { id?: string }> = [];
-  // Highway exits of the hand-built cores (authoring coordinates; districts are moved).
-  const exits: Array<[number, number, NonNullable<NetNode['gateway']>, CoreDistrict['id'] | null]> = [
-    [-215, 0, 'west', null], [0, -560, 'north', null], [360, -560, 'north', null],
-    [-640, 0, 'west', 'kumasi'], [-215, 0, 'east', 'kumasi'], [-320, -360, 'north', 'kumasi'],
-    [0, -760, 'north', 'tamale'], [0, -290, 'south', 'tamale'],
-    [-520, 440, 'west', 'takoradi'], [-215, 440, 'east', 'takoradi'], [-320, 262, 'north', 'takoradi'],
-  ];
-  for (const [ax, az, gateway, id] of exits) {
-    const d = id ? CORE_DISTRICTS.find((k) => k.id === id)! : null;
-    connected.push({ x: ax + (d ? d.dx : 0), z: az + (d ? d.dz : 0), name: d ? d.name : 'Accra', gateway });
-  }
-
-  const remaining = new Set(cities.map((c) => c.id));
-  const byId = new Map(cities.map((c) => [c.id, c]));
-
-  type Route = { firstHorizontal: boolean; corners: Array<[number, number]> };
-  const routesBetween = (n: NetNode, c: PlacedGeoCity): Route[] => {
-    const mx = Math.round((n.x + c.x) * 0.5);
-    const mz = Math.round((n.z + c.z) * 0.5);
-    return [
-      { firstHorizontal: true, corners: [[c.x, n.z]] },
-      { firstHorizontal: false, corners: [[n.x, c.z]] },
-      { firstHorizontal: true, corners: [[mx, n.z], [mx, c.z]] },
-      { firstHorizontal: false, corners: [[n.x, mz], [c.x, mz]] },
-    ];
-  };
-
-  while (remaining.size > 0) {
-    let best: { city: PlacedGeoCity; from: NetNode & { id?: string }; pts: Array<[number, number]>; cost: number } | null = null;
-    for (const id of remaining) {
-      const c = byId.get(id)!;
-      // Nearest few connected nodes by Manhattan distance
-      const near = connected
-        .map((n) => ({ n, d: Math.abs(n.x - c.x) + Math.abs(n.z - c.z) }))
-        .sort((a, b) => a.d - b.d)
-        .slice(0, 6);
-      for (const { n, d } of near) {
-        if (n.gateway === 'east' && c.x <= n.x + 200) continue;
-        if (n.gateway === 'west' && c.x >= n.x - 200) continue;
-        if (n.gateway === 'north' && c.z >= n.z - 200) continue;
-        if (n.gateway === 'south' && c.z <= n.z + 200) continue;
-        for (const route of routesBetween(n, c)) {
-          if (n.gateway && route.firstHorizontal !== (n.gateway === 'east' || n.gateway === 'west')) continue;
-          const pts: Array<[number, number]> = [[n.x, n.z], ...route.corners, [c.x, c.z]];
-          let conflicts = 0;
-          for (let k = 0; k + 1 < pts.length; k++) {
-            conflicts += legConflicts(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], cities);
-          }
-          const cost = d + (route.corners.length - 1) * 150 + conflicts * 40000;
-          if (!best || cost < best.cost) best = { city: c, from: n, pts, cost };
-        }
-      }
-    }
-    if (!best) {
-      const id = remaining.values().next().value as string;
-      remaining.delete(id);
-      continue;
-    }
-    const { city: c, from: n, pts } = best;
-    const label = `${n.name} – ${c.name} Highway`;
-    for (let k = 0; k + 1 < pts.length; k++) {
-      const [x1, z1] = pts[k];
-      const [x2, z2] = pts[k + 1];
-      if (x1 === x2 && z1 === z2) continue;
-      pushWithoutOverlap(roads, { x1, z1, x2, z2, name: label });
-    }
-    // A city's own avenues now count as a connection point for the next cities
-    connected.push({ x: c.x, z: c.z, name: c.name, id: c.id });
-    remaining.delete(c.id);
-  }
-
-  // Each city's two central avenues run straight through its block (±240 m), giving every
-  // highway a clean way into town even when it arrives from the side.
-  // Only the stretches no highway already covers are added, so roads never overlap.
-  const uncovered = (lo: number, hi: number, covered: Array<[number, number]>): Array<[number, number]> => {
-    const parts: Array<[number, number]> = [];
-    let cur = lo;
-    for (const [a, b] of covered.sort((p, q) => p[0] - q[0])) {
-      if (b <= cur) continue;
-      if (a > cur) parts.push([cur, Math.min(a, hi)]);
-      cur = Math.max(cur, b);
-      if (cur >= hi) break;
-    }
-    if (cur < hi) parts.push([cur, hi]);
-    return parts.filter(([a, b]) => b - a > 4);
-  };
-  const highways = roads.slice();
-  for (const c of cities) {
-    const alongX: Array<[number, number]> = [];
-    const alongZ: Array<[number, number]> = [];
-    for (const r of highways) {
-      if (r.z1 === r.z2 && r.z1 === c.z) alongX.push([Math.min(r.x1, r.x2), Math.max(r.x1, r.x2)]);
-      if (r.x1 === r.x2 && r.x1 === c.x) alongZ.push([Math.min(r.z1, r.z2), Math.max(r.z1, r.z2)]);
-    }
-    for (const [a, b] of uncovered(c.x - 240, c.x + 240, alongX)) {
-      roads.push({ x1: a, z1: c.z, x2: b, z2: c.z, name: `${c.name} Main Street` });
-    }
-    for (const [a, b] of uncovered(c.z - 240, c.z + 240, alongZ)) {
-      roads.push({ x1: c.x, z1: a, x2: c.x, z2: b, name: `${c.name} Central Avenue` });
-    }
-  }
-  return roads;
-}
-
-export const GEO_HIGHWAYS: GeoRoad[] = buildNetwork(PLACED_GEO_CITIES);
+const PLACED_MAIN: PlacedGeoCity[] = placeCities(GEO_CITIES);
+export const PLACED_GEO_CITIES: PlacedGeoCity[] = [...PLACED_MAIN, ...placeTowns(PLACED_MAIN)];
 
 // ---------------------------------------------------------------------------
 // Continents (coarse real coastlines, [lon, lat]) for the atlas and minimap

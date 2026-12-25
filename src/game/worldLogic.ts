@@ -19,7 +19,6 @@ import {
   CITY_FOOTPRINT_HALF,
   CORE_DISTRICTS,
   CORE_WORLD_BOXES,
-  GEO_HIGHWAYS,
   GHANA_TOWN_IDS,
   HOME_REGION_BOX,
   PLACED_GEO_CITIES,
@@ -29,6 +28,7 @@ import {
   relocateCorePoint,
   toCoreSource,
 } from './earthGeo';
+import { AIRPORT_SITES, CITY_PLANS, NETWORK_ROADS, highwayRoute } from './roadNet';
 import type { CityCulture } from './earthGeo';
 
 // Open World Coordinate System (meters)
@@ -49,6 +49,7 @@ interface SatelliteCitySeed {
   z: number;
   description: string;
   isSpaceport?: boolean;
+  isTown?: boolean;
   culture?: CityCulture;
   tier?: 1 | 2 | 3;
 }
@@ -147,6 +148,7 @@ const INTERNATIONAL_CITIES: SatelliteCitySeed[] = PLACED_GEO_CITIES.filter((c) =
   z: c.z,
   description: c.description,
   isSpaceport: c.isSpaceport,
+  isTown: c.isTown,
   culture: c.culture,
   tier: c.tier,
 }));
@@ -236,6 +238,8 @@ const AUTHORED_WORLD_CITIES: CityTeleportTarget[] = [
     heading: 0,
     description: c.description,
     isSpaceport: c.isSpaceport,
+    isTown: c.isTown,
+    tier: c.tier,
   })),
   {
     id: 'manhyia',
@@ -757,31 +761,18 @@ const CORE_EXIT_LINKS: RoadSegment[] = [
 export const ROAD_SEGMENTS: RoadSegment[] = [
   ...splitAuthoredCoreRoads(AUTHORED_CORE_ROADS),
   ...CORE_EXIT_LINKS,
-  // 7. Local Neighborhood Loops across all Ghana + International Cities
-  ...ALL_SATELLITE_CITIES.flatMap((c) => [
-    { x1: c.x - 210, z1: c.z - 115, x2: c.x + 210, z2: c.z - 115, width: 12, lanes: 2, name: `${c.name} North Ave` },
-    { x1: c.x - 210, z1: c.z + 115, x2: c.x + 210, z2: c.z + 115, width: 12, lanes: 2, name: `${c.name} South Ave` },
-    { x1: c.x - 115, z1: c.z - 210, x2: c.x - 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} West St` },
-    { x1: c.x + 115, z1: c.z - 210, x2: c.x + 115, z2: c.z + 210, width: 12, lanes: 2, name: `${c.name} East St` },
-  ]),
-
-  // 9. Real-geography international highway network & city main streets (earthGeo.ts)
-  ...GEO_HIGHWAYS.map((r) => ({
-    x1: r.x1,
-    z1: r.z1,
-    x2: r.x2,
-    z2: r.z2,
-    width: r.name.endsWith('Highway') ? 16 : 14,
-    lanes: 2,
-    name: r.name,
-  })),
+  // 7. Every city's own street plan (roadNet.ts)
+  ...[...CITY_PLANS.values()].flatMap((p) => p.streets),
+  // 8. City main streets, airport roads and the curving highways between cities
+  ...NETWORK_ROADS,
 ];
 
 // Bucketed road index (500 m cells) so "is this point on any road?" stays cheap across 1,000+ segments.
 const ROAD_CELL = 500;
 const roadCells = new Map<string, RoadSegment[]>();
 for (const seg of ROAD_SEGMENTS) {
-  const pad = seg.width;
+  // Highways shape the land up to 260 m away, streets only their own kerb
+  const pad = seg.name.endsWith('Highway') ? 270 : 60;
   const c0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / ROAD_CELL);
   const c1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / ROAD_CELL);
   const r0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / ROAD_CELL);
@@ -799,6 +790,37 @@ for (const seg of ROAD_SEGMENTS) {
 /** Road segments whose padded bounds may touch this point. */
 export function roadSegmentsNear(x: number, z: number): RoadSegment[] {
   return roadCells.get(`${Math.floor(x / ROAD_CELL)},${Math.floor(z / ROAD_CELL)}`) ?? [];
+}
+
+/** Every road segment within r metres (by its bounds). */
+export function roadsWithin(x: number, z: number, r: number): RoadSegment[] {
+  const out = new Set<RoadSegment>();
+  for (let c = Math.floor((x - r) / ROAD_CELL); c <= Math.floor((x + r) / ROAD_CELL); c++) {
+    for (let k = Math.floor((z - r) / ROAD_CELL); k <= Math.floor((z + r) / ROAD_CELL); k++) {
+      for (const s of roadCells.get(`${c},${k}`) ?? []) {
+        if (Math.max(s.x1, s.x2) < x - r || Math.min(s.x1, s.x2) > x + r || Math.max(s.z1, s.z2) < z - r || Math.min(s.z1, s.z2) > z + r) continue;
+        out.add(s);
+      }
+    }
+  }
+  return [...out];
+}
+
+/** True when a building footprint (plus a pavement) stays off every road. */
+export function footprintClearOfRoads(x: number, z: number, hx: number, hz: number, pad = 3.2): boolean {
+  for (const s of roadSegmentsNear(x, z)) {
+    const m = s.width * 0.5 + pad;
+    if (Math.max(s.x1, s.x2) + m < x - hx || Math.min(s.x1, s.x2) - m > x + hx || Math.max(s.z1, s.z2) + m < z - hz || Math.min(s.z1, s.z2) - m > z + hz) continue;
+    if (s.x1 === s.x2 || s.z1 === s.z2) return false;
+    // Separating axis across the slanted road: does the box reach into its strip?
+    const dx = s.x2 - s.x1;
+    const dz = s.z2 - s.z1;
+    const l = Math.hypot(dx, dz) || 1;
+    const nx = -dz / l;
+    const nz = dx / l;
+    if (Math.abs((x - s.x1) * nx + (z - s.z1) * nz) <= m + Math.abs(nx) * hx + Math.abs(nz) * hz) return false;
+  }
+  return true;
 }
 
 /** Distance (m) from the point to the nearest road edge in its cell, or Infinity. */
@@ -926,18 +948,18 @@ const BASE_LOOKS: Record<CityCulture, CityLook> = {
   'east-africa': { density: 0.66, towerChance: 0.14, tower: [36, 80], mid: [6, 20], midStyles: ['house', 'apartment', 'shops', 'house'], lotHalf: [12, 17], glass: [0x1e3a5f, 0x334155], glassTrim: 0x7dd3fc },
   'southern-africa': { density: 0.6, towerChance: 0.16, tower: [40, 95], mid: [6, 16], midStyles: ['house', 'villa', 'shops', 'apartment'], lotHalf: [13, 18], glass: [0x334155, 0x475569], glassTrim: 0x93c5fd },
   europe: { density: 0.95, towerChance: 0.03, tower: [40, 90], mid: [14, 24], midStyles: ['apartment', 'townhouse', 'shops', 'apartment'], lotHalf: [16, 19], glass: [0x52606d, 0x3f4a55], glassTrim: 0xcbd5e1 },
-  'north-america': { density: 0.8, towerChance: 0.4, tower: [60, 150], mid: [10, 30], midStyles: ['apartment', 'shops', 'modern', 'house'], lotHalf: [14, 19], glass: [0x1e3a5f, 0x334155, 0x0f2a44], glassTrim: 0x60a5fa },
+  'north-america': { density: 0.8, towerChance: 0.4, tower: [60, 150], mid: [10, 30], midStyles: ['apartment', 'shops', 'skyscraper', 'house'], lotHalf: [14, 19], glass: [0x1e3a5f, 0x334155, 0x0f2a44], glassTrim: 0x60a5fa },
   'latin-america': { density: 0.92, towerChance: 0.1, tower: [36, 80], mid: [6, 15], midStyles: ['townhouse', 'house', 'shops', 'apartment'], lotHalf: [11, 16], glass: [0x334155, 0x475569], glassTrim: 0x5eead4 },
   'middle-east': { density: 0.7, towerChance: 0.22, tower: [60, 160], mid: [7, 16], midStyles: ['villa', 'apartment', 'shops', 'villa'], lotHalf: [14, 19], glass: [0x6b5b3e, 0x3f4f5f, 0x8a7350], glassTrim: 0xfcd34d },
   'south-asia': { density: 0.95, towerChance: 0.1, tower: [40, 90], mid: [10, 26], midStyles: ['apartment', 'shops', 'apartment', 'townhouse'], lotHalf: [12, 16], glass: [0x334155, 0x1f2937], glassTrim: 0x34d399 },
-  'east-asia': { density: 0.95, towerChance: 0.45, tower: [55, 140], mid: [18, 40], midStyles: ['apartment', 'modern', 'shops', 'apartment'], lotHalf: [13, 18], glass: [0x23394d, 0x2f4858, 0x1f3b4d], glassTrim: 0x67e8f9 },
-  'southeast-asia': { density: 0.9, towerChance: 0.32, tower: [50, 130], mid: [12, 30], midStyles: ['apartment', 'shops', 'modern', 'townhouse'], lotHalf: [13, 17], glass: [0x1f3b4d, 0x22424f], glassTrim: 0x5eead4 },
+  'east-asia': { density: 0.95, towerChance: 0.45, tower: [55, 140], mid: [18, 40], midStyles: ['apartment', 'skyscraper', 'shops', 'apartment'], lotHalf: [13, 18], glass: [0x23394d, 0x2f4858, 0x1f3b4d], glassTrim: 0x67e8f9 },
+  'southeast-asia': { density: 0.9, towerChance: 0.32, tower: [50, 130], mid: [12, 30], midStyles: ['apartment', 'shops', 'skyscraper', 'townhouse'], lotHalf: [13, 17], glass: [0x1f3b4d, 0x22424f], glassTrim: 0x5eead4 },
   oceania: { density: 0.7, towerChance: 0.28, tower: [50, 120], mid: [7, 18], midStyles: ['house', 'apartment', 'shops', 'house'], lotHalf: [14, 19], glass: [0x1e3a5f, 0x334155], glassTrim: 0x7dd3fc },
 };
 
 // Cities with a skyline everyone knows
 const CITY_LOOK_OVERRIDES: Record<string, Partial<CityLook>> = {
-  'new-york': { density: 1, towerChance: 0.9, tower: [90, 220], mid: [24, 50], midStyles: ['apartment', 'artdeco', 'modern'], glass: [0x23344a, 0x3a4a5c, 0x4a5568] },
+  'new-york': { density: 1, towerChance: 0.9, tower: [90, 220], mid: [24, 50], midStyles: ['apartment', 'artdeco', 'skyscraper'], glass: [0x23344a, 0x3a4a5c, 0x4a5568] },
   chicago: { density: 0.95, towerChance: 0.7, tower: [80, 190], mid: [18, 40] },
   toronto: { towerChance: 0.6, tower: [70, 150] },
   'hong-kong': { density: 1, towerChance: 0.9, tower: [90, 200], mid: [40, 70], lotHalf: [10, 14] },
@@ -1791,6 +1813,15 @@ function authored_createWorldBuildings(): BuildingCollider[] {
     }
   }
 
+  /** Largest square house plot at this spot that keeps off the streets, or 0 when there is no room. */
+  const plotHalf = (x: number, z: number, want: number): number => {
+    for (const k of [1, 0.82, 0.66, 0.5]) {
+      const h = want * k;
+      if (h >= Math.min(9, want * 0.8) && footprintClearOfRoads(x, z, h, h)) return h;
+    }
+    return 0;
+  };
+
   const addTownRing = (city: SatelliteCitySeed, idx: number) => {
     const culture: CityCulture = city.culture ?? 'west-africa';
     const tier = city.tier ?? 1;
@@ -1859,6 +1890,11 @@ function authored_createWorldBuildings(): BuildingCollider[] {
         }
       }
 
+      if (style === 'house') half = 8 + (h % 3);
+      else if (style === 'villa') half = 11 + (h % 3);
+      else half = Math.min(half, 20);
+      half = plotHalf(bx, bz, half);
+      if (!half) return;
       addB({
         id: `${city.id}-ring-${si}`,
         minX: bx - half,
@@ -1871,6 +1907,7 @@ function authored_createWorldBuildings(): BuildingCollider[] {
         color: style === 'skyscraper' ? ringLook.glass[si % ringLook.glass.length] : wall,
         accentColor: style === 'skyscraper' ? ringLook.glassTrim : accent,
         label,
+        culture,
       });
     });
   };
@@ -1894,9 +1931,11 @@ function authored_createWorldBuildings(): BuildingCollider[] {
       const jitterX = (rand01(seed + li * 31) - 0.5) * 4;
       const jitterZ = (rand01(seed + li * 37) - 0.5) * 4;
       // Lots sit between roads: never wider than 17 m from their centre
-      const half = Math.min(17, look.lotHalf[0] + rand01(seed + li * 41) * (look.lotHalf[1] - look.lotHalf[0]));
+      let half = Math.min(17, look.lotHalf[0] + rand01(seed + li * 41) * (look.lotHalf[1] - look.lotHalf[0]));
       const bx = city.x + lot.ox + jitterX;
       const bz = city.z + lot.oz + jitterZ;
+      half = plotHalf(bx, bz, half);
+      if (!half) return;
       let style: BuildingCollider['style'];
       let height: number;
       let color: number;
@@ -1914,7 +1953,9 @@ function authored_createWorldBuildings(): BuildingCollider[] {
         if (style === 'house' || style === 'villa') height = Math.min(height, 9);
         color = look.walls ? look.walls[(li + idx) % look.walls.length] : pal.walls[(li + idx) % pal.walls.length];
         accent = look.roofs ? look.roofs[li % look.roofs.length] : pal.accents[li % pal.accents.length];
-        label = style === 'shops' ? `${city.name} Shops` : style === 'house' || style === 'villa' ? `${city.name} Residence` : `${city.name} Apartments`;
+        if (style === 'house') half = Math.min(half, 9);
+        else if (style === 'villa') half = Math.min(half, 12);
+        label = style === 'skyscraper' ? `${city.name} Offices` : style === 'shops' ? `${city.name} Shops` : style === 'house' || style === 'villa' ? `${city.name} Residence` : `${city.name} Apartments`;
       }
       addB({
         id: `${city.id}-blk-${li}`,
@@ -1928,6 +1969,7 @@ function authored_createWorldBuildings(): BuildingCollider[] {
         color,
         accentColor: accent,
         label,
+        culture: city.culture,
       });
     });
   };
@@ -2015,7 +2057,8 @@ function authored_createWorldBuildings(): BuildingCollider[] {
       style: 'diner',
       color: 0xfef3c7,
       accentColor: 0x16a34a,
-      label: `${city.name} Heritage Restaurant`,
+      label: `${city.name} Restaurant`,
+      culture: city.culture,
       enterable: true,
       shopType: 'chopbar',
       doorX: cx - 16,
@@ -2034,10 +2077,10 @@ function authored_createWorldBuildings(): BuildingCollider[] {
       color: useBank ? 0x3b4d63 : 0xfde68a,
       accentColor: useBank ? 0xf59e0b : 0xef4444,
       label: useBank ? `${city.name} Commercial Bank` : useArmory ? `${city.name} Tactical Post` : `${city.name} Civic Plaza`,
+      culture: city.culture,
       enterable: useBank || useArmory,
       shopType: useBank ? 'bank' : useArmory ? 'armory' : undefined,
-      doorX: cx - 16,
-      doorZ: cz - 54,
+      ...(useBank || useArmory ? { doorX: cx - 16, doorZ: cz - 54 } : {}),
     });
 
     // 3. Real-world landmark (Eiffel Tower, Big Ben, ...) or Central Market Hall / Skyscraper
@@ -2069,7 +2112,11 @@ function authored_createWorldBuildings(): BuildingCollider[] {
       color: idx % 2 === 0 && !city.country ? 0xc2410c : 0x475569,
       accentColor: 0xfacc15,
       label: `${city.name} Central Plaza`,
+      culture: city.culture,
     });
+
+    // Small towns stop here: their houses are streamed in along the lanes (countryside.ts)
+    if (city.isTown) return;
 
     // 4. Dense blocks between the avenues, shaped by the city's real skyline (see cityLookFor)
     addCityInfill(city, idx);
@@ -2096,6 +2143,30 @@ function authored_createWorldBuildings(): BuildingCollider[] {
   return buildings;
 }
 
+/** Evenly spread places on the pavement beside a city's streets (trees, lamps, benches). */
+export function kerbSpots(cityId: string, every: number, max: number, phase: number): Array<[number, number]> {
+  const plan = CITY_PLANS.get(cityId);
+  if (!plan) return [];
+  const all: Array<[number, number]> = [];
+  let run = every * (0.4 + phase * 0.5);
+  let side = 1;
+  for (const s of plan.streets) {
+    const l = Math.hypot(s.x2 - s.x1, s.z2 - s.z1);
+    const nx = -(s.z2 - s.z1) / (l || 1);
+    const nz = (s.x2 - s.x1) / (l || 1);
+    for (; run < l; run += every) {
+      side = -side;
+      const o = (s.width * 0.5 + 1.5) * side;
+      const x = s.x1 + ((s.x2 - s.x1) * run) / l + nx * o;
+      const z = s.z1 + ((s.z2 - s.z1) * run) / l + nz * o;
+      if (distanceToNearestRoadEdge(x, z) > 1.1) all.push([x, z]);
+    }
+    run -= l;
+  }
+  if (all.length <= max) return all;
+  return Array.from({ length: max }, (_, i) => all[Math.floor((i * all.length) / max)]);
+}
+
 function authored_createWorldProps(): PropCollider[] {
   const props: PropCollider[] = [];
   let pid = 0;
@@ -2106,15 +2177,7 @@ function authored_createWorldProps(): PropCollider[] {
     if (x >= -605 && x <= -515 && z >= 60 && z <= 450) return false;
     if (x >= -305 && x <= -215 && z >= -720 && z <= -300) return false;
 
-    for (const r of ROAD_SEGMENTS) {
-      const margin = r.width * 0.5 + 3.2;
-      if (r.x1 === r.x2) {
-        if (Math.abs(x - r.x1) < margin && z >= Math.min(r.z1, r.z2) - 4 && z <= Math.max(r.z1, r.z2) + 4) return false;
-      } else if (r.z1 === r.z2) {
-        if (Math.abs(z - r.z1) < margin && x >= Math.min(r.x1, r.x2) - 4 && x <= Math.max(r.x1, r.x2) + 4) return false;
-      }
-    }
-    return true;
+    return distanceToNearestRoadEdge(x, z) > 3.2;
   };
 
   // Accra & Kumasi Tropical Boulevard Palms
@@ -2204,16 +2267,11 @@ function authored_createWorldProps(): PropCollider[] {
     const kioskName = !city.country || city.culture === 'west-africa' ? 'MoMo Kiosk' : 'News Kiosk';
     props.push({ id: `kiosk-${pid++}`, x: city.x - 14, z: city.z - 16, radius: 0.85, height: 2.5, kind: 'kiosk', label: `${city.name} ${kioskName}` });
 
-    const treeOffsets: Array<[number, number]> = [
-      [-95, -95], [95, -95], [-95, 95], [95, 95],
-      [-196, 40], [196, -40], [40, -196], [-40, 196],
-      [-150, -150], [150, -150], [-150, 150], [150, 150],
-    ];
-    for (const [ox, oz] of treeOffsets) {
+    for (const spot of kerbSpots(city.id, 34, 12, 0)) {
       props.push({
         id: `tree-${pid++}`,
-        x: city.x + ox,
-        z: city.z + oz,
+        x: spot[0],
+        z: spot[1],
         radius: treeKind === 'baobab' ? 1.0 : 0.55,
         height: treeKind === 'baobab' ? 9.2 : 7.8,
         kind: treeKind,
@@ -2353,19 +2411,7 @@ function authored_createInitialVehicles(): VehicleState[] {
 }
 
 export function isOnRoad(x: number, z: number): boolean {
-  for (const r of ROAD_SEGMENTS) {
-    const halfW = r.width * 0.5;
-    if (r.x1 === r.x2) {
-      if (Math.abs(x - r.x1) <= halfW && z >= Math.min(r.z1, r.z2) && z <= Math.max(r.z1, r.z2)) {
-        return true;
-      }
-    } else if (r.z1 === r.z2) {
-      if (Math.abs(z - r.z1) <= halfW && x >= Math.min(r.x1, r.x2) && x <= Math.max(r.x1, r.x2)) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return distanceToNearestRoadEdge(x, z) <= 0;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -2685,6 +2731,9 @@ export interface SpatialIndex {
 function cellKey(cx: number, cz: number): number {
   return (cx + 4096) * 8192 + (cz + 4096);
 }
+
+/** The buildings registered in one index cell. */
+export const buildingsInCell = (index: SpatialIndex, cx: number, cz: number): BuildingCollider[] => index.buildingCells.get(cellKey(cx, cz)) ?? [];
 
 const spatialCache = new WeakMap<BuildingCollider[], SpatialIndex>();
 
@@ -3550,13 +3599,18 @@ export function computeStreetRouteWaypoints(
   const dist = Math.hypot(targetX - startX, targetZ - startZ);
   if (dist < 6) return [{ x: targetX, z: targetZ }];
 
+  // Between towns: follow the highways
+  if (dist > 700) {
+    const route = highwayRoute(startX, startZ, targetX, targetZ);
+    if (route && route.length) return [{ x: startX, z: startZ }, ...route, { x: targetX, z: targetZ }];
+  }
+
   let bestStartPt = { x: startX, z: startZ };
   let bestStartDist = 999;
   let bestTargetPt = { x: targetX, z: targetZ };
   let bestTargetDist = 999;
 
-  for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
-    const r = ROAD_SEGMENTS[i];
+  for (const r of new Set([...roadsWithin(startX, startZ, 170), ...roadsWithin(targetX, targetZ, 170)])) {
     const dx = r.x2 - r.x1;
     const dz = r.z2 - r.z1;
     const lenSq = dx * dx + dz * dz || 1;
@@ -4184,11 +4238,43 @@ function carveAt(x: number, z: number): number {
   return h;
 }
 
+// Ground stays level under towns and airfields and rises gradually beyond them, so a mountain town
+// sits in a valley instead of behind a cliff.
+const FLAT_CELL = 1000;
+const flatCells = new Map<string, Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>>();
+{
+  const put = (minX: number, maxX: number, minZ: number, maxZ: number) => {
+    const b = { minX, maxX, minZ, maxZ };
+    for (let c = Math.floor((minX - 330) / FLAT_CELL); c <= Math.floor((maxX + 330) / FLAT_CELL); c++) {
+      for (let r = Math.floor((minZ - 330) / FLAT_CELL); r <= Math.floor((maxZ + 330) / FLAT_CELL); r++) {
+        const k = `${c},${r}`;
+        const list = flatCells.get(k);
+        if (list) list.push(b);
+        else flatCells.set(k, [b]);
+      }
+    }
+  };
+  const h = CITY_FOOTPRINT_HALF;
+  for (const c of ALL_SATELLITE_CITIES) put(c.x - h, c.x + h, c.z - h, c.z + h);
+  for (const a of AIRPORT_SITES) {
+    put(Math.min(a.x1, a.x2, a.deskX) - 45, Math.max(a.x1, a.x2, a.deskX) + 45, Math.min(a.z1, a.z2, a.deskZ) - 45, Math.max(a.z1, a.z2, a.deskZ) + 45);
+  }
+}
+function flatSiteGapAt(x: number, z: number): number {
+  let best = Infinity;
+  for (const b of flatCells.get(`${Math.floor(x / FLAT_CELL)},${Math.floor(z / FLAT_CELL)}`) ?? []) {
+    const d = Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 /** Rolling countryside and real mountain ranges; flat under roads, towns and along coasts. */
 function worldTerrainHeightAt(x: number, z: number): number {
-  if (cityBlockAt(x, z, CITY_FOOTPRINT_HALF + 40)) return 0.14;
+  const town = flatSiteGapAt(x, z);
+  if (town <= 40) return 0.14;
   const gap = distanceToNearestRoadEdge(x, z);
-  const flat = smoothstep(5, 42, gap);
+  const flat = smoothstep(5, 42, gap) * smoothstep(40, 330, town);
   if (flat <= 0) return 0.14;
   const land = landFactorAt(x, z);
   const inland = smoothstep(0.72, 1, land);

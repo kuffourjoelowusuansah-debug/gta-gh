@@ -5,10 +5,12 @@ import { airportById, allAirports, flightKm, flightPrice } from '../game/airline
 /** Departures desk: pick a city anywhere in the world and buy an economy ticket. */
 export const FlightBookingModal: React.FC<{
   airportId: string;
+  /** A destination chosen earlier on the map, shown first. */
+  destId?: string | null;
   cash: number;
   onBook: (destId: string) => string | null;
   onClose: () => void;
-}> = ({ airportId, cash, onBook, onClose }) => {
+}> = ({ airportId, destId, cash, onBook, onClose }) => {
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
   const from = airportById(airportId);
@@ -20,6 +22,7 @@ export const FlightBookingModal: React.FC<{
       .sort((x, y) => x.km - y.km);
   }, [from]);
   if (!from) return null;
+  const picked = destId ? list.find((r) => r.a.id === destId) ?? null : null;
   const needle = q.trim().toLowerCase();
   const shown = needle
     ? list.filter(({ a }) => a.city.toLowerCase().includes(needle) || a.country.toLowerCase().includes(needle))
@@ -59,6 +62,29 @@ export const FlightBookingModal: React.FC<{
             <div className="font-mono-tabular text-emerald-300 font-bold">₵{cash.toLocaleString()}</div>
           </div>
         </div>
+        {picked && !needle && (
+          <div className="mx-5 mb-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-4 py-3 flex items-center gap-3">
+            <Plane className="w-5 h-5 text-sky-300 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] tracking-[0.25em] text-sky-300 font-semibold">YOUR TRIP</div>
+              <div className="text-white font-semibold truncate">
+                {picked.a.city} <span className="text-white/50 font-normal">· {picked.a.country}</span>
+              </div>
+              <div className="text-[11px] text-white/60">
+                {picked.km.toLocaleString()} km · {hours(picked.km)} · ₵{picked.price.toLocaleString()}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="book-picked-flight"
+              disabled={cash < picked.price}
+              onClick={() => setError(onBook(picked.a.id))}
+              className="px-4 py-2 rounded-full bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-[#06121f] font-bold text-sm cursor-pointer shrink-0"
+            >
+              Book seat
+            </button>
+          </div>
+        )}
         {error && <div className="mx-5 mb-2 rounded-lg bg-rose-500/15 border border-rose-400/40 px-3 py-2 text-sm text-rose-200">{error}</div>}
         <div className="flex-1 overflow-y-auto px-3 pb-3">
           {shown.map(({ a, km, price }) => {

@@ -27,7 +27,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { HudSnapshot, TimeOfDay, WeaponId, WorldRealm } from '../game/types';
-import { MOON_ROADS, ROAD_SEGMENTS, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
+import { MOON_ROADS, roadsWithin, WEAPON_ORDER, WEAPON_SPECS } from '../game/worldLogic';
 import { EARTH_LANDMASSES, HOME_REGION_BOX } from '../game/earthGeo';
 
 export type TouchModePref = 'auto' | 'gamepad' | 'on' | 'off';
@@ -152,7 +152,7 @@ const MinimapRadar: React.FC<{
       ctx.fillRect(toMapX(18), toMapY(-9), 6 * scale, 18 * scale);
     }
 
-    const roads = realm === 'moon' ? MOON_ROADS : realm === 'earth' ? ROAD_SEGMENTS : [];
+    const roads = realm === 'moon' ? MOON_ROADS : realm === 'earth' ? roadsWithin(minimap.playerX, minimap.playerZ, 420) : [];
     ctx.strokeStyle = realm === 'moon' ? '#94a3b8' : '#64748b';
     ctx.lineCap = 'round';
     for (const r of roads) {
@@ -926,8 +926,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         <div
           className={`absolute left-1/2 -translate-x-1/2 pointer-events-auto px-3 py-2 rounded-xl bg-[#101218]/95 border border-amber-400/55 shadow-2xl flex flex-col items-center gap-1.5 ${
             showTouchControls
-              ? 'bottom-[138px] landscape:bottom-3.5 max-w-[92vw] landscape:max-w-[270px]'
-              : 'bottom-20 max-w-[92vw]'
+              ? 'bottom-[138px] landscape:bottom-3.5 max-w-[92vw] landscape:max-w-[270px] landscape:left-[42.5%]'
+              : 'bottom-3 max-w-[92vw]'
           }`}
         >
           <div className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-amber-300 text-center">
@@ -938,7 +938,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   ? `${hud.interior.label} · Stop Guard & Crack Steel Vault`
                   : `${hud.interior.label} · Walk to Red Ring & Press [E]`
               : hud.interior.shopType === 'chopbar'
-                ? `${hud.interior.label} · Eat Jollof or Relax in Lounge`
+                ? `${hud.interior.label} · Eat or relax`
                 : hud.interior.shopType === 'church'
                   ? `${hud.interior.label} · Pray, Sanctuary Blessings & Peace`
                   : `${hud.interior.label}`}
@@ -951,7 +951,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {hud.interior.activeActivity === 'cracking'
                     ? 'Drilling Vault...'
                     : hud.interior.activeActivity === 'eating'
-                      ? 'Eating Jollof...'
+                      ? 'Eating...'
                       : 'Relaxing...'}
                 </span>
                 <span className="font-mono-tabular">{Math.round(hud.interior.activityProgress * 100)}%</span>
@@ -966,6 +966,44 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {(hud.interior.shopType === 'home' ||
+              hud.interior.shopType === 'apartment' ||
+              hud.interior.shopType === 'office' ||
+              hud.interior.shopType === 'store') && (
+              <button
+                type="button"
+                onClick={() => onInteriorAction('eat')}
+                className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
+              >
+                {hud.interior.shopType === 'office' ? 'Coffee' : hud.interior.shopType === 'store' ? 'Buy snack (₵30)' : 'Eat'}
+              </button>
+            )}
+            {(hud.interior.shopType === 'home' ||
+              hud.interior.shopType === 'apartment' ||
+              hud.interior.shopType === 'office' ||
+              hud.interior.shopType === 'prayer') && (
+              <button
+                type="button"
+                onClick={() => onInteriorAction('relax')}
+                className="px-3 py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs cursor-pointer"
+              >
+                {hud.interior.shopType === 'prayer' ? 'Quiet moment' : 'Rest'}
+              </button>
+            )}
+            {(hud.interior.shopType === 'home' ||
+              hud.interior.shopType === 'apartment' ||
+              hud.interior.shopType === 'office' ||
+              hud.interior.shopType === 'store' ||
+              hud.interior.shopType === 'depot') && (
+              <button
+                type="button"
+                disabled={hud.interior.robbed}
+                onClick={() => onInteriorAction('rob')}
+                className="px-3 py-1.5 rounded bg-rose-500 hover:bg-rose-400 disabled:opacity-45 text-white font-bold text-xs cursor-pointer"
+              >
+                {hud.interior.robbed ? 'Already robbed' : hud.interior.shopType === 'store' ? 'Rob the till' : hud.interior.shopType === 'depot' ? 'Raid the crates' : 'Steal valuables'}
+              </button>
+            )}
             {hud.interior.shopType === 'armory' && (
               <>
                 <button

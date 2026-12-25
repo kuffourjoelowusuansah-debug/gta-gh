@@ -8,6 +8,7 @@ import {
   Heart,
   MapPin,
   Navigation,
+  Plane,
   Play,
   RotateCcw,
   Settings2,
@@ -30,6 +31,8 @@ interface PauseScreenProps {
   onOpenMap: () => void;
   onRespawn: () => void;
   onOpenPage: (page: PauseTarget) => void;
+  /** GPS to the nearest airport and book a flight. */
+  onPlanFlight?: () => void;
   /** Lets the gamepad drive this screen while it is open. */
   registerNav?: (handler: ((a: 'up' | 'down' | 'confirm' | 'back') => void) | null) => void;
 }
@@ -70,11 +73,14 @@ function Stars({ level }: { level: number }) {
  * The in-game pause screen: the frozen world stays visible behind a blur, a big menu on the left,
  * and your status, current job and whereabouts on the right.
  */
-export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenMap, onRespawn, onOpenPage, registerNav }) => {
+export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenMap, onRespawn, onOpenPage, onPlanFlight, registerNav }) => {
   const profile = CHARACTER_PROFILES[hud.characterId];
   const items: Array<{ id: string; label: string; hint: string; icon: React.ReactNode; run: () => void }> = [
     { id: 'resume', label: 'Resume', hint: 'Back to the street', icon: <Play className="w-full h-full" />, run: onResume },
     { id: 'map', label: 'Map', hint: 'Set a route or travel', icon: <Compass className="w-full h-full" />, run: onOpenMap },
+    ...(onPlanFlight && hud.realm === 'earth'
+      ? [{ id: 'fly', label: 'Book a Flight', hint: 'GPS to the nearest airport', icon: <Plane className="w-full h-full" />, run: onPlanFlight }]
+      : []),
     { id: 'missions', label: 'Missions', hint: `${hud.story.totalLevelsCompleted} of ${TOTAL_POLICE_CAMPAIGN_LEVELS} passed`, icon: <Swords className="w-full h-full" />, run: () => onOpenPage('missions') },
     { id: 'character', label: 'Character', hint: 'Switch lead, weapons, garage', icon: <Users className="w-full h-full" />, run: () => onOpenPage('loadout') },
     { id: 'world', label: 'World Atlas', hint: 'Cities and fast travel', icon: <Globe2 className="w-full h-full" />, run: () => onOpenPage('cities') },
