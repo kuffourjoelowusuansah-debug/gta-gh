@@ -197,7 +197,49 @@ export function createContactShadowDisc(
 }
 
 // Multi-part sculpted Ghanaian vehicle (Taxi, Trotro, Kantanka SUV, Coupe, GPS Interceptor)
-export function createVehicleMesh(
+/** Shapes already on the graphics card. Two cars of a kind differ in paint, not in shape. */
+const shapePool = new Map<string, THREE.BufferGeometry>();
+
+function shapeKey(g: THREE.BufferGeometry): string {
+  let key = '';
+  const add = (a: ArrayLike<number>, name: string) => {
+    let h = 2166136261;
+    for (let i = 0; i < a.length; i++) h = Math.imul(h ^ Math.round(a[i] * 4096), 16777619);
+    key += `${name}${a.length}:${h >>> 0};`;
+  };
+  for (const name of Object.keys(g.attributes).sort()) add(g.attributes[name].array, name);
+  if (g.index) add(g.index.array, 'i');
+  return key + g.groups.map((q) => `${q.start},${q.count},${q.materialIndex}`).join('|');
+}
+
+/** Swap every geometry under `root` for the pooled one of the same shape. */
+export function shareShapes(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const g = m.geometry;
+    if (g.userData.pooled) return;
+    const key = shapeKey(g);
+    const known = shapePool.get(key);
+    if (known) {
+      if (known !== g) {
+        g.dispose();
+        m.geometry = known;
+      }
+    } else {
+      g.userData.pooled = true;
+      shapePool.set(key, g);
+    }
+  });
+}
+
+export function createVehicleMesh(spec: VehicleSpec, shadowTex: THREE.CanvasTexture, isSoftwareGl: boolean): VehicleRig {
+  const rig = buildVehicleMesh(spec, shadowTex, isSoftwareGl);
+  shareShapes(rig.group);
+  return rig;
+}
+
+function buildVehicleMesh(
   spec: VehicleSpec,
   shadowTex: THREE.CanvasTexture,
   isSoftwareGl: boolean,

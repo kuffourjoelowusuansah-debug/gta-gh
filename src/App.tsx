@@ -14,6 +14,7 @@ import { CHARACTER_PROFILES, getPoliceMission, getPoliceRank, LIFE_PATHS, TOTAL_
 import type { CharacterId, GamePhase, HudSnapshot, TimeOfDay, TutorialModeId, WorldRealm } from './game/types';
 import { GhanaWorldEngine } from './game/WorldEngine';
 import { FlightBookingModal } from './components/FlightBookingModal';
+import { takeResume } from './game/progress';
 import { MOON_CITIES, WORLD_CITIES } from './game/worldLogic';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -258,11 +259,16 @@ export default function App() {
       setIsAutoTouch(detectPhoneOrTouchViewport());
       if (window.scrollY !== 0) window.scrollTo(0, 0);
       const vv = window.visualViewport;
-      setViewportRect({
-        top: Math.round(vv?.offsetTop ?? 0),
-        height: Math.max(240, Math.round(vv?.height ?? window.innerHeight)),
-        width: Math.round(window.innerWidth),
-      });
+      const width = Math.round(window.innerWidth);
+      const height = Math.max(240, Math.round(vv?.height ?? window.innerHeight));
+      // A phone's own keyboard makes the page shorter, not the screen: the game keeps its shape under it
+      const el = document.activeElement;
+      const typing = el instanceof HTMLInputElement && el.type === 'text';
+      setViewportRect((prev) =>
+        typing && width === prev.width && height < prev.height
+          ? prev
+          : { top: Math.round(vv?.offsetTop ?? 0), height, width },
+      );
     };
     const handleSettledViewport = () => {
       updateViewport();
@@ -275,12 +281,14 @@ export default function App() {
     updateViewport();
     window.addEventListener('resize', handleSettledViewport);
     window.addEventListener('orientationchange', handleSettledViewport);
+    window.addEventListener('focusout', handleSettledViewport);
     window.visualViewport?.addEventListener('resize', handleSettledViewport);
     window.visualViewport?.addEventListener('scroll', updateViewport);
     return () => {
       for (const id of timers) clearTimeout(id);
       window.removeEventListener('resize', handleSettledViewport);
       window.removeEventListener('orientationchange', handleSettledViewport);
+      window.removeEventListener('focusout', handleSettledViewport);
       window.visualViewport?.removeEventListener('resize', handleSettledViewport);
       window.visualViewport?.removeEventListener('scroll', updateViewport);
     };
@@ -310,6 +318,12 @@ export default function App() {
       autostart ? 'playing' : 'title',
     );
     engineRef.current = engine;
+    // The phone closed the page in the middle of a game: carry on from there, paused
+    const resume = autostart ? null : takeResume();
+    if (resume) {
+      setSelectedCharacter(resume.characterId as CharacterId);
+      engine.resumeAfterCrash(resume);
+    }
     if (import.meta.env.DEV) (window as unknown as { __engine?: GhanaWorldEngine }).__engine = engine;
 
     return () => {
@@ -460,6 +474,7 @@ export default function App() {
   return (
     <main
       ref={mainRef}
+      data-game-root
       className={forceLandscape ? 'fixed overflow-hidden bg-night' : 'fixed inset-x-0 overflow-hidden bg-night'}
       style={
         forceLandscape
@@ -556,6 +571,8 @@ export default function App() {
           onEnterExitVehicle={() => engineRef.current?.triggerEnterExitVehicle()}
           onUnlockTarget={() => engineRef.current?.unlockTarget()}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
+          onRetryMission={() => engineRef.current?.retryMission()}
+          onSkipCine={() => engineRef.current?.skipCine()}
           onTravelSpace={handleTravelSpace}
           onLaunchRocket={handleLaunchRocket}
         />
@@ -596,8 +613,9 @@ export default function App() {
       {phase === 'mission-complete' && (
         <MissionCompleteModal
           story={hud.story}
-          onContinue={() => engineRef.current?.continueAfterMission()}
-          onReturnToMenu={() => engineRef.current?.setPhase('paused')}
+          onNext={() => engineRef.current?.continueAfterMission(true)}
+          onExplore={() => engineRef.current?.continueAfterMission()}
+          onReplay={() => engineRef.current?.startPoliceLevel(hud.story.lastCompletedLevel)}
         />
       )}
 
@@ -611,7 +629,7 @@ export default function App() {
         />
       )}
 
-      {phase === 'playing' && showTouchControls && !hud.airTrip && !hud.bookingAirportId && (
+      {phase === 'playing' && showTouchControls && !hud.airTrip && !hud.story.cine && !hud.bookingAirportId && (
         <TouchControls
           onlyGas={Boolean(hud.spaceFlight)}
           mode={hud.mode}

@@ -606,12 +606,39 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   Drift
                 </button>
               )}
+              {vehicleSpacecraftRole !== 'rocket' && (
+                <button
+                  type="button"
+                  data-testid="touch-vehicle-fire"
+                  aria-label="Shoot"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    firePointerId.current = e.pointerId;
+                    tryCapturePointer(e.currentTarget, e.pointerId);
+                    setFireState(true);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    setFireState(false);
+                  }}
+                  onPointerCancel={(e) => {
+                    e.stopPropagation();
+                    setFireState(false);
+                  }}
+                  onLostPointerCapture={() => setFireState(false)}
+                  data-down={firing}
+                  className="tc tc-main rounded-full w-[70px] h-[70px] !text-[14px]"
+                >
+                  <Crosshair className="w-7 h-7" />
+                  Fire
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Brake or reverse"
                 {...holdProps('brake')}
                 data-down={Boolean(activeBtns.brake)}
-                className="tc pedal w-[84px] h-[74px] !text-[14px]"
+                className="tc pedal w-[78px] h-[74px] !text-[14px]"
               >
                 Brake
               </button>

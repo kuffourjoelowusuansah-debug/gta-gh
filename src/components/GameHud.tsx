@@ -31,6 +31,8 @@ interface GameHudProps {
   onEnterExitVehicle: () => void;
   onUnlockTarget: () => void;
   onRespawn: () => void;
+  onRetryMission?: () => void;
+  onSkipCine?: () => void;
   onAirTripView?: () => void;
   onAirWarp?: (on: boolean) => void;
   onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
@@ -414,6 +416,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onEnterExitVehicle,
   onUnlockTarget,
   onRespawn,
+  onRetryMission,
+  onSkipCine,
   onTravelSpace,
   onLaunchRocket,
 }) => {
@@ -426,6 +430,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const lifePct = Math.max(0, Math.min(100, (hud.health / Math.max(1, hud.maxHealth)) * 100));
   const pad = hud.gamepad.connected;
   const flying = Boolean(hud.spaceFlight || hud.airTrip);
+  if (story.cine && hud.phase === 'playing' && !flying) return <MissionOpening cine={story.cine} touch={showTouchControls} onSkip={onSkipCine} />;
   const touch = showTouchControls;
   const missionCard = hud.stuntBanner && /^MISSION (PASSED|FAILED)/.test(hud.stuntBanner) ? hud.stuntBanner : null;
   const useKey = pad ? 'X' : 'E';
@@ -533,15 +538,40 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Mission countdown */}
-      {!flying && playing && story.stepTimeLeft !== undefined && (
+      {/* Mission read-outs: time left, place in the race, wave, the boss's health */}
+      {!flying && playing && !missionCard && (story.stepTimeLeft !== undefined || story.counter || story.bar) && (
         <div
-          data-testid="mission-timer"
-          className={`absolute left-1/2 -translate-x-1/2 top-[max(10px,env(safe-area-inset-top))] rounded-[8px] px-3.5 pt-1.5 pb-0.5 num font-display leading-none ${
-            touch ? 'text-3xl' : 'text-5xl'
-          } ${story.stepTimeLeft <= 10 ? 'bg-coral text-ink' : 'bg-night/85 text-white'}`}
+          data-testid="mission-status"
+          className={`absolute left-1/2 -translate-x-1/2 top-[max(8px,env(safe-area-inset-top))] flex flex-col items-center ${touch ? 'gap-1 !left-[56%]' : 'gap-1.5'}`}
         >
-          {Math.floor(story.stepTimeLeft / 60)}:{String(story.stepTimeLeft % 60).padStart(2, '0')}
+          <div className="flex items-stretch gap-1.5">
+            {story.stepTimeLeft !== undefined && (
+              <div
+                data-testid="mission-timer"
+                className={`rounded-[8px] px-3 pt-1.5 pb-0.5 num font-display leading-none ${touch ? 'text-[26px]' : 'text-5xl'} ${
+                  story.stepTimeLeft <= 10 ? 'bg-coral text-ink' : 'bg-night/85 text-white'
+                }`}
+              >
+                {Math.floor(story.stepTimeLeft / 60)}:{String(story.stepTimeLeft % 60).padStart(2, '0')}
+              </div>
+            )}
+            {story.counter && (
+              <div
+                data-testid="mission-counter"
+                className={`rounded-[8px] bg-paper text-ink num font-display leading-none flex items-center whitespace-nowrap ${touch ? 'text-[20px] px-2.5 pt-1' : 'text-[30px] px-4 pt-1.5 pb-0.5'}`}
+              >
+                {story.counter}
+              </div>
+            )}
+          </div>
+          {story.bar && (
+            <div data-testid="mission-bar" className={touch ? 'w-[190px]' : 'w-[380px]'}>
+              <div className={`font-bold hud-shadow leading-tight text-center ${touch ? 'text-[13px]' : 'text-lg'}`}>{story.bar.label}</div>
+              <div className={`rounded-[4px] bg-ink/90 border-2 border-white overflow-hidden ${touch ? 'h-2.5' : 'h-4'}`} role="img" aria-label={`${story.bar.label} ${story.bar.pct}%`}>
+                <div className={`h-full transition-[width] duration-150 ${story.bar.good ? 'bg-mint' : 'bg-coral'}`} style={{ width: `${story.bar.pct}%` }} />
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -674,7 +704,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         <div
           data-testid="combat-alert-banner"
           className={`absolute left-1/2 -translate-x-1/2 text-center font-display text-road hud-shadow leading-none ${
-            touch ? `!left-[43%] max-w-[40%] text-2xl ${story.dialogue ? 'top-[128px]' : 'top-[74px]'}` : 'top-[17%] max-w-[820px] text-5xl'
+            touch ? `!left-[43%] max-w-[40%] text-2xl ${story.dialogue ? 'top-[128px]' : 'top-[78px]'}` : 'top-[19%] max-w-[820px] text-5xl'
           }`}
         >
           {plainCaps(placeName(hud.stuntBanner))}
@@ -720,7 +750,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Phone dashboard, between the wheel and the pedals */}
       {touch && hud.mode === 'driving' && playing && !flying && (
-        <div data-testid="mobile-car-dash" className="absolute bottom-3 left-1/2 -translate-x-1/2 hud-plate px-3.5 pt-1.5 pb-1.5 text-center">
+        <div data-testid="mobile-car-dash" className="absolute bottom-3 left-[23.5%] hud-plate px-3 pt-1.5 pb-1.5 text-center">
           <div className="flex items-baseline justify-center gap-1.5">
             <span className="num font-display text-[40px] leading-[0.85] pt-1">{kmh}</span>
             <span className="text-xs font-bold text-mist">km/h</span>
@@ -871,16 +901,49 @@ export const GameHud: React.FC<GameHudProps> = ({
             <h2 className={`font-display leading-[0.85] pt-2 ${touch ? 'text-[76px]' : 'text-[150px]'}`} style={{ fontWeight: 1000 }}>
               Wasted
             </h2>
-            <p className={`font-bold ${touch ? 'text-sm' : 'text-lg'}`}>The hospital charges {money(Math.min(hud.cash, 500))}</p>
+            <p className={`font-bold ${touch ? 'text-sm' : 'text-lg'}`}>{story.canRetry ? `Try this part again for free, or leave and pay the hospital ${money(Math.min(hud.cash, 500))}` : `The hospital charges ${money(Math.min(hud.cash, 500))}`}</p>
           </div>
-          <button type="button" onClick={onRespawn} className="btn btn-white mt-7 px-8">
-            <span className="pt-0.5">Get back up</span>
-          </button>
+          <div className="flex gap-3 mt-7 short:mt-4">
+            {story.canRetry && (
+              <button type="button" data-testid="retry-mission" onClick={onRetryMission} className="btn btn-main px-8">
+                <span className="pt-0.5">Try again</span>
+              </button>
+            )}
+            <button type="button" onClick={onRespawn} className="btn btn-white px-8">
+              <span className="pt-0.5">{story.canRetry ? 'Leave the mission' : 'Get back up'}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
   );
 };
+
+/** The opening shot of a mission: widescreen bars, its name, and a way to skip. */
+const MissionOpening: React.FC<{ cine: { title: string; place: string; act: string }; touch: boolean; onSkip?: () => void }> = ({ cine, touch, onSkip }) => (
+  <button
+    type="button"
+    data-testid="mission-opening"
+    aria-label="Skip the opening"
+    onPointerDown={(e) => {
+      e.stopPropagation();
+      onSkip?.();
+    }}
+    className="absolute inset-0 z-30 w-full h-full text-left text-white cursor-default pointer-events-auto"
+  >
+    <span className="absolute inset-x-0 bottom-0 h-[62%]" style={{ background: 'linear-gradient(to top, rgba(8,18,24,.82), rgba(8,18,24,0))' }} />
+    <span className="absolute inset-x-0 top-0 h-[11%] bg-black animate-[barDown_0.5s_ease-out]" />
+    <span className="absolute inset-x-0 bottom-0 h-[11%] bg-black animate-[barUp_0.5s_ease-out]" />
+    <span className={`absolute left-[max(5%,env(safe-area-inset-left))] bottom-[16%] max-w-[86%] flex flex-col hud-shadow animate-[titleIn_0.7s_ease-out]`}>
+      {cine.act && <span className={`font-bold ${touch ? 'text-base' : 'text-2xl'}`}>{cine.act}</span>}
+      <span className={`font-display leading-[0.86] pt-1 ${cine.act ? (touch ? 'text-[60px]' : 'text-[132px]') : touch ? 'text-[36px]' : 'text-[72px]'}`} style={{ fontWeight: 1000 }}>
+        {cine.title}
+      </span>
+      {cine.place && <span className={`font-bold ${touch ? 'text-lg' : 'text-3xl'}`}>{placeName(cine.place)}</span>}
+    </span>
+    <span className={`absolute right-[max(5%,env(safe-area-inset-right))] bottom-[2.5%] font-bold ${touch ? 'text-sm' : 'text-lg'}`}>{touch ? 'Tap to skip' : 'Press any key to skip'}</span>
+  </button>
+);
 
 const DashButton: React.FC<{ label: string; k?: string; on?: boolean; onClick: () => void; testId?: string }> = ({ label, k, on = false, onClick, testId }) => (
   <button

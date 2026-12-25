@@ -1,3 +1,4 @@
+import { SearchInput } from './SearchInput';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Globe, Minus, Orbit, Plane, Plus, Rocket, Search, X } from 'lucide-react';
 import { CITY_PLANS, HIGHWAY_EDGES } from '../game/roadNet';
@@ -985,13 +986,12 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
 
       {/* Search and close */}
       <div className="absolute top-0 inset-x-0 p-4 short:p-2 pt-[max(8px,env(safe-area-inset-top))] pl-[max(8px,env(safe-area-inset-left))] pr-[max(8px,env(safe-area-inset-right))] flex items-start gap-2 pointer-events-none text-white">
-        <div className="pointer-events-auto relative flex-1 max-w-[460px] ml-[150px] short:ml-[130px]">
+        <div data-kb-left className="pointer-events-auto relative flex-1 max-w-[460px] ml-[150px] short:ml-[130px]">
           <label className="field shadow-[0_3px_14px_rgba(4,14,19,0.4)]">
             <Search className="w-5 h-5 shrink-0" />
-            <input
-              type="text"
+            <SearchInput
               value={cityQuery}
-              onChange={(e) => setCityQuery(e.target.value)}
+              onChange={setCityQuery}
               onFocus={() => setPanelOpen(true)}
               placeholder={atlasRealm === 'moon' ? 'Search the Moon' : 'Search cities and countries'}
             />
@@ -1002,7 +1002,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
             )}
           </label>
           {panelOpen && (cityQuery.trim() || filterTab !== 'all') && (
-            <div className="absolute left-0 right-0 mt-1.5 max-h-[min(52vh,420px)] short:max-h-[230px] overflow-y-auto thin-scroll touch-pan-y rounded-[9px] bg-night shadow-[0_8px_30px_rgba(4,14,19,0.5)] py-1">
+            <div data-kb-list className="absolute left-0 right-0 mt-1.5 max-h-[min(52vh,420px)] short:max-h-[230px] overflow-y-auto thin-scroll touch-pan-y rounded-[9px] bg-night shadow-[0_8px_30px_rgba(4,14,19,0.5)] py-1">
               {filteredCities.slice(0, 40).map((city) => {
                 const d = Math.round(Math.hypot(city.x - hud.minimap.playerX, city.z - hud.minimap.playerZ));
                 return (
@@ -1026,6 +1026,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
                     <button
                       type="button"
                       onClick={() => onSetWaypoint(city.x, city.z)}
+                      data-kb-hide
                       className="btn btn-small !px-3"
                     >
                       Route
@@ -1103,7 +1104,7 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
 
       {/* Bottom: what to show, and trips off the planet */}
       <div className="absolute bottom-0 inset-x-0 p-4 short:p-2 pb-[max(8px,env(safe-area-inset-bottom))] pl-[max(8px,env(safe-area-inset-left))] flex flex-col items-start gap-2 pointer-events-none text-white">
-        <div className="hud-shadow text-sm short:text-[13px] font-semibold px-1">
+        <div data-kb-hide className="hud-shadow text-sm short:text-[13px] font-semibold px-1">
           {hoverWorld && hoverDistanceMeters !== null
             ? `${fmtKm(hoverDistanceMeters)} away. Click to set a route.`
             : 'Tap the map to set a route. Pinch or scroll to zoom.'}

@@ -72,6 +72,8 @@ import type {
   WeaponId,
   WorldRealm,
   RoadSegment,
+  MissionResult,
+  ScriptedRole,
 } from './types';
 import {
   applyStoryChoiceOutcome,
@@ -160,11 +162,22 @@ import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './sp
 import type { CityCulture } from './earthGeo';
 import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
 import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, setSpeechCulture, tickBubble } from './pedSocial';
-import { clearProgress, isLevelUnlocked, loadProgress, recordLevelPass, saveProgress, type SavedProgress } from './progress';
-import { stepTarget } from './campaign';
+import { clearProgress, isLevelUnlocked, loadProgress, medalFor, recordLevelPass, clearResume, saveProgress, saveResume, type ResumePoint, type SavedProgress } from './progress';
+import { getCampaignMission, parTime, stepTarget } from './campaign';
+import { MissionDirector, missionTag } from './missionDirector';
 import type { MissionStep, StepVehicle } from './campaign';
 import type { PedGesture, PedSocial, SpeechBubble, SpeechKey } from './pedSocial';
 
+
+/** Where a part of a mission began, to try it again from. */
+interface MissionCheckpoint {
+  realm: WorldRealm;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  vehicle: { kind: VehicleKind; color: number; speed: number; marked: boolean } | null;
+}
 
 interface ProjectileSlot {
   active: boolean;
@@ -216,6 +229,7 @@ interface PedActor {
   missionLevel?: number;
   missionStep?: number;
   isBoss?: boolean;
+  bossName?: string;
   isAmbient?: boolean;
   /** How an ordinary citizen reacts to violence. */
   temper?: 'timid' | 'brave' | 'armed' | 'caller';
@@ -809,9 +823,30 @@ export class GhanaWorldEngine {
     spawned: false,
     elapsed: 0,
     markedVehicleId: null as string | null,
-    chaseVehicleId: null as string | null,
+    /** Police heat when this part began. */
+    heat: 0,
   };
   private missionDialogue: { speaker: string; text: string; timer: number } | null = null;
+  private director!: MissionDirector;
+  /** How this attempt at the mission is going. */
+  private run = {
+    /** The player was put at the start of the mission, so its first set piece begins at once. */
+    placed: false,
+    clockOn: false,
+    retries: 0,
+    damage: 0,
+    failIn: -1,
+    passIn: -1,
+    checkpoint: null as MissionCheckpoint | null,
+    lostFor: new Map<number, number>(),
+  };
+  private lastResult: MissionResult | undefined;
+  /** Opening shot: the camera swoops down to the player and the world holds its breath. */
+  private cine: { t: number; len: number; title: string; place: string; act: string; swing: number | null; roofs: BuildingCollider[] } | null = null;
+  private slowMo = 0;
+  private lastHurtSec = -99;
+  private nextAfterChoice = false;
+  private beaconTimer = 0;
   private autopilot = false;
   private lastCompletedLevel = 0;
   /** Progress saved on this device: unlocked level, resume level, history. */
@@ -1043,6 +1078,21 @@ export class GhanaWorldEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.renderer.domElement.style.display = 'block';
+    // The phone can take the graphics away for a moment: wait for them instead of going blank
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.glLost = true;
+      this.saveNow();
+      window.setTimeout(() => {
+        if (this.glLost && !this.disposed && !document.hidden) window.location.reload();
+      }, 5000);
+    });
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.glLost = false;
+      this.lightEnvironment();
+      this.lastTimeMs = performance.now();
+      this.renderer.shadowMap.needsUpdate = true;
+    });
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.container.appendChild(this.renderer.domElement);
@@ -1057,13 +1107,19 @@ export class GhanaWorldEngine {
     this.camera = new THREE.PerspectiveCamera(this.cameraFov, w / h, 0.55, 5200);
     this.camera.position.copy(this.camState.pos);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    this.scene.environment = this.envRT.texture;
-    pmrem.dispose();
+    this.lightEnvironment();
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createWorldTextures(maxAniso);
+  }
+
+  /** The soft light from all round. Made on the graphics card, so it has to be made again if that is reset. */
+  private lightEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT?.dispose();
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    pmrem.dispose();
   }
 
   public setGraphicsQuality(quality: GraphicsQuality) {
@@ -1254,6 +1310,7 @@ export class GhanaWorldEngine {
     this.clouds = new Clouds(puffs, lowFx);
     this.worldGroup.add(this.clouds.mesh);
     this.fx = new Fx(puffs, lowFx);
+    this.director = this.makeDirector();
     this.scene.add(this.fx.mesh);
 
     // Wind-slanted volumetric rain streaks (LineSegments)
@@ -1549,6 +1606,8 @@ export class GhanaWorldEngine {
       const cz = (b.minZ + b.maxZ) * 0.5;
       if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > (b.style === 'landmark' ? landmarkUnmountSq : unmountDistSq)) {
         this.worldGroup.remove(group);
+        // give the memory back: phones close a page that keeps filling up
+        group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
         this.activeBuildingGroups.delete(id);
       }
     }
@@ -2301,6 +2360,231 @@ export class GhanaWorldEngine {
     return cfg.chapters[this.story.chapterIndex] ?? null;
   }
 
+  /** Everything a mission set piece is allowed to do to the world. */
+  private makeDirector(): MissionDirector {
+    const self = this;
+    return new MissionDirector({
+      realm: () => self.realm,
+      get player() {
+        return self.player;
+      },
+      driven: () => (self.player.drivenVehicleId ? self.vehicles.find((v) => v.id === self.player.drivenVehicleId) ?? null : null),
+      vehicle: (id) => (id ? self.vehicles.find((v) => v.id === id) ?? null : null),
+      groundY: (x, z) => self.activeGroundY(x, z),
+      inWater: (x, z) => self.activeInWater(x, z),
+      isClear: (x, z, r) => {
+        if (self.realm === 'moon' && (x < MOON_BOUNDS.minX + 30 || x > MOON_BOUNDS.maxX - 30 || z < MOON_BOUNDS.minZ + 30 || z > MOON_BOUNDS.maxZ - 30)) return false;
+        return !resolveCircleRectCollisions(x, z, r, self.buildings, self.props, self.spatialIndex).hit;
+      },
+      spawnVehicle: (kind, x, z, o) => self.spawnMissionVehicle(kind, x, z, o),
+      removeVehicle: (id) => self.removeMissionVehicle(id),
+      seat: (v) => self.seatPlayer(v),
+      spawnEnemies: (x, z, count, boss, spread) => self.spawnMissionEnemies(x, z, count, boss, self.missionState.levelNumber, self.step.idx, spread),
+      enemiesLeft: () => self.missionFoes().length,
+      boss: () => {
+        const b = self.missionFoes().find((p) => p.isBoss);
+        return b ? { name: b.bossName ?? 'Boss', hp: Math.max(0, b.hp), maxHp: b.maxHp } : null;
+      },
+      shoot: (x, y, z, tx, ty, tz, speed, dmg, spread) => {
+        const d = Math.hypot(tx - x, ty - y, tz - z) || 1;
+        const r = () => (Math.random() - 0.5) * 2 * spread * speed;
+        self.spawnProjectile(false, x, y, z, ((tx - x) / d) * speed + r(), ((ty - y) / d) * speed + r() * 0.5, ((tz - z) / d) * speed + r(), self.player.drivenVehicleId ? dmg : dmg * 0.4, 1.6);
+        self.spawnParticle(x, y, z, 0, 0.4, 0, 0xff5533, 0.3, 0.1);
+        if (Math.hypot(x - self.player.x, z - self.player.z) < 160) self.audio.playWeaponFire('smg');
+      },
+      blast: (x, y, z, power, dmg) => self.missionBlast(x, y, z, power, dmg),
+      drive: (v, throttle, steer, dt) => {
+        stepVehiclePhysics(v, { throttle, steer, handbrake: false }, dt, self.buildings, self.props, self.spatialIndex, self.realm === 'moon' ? moonGroundHeightAt : groundHeightAt);
+      },
+      float: (v, steer, dt) => self.floatOnWater(v, steer, dt),
+      banner: (text, seconds = 2) => {
+        self.stuntBanner = text;
+        self.stuntBannerTimer = seconds;
+      },
+      chime: () => self.audio.playPickup(),
+      add: (o) => {
+        self.realmGroup().add(o);
+      },
+      fx: self.fx,
+    });
+  }
+
+  private missionFoes(): PedActor[] {
+    return this.peds.filter((p) => p.alive && p.missionLevel === this.missionState.levelNumber && p.missionStep === this.step.idx);
+  }
+
+  /** A meteor, a shell or a fuel tank going up. */
+  private missionBlast(x: number, y: number, z: number, power: number, dmg: number) {
+    this.fx.explosion(x, y + 0.6, z, power);
+    const d = Math.hypot(this.player.x - x, this.player.y - y, this.player.z - z);
+    const near = Math.max(0, 1 - d / 150);
+    if (near > 0) {
+      this.audio.playMassiveExplosion();
+      this.camState.trauma = Math.min(1, Math.max(this.camState.trauma, 0.8 * near * near));
+    }
+    if (d < 8.5) {
+      const k = 1 - d / 12;
+      const v = this.player.drivenVehicleId ? this.vehicles.find((q) => q.id === this.player.drivenVehicleId) : null;
+      if (v) {
+        v.health = Math.max(0, v.health - dmg * 1.5 * k);
+        if (v.health <= 0) this.explodeVehicle(v);
+      }
+      if (this.phase === 'playing') this.applyPlayerDamage(dmg * k * (v ? 0.4 : 1.1));
+    }
+    for (const p of this.peds) {
+      if (p.alive && !p.hostile && p.personality === 'civilian' && Math.abs(p.x - x) < 45 && Math.abs(p.z - z) < 45) {
+        p.fleeing = true;
+        p.social = null;
+      }
+    }
+  }
+
+  private removeMissionVehicle(id: string) {
+    for (const [list, rigs] of [
+      [this.earthVehicles, this.earthVehicleRigs],
+      [this.moonVehicles, this.moonVehicleRigs],
+    ] as Array<[VehicleState[], Map<string, VehicleRig>]>) {
+      const i = list.findIndex((v) => v.id === id);
+      if (i < 0) continue;
+      rigs.get(id)?.group.removeFromParent();
+      rigs.delete(id);
+      list.splice(i, 1);
+    }
+    if (this.lockedTarget?.kind === 'vehicle' && this.lockedTarget.id === id) this.lockedTarget = null;
+  }
+
+  /** Get out of whatever the player is in, without the door routine. */
+  private unseatPlayer() {
+    if (this.mount) this.tryMountOrDismount();
+    if (this.player.drivenVehicleId) {
+      const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
+      if (cur) cur.isPlayerDriven = false;
+    }
+    this.player.drivenVehicleId = null;
+    this.playerRig.group.visible = true;
+    this.closeParachute();
+    this.autopilot = false;
+    this.flightLandingMode = false;
+    this.flightAutoHold = true;
+    this.flightPath = 0;
+    this.prevGroundY = null;
+    this.player.airtime = 0;
+    this.player.vy = 0;
+    this.player.grounded = true;
+    this.wasInWater = false;
+  }
+
+  private seatPlayer(v: VehicleState) {
+    if (this.activeInterior) this.exitCurrentInterior(false);
+    const far = Math.hypot(v.x - this.player.x, v.z - this.player.z) > 60;
+    this.unseatPlayer();
+    v.isPlayerDriven = true;
+    v.isNpcTraffic = false;
+    this.player.drivenVehicleId = v.id;
+    this.player.x = v.x;
+    this.player.y = v.y;
+    this.player.z = v.z;
+    this.player.heading = v.heading;
+    this.playerRig.group.visible = false;
+    this.step.markedVehicleId = v.id;
+    this.camState.yaw = v.heading;
+    this.camState.driveYawOffset = 0;
+    if (far && this.realm === 'earth') {
+      this.streamWorldAround(v.x, v.z, true);
+      this.recycleAmbientCrowdAround(v.x, v.z, true);
+    } else if (this.realm === 'moon') this.rebuildMoonTerrain(v.x, v.z);
+    if (far && !this.cine && this.step.idx > 0 && this.phase === 'playing') this.startCine(2.4, this.currentStep()?.label ?? '');
+    this.snapCameraBehindPlayer();
+  }
+
+  /** How high above the player a camera must be, out along a direction, to see over the roofs between. */
+  private clearHeight(focus: { x: number; y: number; z: number }, yaw: number, far: number): number {
+    let need = 0;
+    for (let d = 5; d <= far + 3; d += 3) {
+      const x = focus.x - Math.sin(yaw) * d;
+      const z = focus.z - Math.cos(yaw) * d;
+      for (const b of this.cine?.roofs ?? []) {
+        if (x < b.minX - 2 || x > b.maxX + 2 || z < b.minZ - 2 || z > b.maxZ + 2) continue;
+        need = Math.max(need, ((b.height + 3 - focus.y) / Math.min(d, far)) * far);
+      }
+    }
+    return need;
+  }
+
+  private startCine(len: number, title?: string) {
+    const m = this.missionState.current;
+    this.cine = { t: 0, len, title: title ?? m.title, place: title ? '' : m.locationName, act: title ? '' : `Mission ${m.level}`, swing: null, roofs: [] };
+  }
+
+  public skipCine() {
+    if (this.cine) {
+      this.cine = null;
+      this.keysHeld.clear();
+      this.emitHud();
+    }
+  }
+
+  /** Put the player where a mission starts, wherever on Earth or off it that is, and begin. */
+  private beginMissionAtStart(level: number) {
+    if (this.activeInterior) this.exitCurrentInterior(false);
+    const m = getPoliceMission(level, this.story.lifePathId);
+    const st = m.steps![0];
+    const realm = st.realm && st.kind !== 'space' ? st.realm : 'earth';
+    this.director.clear();
+    this.unseatPlayer();
+    if (this.realm !== realm) this.switchRealm(realm);
+    const at = st.mount ?? stepTarget(st) ?? { x: m.targetX, z: m.targetZ };
+    const back = st.mount ? 0 : st.kind === 'goto' ? 75 : st.kind === 'steal' ? 17 : 24;
+    let x = at.x;
+    let z = at.z;
+    if (realm !== 'iss' && back) {
+      // on dry land, clear of walls
+      for (let k = 0; k < 12; k++) {
+        const a = Math.PI * 1.25 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 0.55;
+        const q = resolveCircleRectCollisions(at.x + Math.sin(a) * back, at.z + Math.cos(a) * back, 0.7, this.buildings, this.props, this.spatialIndex);
+        x = q.x;
+        z = q.z;
+        if (!this.activeInWater(x, z)) break;
+      }
+    } else if (realm === 'iss') {
+      x = 0;
+      z = 5.5;
+    }
+    this.player.x = x;
+    this.player.z = z;
+    this.player.y = realm === 'iss' ? 0.3 : this.activeGroundY(x, z);
+    this.player.heading = realm === 'iss' ? Math.PI : Math.atan2(at.x - x, at.z - z);
+    this.camState.yaw = this.player.heading;
+    this.camState.driveYawOffset = 0;
+    this.player.health = this.player.maxHealth;
+    this.player.armor = Math.max(this.player.armor, 60);
+    this.player.stamina = 100;
+    this.player.wantedHeat = 0;
+    this.player.wantedLevel = 0;
+    this.stockUp();
+    if (realm === 'earth') this.streamWorldAround(x, z, true);
+    else if (realm === 'moon') this.rebuildMoonTerrain(x, z);
+    this.recycleAmbientCrowdAround(x, z, true);
+    this.spawnPoliceMission(level, true);
+    this.startCine(4.6);
+    this.stuntBanner = null;
+    this.snapCameraBehindPlayer();
+  }
+
+  private stockUp() {
+    this.ammo.pistol = Math.max(this.ammo.pistol, 120);
+    this.ammo.smg = Math.max(this.ammo.smg, 210);
+    this.ammo.shotgun = Math.max(this.ammo.shotgun, 40);
+    this.ammo.rifle = Math.max(this.ammo.rifle, 180);
+    if (this.currentWeapon === 'fists') this.selectWeapon('smg', true);
+  }
+
+  /** Walk away from the mission: it waits, unstarted, for you to come back to it. */
+  private leaveMission() {
+    if (!this.step.spawned && this.step.idx === 0) return;
+    this.spawnPoliceMission(this.missionState.levelNumber);
+  }
+
   private getActiveWaypoint(): { x: number; z: number } | null {
     if (this.customWaypoint) return this.customWaypoint;
     if (this.missionState.current.steps) return this.currentStepTarget();
@@ -2322,7 +2606,9 @@ export class GhanaWorldEngine {
       this.waypointBeacon.visible = false;
       return;
     }
-    this.waypointBeacon.visible = true;
+    // set pieces mark their own gates, rings and vehicles
+    const st = this.currentStep();
+    this.waypointBeacon.visible = Boolean(this.customWaypoint) || !this.step.spawned || !st || ['goto', 'steal', 'eliminate', 'defend'].includes(st.kind);
     this.waypointBeacon.position.set(wp.x, groundHeightAt(wp.x, wp.z), wp.z);
   }
 
@@ -2377,6 +2663,7 @@ export class GhanaWorldEngine {
 
   /** Menu / map / station travel: always a real rocket flight, never a teleport. */
   public travelToSpaceRealm(targetRealm: WorldRealm, cityId?: string) {
+    if (this.currentStep()?.kind !== 'space') this.leaveMission();
     this.beginSpaceTrip(targetRealm, cityId);
   }
 
@@ -2442,7 +2729,12 @@ export class GhanaWorldEngine {
     const byRocket: Record<string, string> = { 'rocket-usa': 'cape-canaveral', 'rocket-paris': 'paris', 'rocket-tokyo': 'tokyo' };
     const cityId = rocketId ? byRocket[rocketId] : undefined;
     const geo = cityId ? GEO_CITIES.find((c) => c.id === cityId) : undefined;
-    return geo ? [geo.lat, geo.lon] : EARTH_LANDING_LATLON;
+    if (geo) return [geo.lat, geo.lon];
+    // a mission's own rocket goes up from wherever it stands
+    const own = rocketId?.startsWith('mission-veh-') && this.realm === 'earth' ? this.vehicles.find((v) => v.id === rocketId) : null;
+    if (!own) return EARTH_LANDING_LATLON;
+    const g = worldToGeo(own.x, own.z);
+    return [g.lat, g.lon];
   }
 
   /** Put the player in the driver's seat of a rocket standing on its pad. */
@@ -2738,9 +3030,9 @@ export class GhanaWorldEngine {
     if (trip.to === 'iss') {
       this.stuntBanner = 'DOCKED · WELCOME ABOARD THE INTERNATIONAL SPACE STATION';
     } else if (trip.to === 'moon') {
-      this.stuntBanner = 'TOUCHDOWN · WELCOME TO THE MOON (PRESS F TO STEP OUT)';
+      this.stuntBanner = 'TOUCHDOWN · WELCOME TO THE MOON';
     } else {
-      this.stuntBanner = 'TOUCHDOWN · WELCOME HOME TO ACCRA, GHANA (PRESS F TO STEP OUT)';
+      this.stuntBanner = 'TOUCHDOWN · WELCOME HOME TO ACCRA, GHANA';
     }
     this.stuntBannerTimer = 4;
     this.snapCameraBehindPlayer();
@@ -2925,6 +3217,7 @@ export class GhanaWorldEngine {
 
     const city = WORLD_CITIES.find((c) => c.id === cityId);
     if (!city) return;
+    this.leaveMission();
     if (this.activeInterior) {
       this.exitCurrentInterior(false);
     }
@@ -3108,13 +3401,7 @@ export class GhanaWorldEngine {
     if (this.progress.cash >= 0) this.player.cash = this.progress.cash;
     this.story.reputation = this.progress.reputation;
     this.missionState.totalCompleted = this.progress.totalCompleted;
-    this.spawnPoliceMission(this.progress.currentLevel);
-
-    this.streamWorldAround(this.player.x, this.player.z, true);
-    this.recycleAmbientCrowdAround(this.player.x, this.player.z, true);
-
-    this.stuntBanner = `MISSION ${this.missionState.levelNumber} · ${this.missionState.current.title.toUpperCase()}`;
-    this.stuntBannerTimer = 3.0;
+    this.beginMissionAtStart(this.progress.currentLevel);
 
     this.phase = 'playing';
     this.audio.unlock();
@@ -3132,54 +3419,16 @@ export class GhanaWorldEngine {
       this.emitHud();
       return false;
     }
-    if (this.activeInterior) {
-      this.exitCurrentInterior(false);
-    }
-    if (this.realm !== 'earth') {
-      this.switchRealm('earth');
-    }
-    if (this.player.drivenVehicleId) {
-      const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
-      if (cur) cur.isPlayerDriven = false;
-      this.player.drivenVehicleId = null;
-      this.playerRig.group.visible = true;
-    }
-
-    const clampedLevel = Math.max(1, Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.floor(level)));
+    if (this.airTrip || this.spaceTrip) return false;
     this.customWaypoint = null;
     this.story.pendingBeat = null;
-    this.spawnPoliceMission(clampedLevel);
-
-    const m = this.missionState.current;
-    const spawnCol = resolveCircleRectCollisions(
-      m.targetX - 24,
-      m.targetZ - 24,
-      0.55,
-      this.buildings,
-      this.props,
-      this.spatialIndex,
-    );
-    this.player.x = spawnCol.x;
-    this.player.z = spawnCol.z;
-    this.player.y = groundHeightAt(spawnCol.x, spawnCol.z);
-    this.player.vy = 0;
-    this.player.heading = Math.atan2(m.targetX - spawnCol.x, m.targetZ - spawnCol.z);
-    this.player.health = this.player.maxHealth;
-    this.player.armor = Math.max(this.player.armor, 60);
-    this.player.wantedHeat = 0;
-    this.player.wantedLevel = 0;
-    this.camState.yaw = this.player.heading;
-    this.camState.driveYawOffset = 0;
-    this.streamWorldAround(spawnCol.x, spawnCol.z, true);
-    this.recycleAmbientCrowdAround(spawnCol.x, spawnCol.z, true);
     this.mapOpen = false;
+    this.beginMissionAtStart(Math.max(1, Math.min(TOTAL_POLICE_CAMPAIGN_LEVELS, Math.floor(level))));
+    this.handleBlur();
     this.phase = 'playing';
     this.audio.unlock();
-    this.snapCameraBehindPlayer();
     this.updateSceneVisuals(0.016);
     this.renderer.render(this.scene, this.camera);
-    this.stuntBanner = `MISSION ${m.level} · ${m.title.toUpperCase()}`;
-    this.stuntBannerTimer = 3.0;
     this.onPhaseChange('playing');
     this.emitHud();
     return true;
@@ -3259,7 +3508,8 @@ export class GhanaWorldEngine {
     return this.realm === 'moon' ? this.moonGroup : this.realm === 'iss' ? this.issGroup : this.worldGroup;
   }
 
-  private spawnPoliceMission(level: number) {
+  private clearMissionActors() {
+    this.director.clear();
     // Clear the previous mission's people and vehicles in every realm (keep whatever the player is in)
     for (const list of [this.earthPeds, this.issPeds, this.moonPeds]) {
       for (let i = list.length - 1; i >= 0; i--) {
@@ -3282,25 +3532,30 @@ export class GhanaWorldEngine {
         }
       }
     }
+  }
 
+  private spawnPoliceMission(level: number, placed = false) {
+    this.director.clear();
+    this.run = { placed, clockOn: placed, retries: 0, damage: 0, failIn: -1, passIn: -1, checkpoint: null, lostFor: new Map() };
+    this.missionDialogue = null;
+    this.clearMissionActors();
     const mission = getPoliceMission(level, this.story.lifePathId);
     this.missionState.levelNumber = level;
     this.missionState.current = mission;
     this.missionStartSec = this.elapsedSec;
     this.missionCheckpointIndex = 0;
     this.step.markedVehicleId = null;
-    this.step.chaseVehicleId = null;
     this.autopilot = false;
     this.beginMissionStep(0);
     this.syncWaypointBeaconPosition();
   }
 
-  private spawnMissionEnemies(cx: number, cz: number, count: number, bossName: string | undefined, level: number, stepIdx: number) {
+  private spawnMissionEnemies(cx: number, cz: number, count: number, bossName: string | undefined, level: number, stepIdx: number, spread = 0) {
     const palette = [0xdc2626, 0xb45309, 0x7c3aed, 0x1e293b];
     for (let i = 0; i < count; i++) {
       const isBoss = Boolean(bossName) && i === 0;
-      const ang = (i / Math.max(1, count)) * Math.PI * 2;
-      const radius = isBoss ? 2.2 : 5.5 + (i % 3) * 2.8;
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + (spread ? Math.random() * 0.8 : 0);
+      const radius = spread ? spread * (0.8 + Math.random() * 0.35) : isBoss ? 2.2 : 5.5 + (i % 3) * 2.8;
       const rawX = cx + Math.cos(ang) * radius;
       const rawZ = cz + Math.sin(ang) * radius;
       const col = resolveCircleRectCollisions(rawX, rawZ, 0.5, this.buildings, this.props, this.spatialIndex);
@@ -3345,7 +3600,7 @@ export class GhanaWorldEngine {
       rig.group.position.set(col.x, y, col.z);
       this.realmGroup().add(rig.group);
 
-      const maxHp = isBoss ? 230 + Math.min(350, level * 8) : 115 + Math.min(180, level * 3);
+      const maxHp = isBoss ? 420 + Math.min(420, level * 14) : 92 + Math.min(60, level * 2);
       const armor = isBoss ? 65 + Math.min(100, level * 2) : level >= 8 ? 35 : 10;
 
       this.peds.push({
@@ -3369,9 +3624,10 @@ export class GhanaWorldEngine {
         maxHp,
         armor,
         alive: true,
-        hostile: false,
+        // waves come for you; the rest notice when you get close
+        hostile: spread > 0,
         fleeing: false,
-        fireCooldown: 0.65 + (i % 3) * 0.2,
+        fireCooldown: 0.65 + (i % 3) * 0.2 + (spread ? 1 : 0),
         burstLeft: 0,
         staggerTimer: 0,
         aimAnimTimer: 0,
@@ -3380,6 +3636,7 @@ export class GhanaWorldEngine {
         missionLevel: level,
         missionStep: stepIdx,
         isBoss,
+        bossName: isBoss ? bossName : undefined,
       });
     }
 
@@ -3392,6 +3649,16 @@ export class GhanaWorldEngine {
     this.player.cash += rewardCash;
     this.story.reputation += cleared.rewardRep;
     this.missionState.totalCompleted += 1;
+    const timeSec = Math.max(1, Math.round(this.elapsedSec - this.missionStartSec));
+    const parSec = parTime(getCampaignMission(cleared.level));
+    const result: MissionResult = {
+      timeSec,
+      parSec,
+      retries: this.run.retries,
+      damage: Math.round(this.run.damage),
+      medal: medalFor(timeSec, parSec, this.run.retries, this.run.damage),
+    };
+    this.lastResult = result;
     this.lastCompletedLevel = cleared.level;
     this.lastCompletedTitle = cleared.title;
     this.lastMissionRewardCash = rewardCash;
@@ -3406,10 +3673,11 @@ export class GhanaWorldEngine {
         level: cleared.level,
         title: cleared.title,
         completedAt: Date.now(),
-        timeSec: Math.max(1, Math.round(this.elapsedSec - this.missionStartSec)),
+        timeSec,
         rewardCash,
         rewardRep: cleared.rewardRep,
         characterId: this.characterId,
+        medal: result.medal,
       },
       TOTAL_POLICE_CAMPAIGN_LEVELS,
     );
@@ -3426,6 +3694,10 @@ export class GhanaWorldEngine {
     this.spawnPoliceMission(nextLvl);
     this.stuntBanner = `MISSION PASSED · ${cleared.title.toUpperCase()} +₵${rewardCash.toLocaleString()}`;
     this.audio.playMissionPassed();
+    if (this.weather === 'storm') {
+      this.weather = 'clear';
+      this.weatherTimer = 200;
+    }
     this.stuntBannerTimer = 3.2;
     this.phase = 'mission-complete';
     this.keysHeld.clear();
@@ -3434,8 +3706,13 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
-  public continueAfterMission() {
+  public continueAfterMission(next = false) {
     if (this.phase !== 'mission-complete') return;
+    this.nextAfterChoice = next;
+    if (next && !this.story.pendingBeat) {
+      this.startPoliceLevel(this.missionState.levelNumber);
+      return;
+    }
     if (this.story.pendingBeat) {
       this.phase = 'story-choice';
       this.onPhaseChange('story-choice');
@@ -3478,6 +3755,11 @@ export class GhanaWorldEngine {
     this.audio.playPickup();
 
     this.story.pendingBeat = null;
+    if (this.nextAfterChoice) {
+      this.nextAfterChoice = false;
+      this.startPoliceLevel(this.missionState.levelNumber);
+      return;
+    }
     this.syncWaypointBeaconPosition();
 
     this.phase = 'playing';
@@ -6142,50 +6424,124 @@ export class GhanaWorldEngine {
     this.parachute = null;
   }
 
+  /** Patched up at the nearest town (or on the spot, off Earth). Any mission in progress is dropped. */
   public respawnAtBeach() {
-    if (this.activeInterior) {
-      this.exitCurrentInterior(false);
+    if (this.airTrip || this.spaceTrip) return;
+    if (this.activeInterior) this.exitCurrentInterior(false);
+    this.unseatPlayer();
+    this.cine = null;
+    let x = this.player.x;
+    let z = this.player.z;
+    let heading = this.player.heading;
+    if (this.realm === 'earth') {
+      let best = WORLD_CITIES[0];
+      let bd = Infinity;
+      for (const c of WORLD_CITIES) {
+        const d = (c.x - x) ** 2 + (c.z - z) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = c;
+        }
+      }
+      x = best.x;
+      z = best.z;
+      heading = best.heading ?? 0;
+    } else if (this.realm === 'moon') {
+      const c = MOON_CITIES.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b));
+      x = c.x;
+      z = c.z + 10;
+    } else {
+      this.eva = false;
+      this.drift.set(0, 0, 0);
+      x = 0;
+      z = 5.5;
     }
-    if (this.realm !== 'earth') {
-      this.switchRealm('earth');
-    }
-    if (this.player.drivenVehicleId) {
-      const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
-      if (v) v.isPlayerDriven = false;
-      this.player.drivenVehicleId = null;
-      this.playerRig.group.visible = true;
-    }
-    this.player.x = 8.5;
-    this.player.z = 6.5;
-    this.player.y = groundHeightAt(8.5, 6.5);
-    this.player.vy = 0;
-    this.player.heading = -0.4;
+    this.leaveMission();
+    const spot = this.realm === 'iss' ? { x, z } : resolveCircleRectCollisions(x, z, 0.7, this.buildings, this.props, this.spatialIndex);
+    this.player.x = spot.x;
+    this.player.z = spot.z;
+    this.player.y = this.realm === 'iss' ? 0.3 : this.activeGroundY(spot.x, spot.z);
+    this.player.heading = heading;
     const profile = CHARACTER_PROFILES[this.characterId];
     this.player.maxHealth = profile.maxHealth;
     this.player.health = profile.maxHealth;
     this.player.armor = profile.startingArmor;
     if (this.phase === 'gameover') this.player.cash = Math.max(0, this.player.cash - Math.min(this.player.cash, 500));
-    this.player.wantedHeat = 0;
-    this.player.wantedLevel = 0;
-    this.player.staggerTimer = 0;
-    this.damageFlash = 0;
-    this.comboCount = 0;
+    this.calmDown();
     this.camState.yaw = this.player.heading;
     this.camState.driveYawOffset = 0;
-    this.streamWorldAround(8.5, 6.5, true);
-    this.recycleAmbientCrowdAround(8.5, 6.5, true);
-    for (const ped of this.peds) {
-      if (ped.personality !== 'trader') {
-        ped.hostile = false;
-        ped.fleeing = false;
-        ped.burstLeft = 0;
-        ped.rig.setWeapon('fists');
-      }
-    }
+    if (this.realm === 'earth') this.streamWorldAround(spot.x, spot.z, true);
+    else if (this.realm === 'moon') this.rebuildMoonTerrain(spot.x, spot.z);
+    this.recycleAmbientCrowdAround(spot.x, spot.z, true);
     this.setPhase('playing');
     this.snapCameraBehindPlayer();
     this.updateSceneVisuals(0.016);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private calmDown() {
+    this.player.wantedHeat = 0;
+    this.player.wantedLevel = 0;
+    this.prevWantedHeat = 0;
+    this.player.staggerTimer = 0;
+    this.damageFlash = 0;
+    this.comboCount = 0;
+    for (const pr of this.projectilePool) pr.active = false;
+    for (const ped of this.peds) {
+      if (ped.personality === 'trader') continue;
+      ped.hostile = false;
+      ped.fleeing = false;
+      ped.burstLeft = 0;
+      ped.rig.setWeapon('fists');
+    }
+  }
+
+  /** Try the part of the mission you failed again, from where it began. */
+  public retryMission() {
+    const cp = this.run.checkpoint;
+    const level = this.missionState.levelNumber;
+    this.cine = null;
+    if (!cp || this.step.idx === 0) {
+      this.beginMissionAtStart(level);
+      this.cine = null;
+    } else {
+      if (this.activeInterior) this.exitCurrentInterior(false);
+      this.unseatPlayer();
+      if (this.realm !== cp.realm) this.switchRealm(cp.realm);
+      this.clearMissionActors();
+      this.run.retries++;
+      this.run.failIn = this.run.passIn = -1;
+      this.run.lostFor.clear();
+      this.calmDown();
+      this.player.x = cp.x;
+      this.player.z = cp.z;
+      this.player.y = cp.y;
+      this.player.heading = cp.heading;
+      this.player.health = this.player.maxHealth;
+      this.player.armor = Math.max(this.player.armor, 60);
+      this.stockUp();
+      this.camState.yaw = cp.heading;
+      this.camState.driveYawOffset = 0;
+      if (this.realm === 'earth') this.streamWorldAround(cp.x, cp.z, true);
+      else if (this.realm === 'moon') this.rebuildMoonTerrain(cp.x, cp.z);
+      this.recycleAmbientCrowdAround(cp.x, cp.z, true);
+      this.step.markedVehicleId = null;
+      if (cp.vehicle) {
+        const v = this.spawnMissionVehicle(cp.vehicle.kind, cp.x, cp.z, { role: 'marked', color: cp.vehicle.color, heading: cp.heading, y: cp.y, health: 420, exact: true });
+        v.speed = cp.vehicle.speed;
+        this.seatPlayer(v);
+        if (!cp.vehicle.marked) this.step.markedVehicleId = null;
+      }
+      this.beginMissionStep(this.step.idx, true);
+    }
+    this.handleBlur();
+    if (this.phase !== 'playing') {
+      this.phase = 'playing';
+      this.onPhaseChange('playing');
+    }
+    this.snapCameraBehindPlayer();
+    this.syncWaypointBeaconPosition();
+    this.emitHud();
   }
 
   private bindEvents() {
@@ -6497,7 +6853,8 @@ export class GhanaWorldEngine {
       const dz = v.z - this.player.z;
       const d = Math.hypot(dx, dz);
       if (d < limit) {
-        const norm = d / limit;
+        // the one the mission wants comes first
+        const norm = (d / limit) * (v.id === this.step.markedVehicleId ? 0.35 : 1);
         if (norm < bestDistNorm) {
           bestDistNorm = norm;
           best = v;
@@ -6862,7 +7219,8 @@ export class GhanaWorldEngine {
         } else {
           activeDriven.y = this.activeGroundY(activeDriven.x, activeDriven.z);
           if (this.keysHeld.has('Space') || this.touchInput.gas || this.touchInput.jump || gpIntent.handbrake) {
-            this.launchRocketTo(this.realm === 'moon' ? 'earth' : 'moon');
+            const st = this.currentStep();
+            this.launchRocketTo(st?.kind === 'space' && st.realm !== this.realm ? st.realm : this.realm === 'moon' ? 'earth' : 'moon');
           }
         }
         this.player.x = activeDriven.x;
@@ -7368,6 +7726,16 @@ export class GhanaWorldEngine {
       }
     }
 
+    if (activeDriven && activeDriven.spec.spacecraftRole !== 'rocket' && !this.spaceTrip) {
+      const firing = this.keysHeld.has('KeyG') || this.keysHeld.has('KeyJ') || this.rightMouseFire || this.fireButtonHeld || gpIntent.vehicleFireHeld;
+      if (firing && this.fireCooldown <= 0) this.fireFromVehicle(activeDriven);
+    }
+
+    // Out of the fight for a few seconds, you get your breath back
+    if (this.elapsedSec - this.lastHurtSec > 5 && this.player.health < this.player.maxHealth * 0.6) {
+      this.player.health = Math.min(this.player.maxHealth * 0.6, this.player.health + dt * 9);
+    }
+
     if (this.lastDamagedTarget) {
       this.lastDamagedTarget.timer -= dt;
       if (this.lastDamagedTarget.timer <= 0) {
@@ -7425,11 +7793,13 @@ export class GhanaWorldEngine {
 
     // Step All Vehicles (AI Traffic across 6 cities, Chasers, Smoke/Explosions)
     let policeClose = false;
+    this.settleTick++;
     for (const v of this.vehicles) {
       {
         const d = Math.hypot(v.x - this.player.x, v.y - this.player.y, v.z - this.player.z);
         if (d < 160 && !this.activeInterior) this.emitVehicleFx(v, dt, v.isPlayerDriven ? 1 : d < 60 ? 0.8 : 0.4);
       }
+      if (!v.isPlayerDriven) this.settleVehicle(v, dt);
       if (v.destroyed) {
         v.respawnTimer -= dt;
         if (v.respawnTimer <= 0) {
@@ -7443,6 +7813,11 @@ export class GhanaWorldEngine {
         continue;
       }
 
+      if (!v.isPlayerDriven && v.scripted && v.scripted !== 'marked') {
+        this.director.stepVehicle(v, dt);
+        if (v.spec.isPolice) v.sirenPhase += dt * 10;
+        continue;
+      }
       if (!v.isPlayerDriven) {
         if (v.isNpcTraffic && v.hasDriver && !v.driverEliminated) {
           if (v.spec.isAircraft) {
@@ -7528,7 +7903,7 @@ export class GhanaWorldEngine {
             const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
             const aiHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
             // City traffic keeps to about 45-60 km/h and slows for sharp turns.
-            const cruise = (v.id === this.step.chaseVehicleId ? 27 : 12.5 + ((v.npcTargetIdx ?? 0) % 4) * 1.2) * (1 - Math.min(0.55, Math.abs(diff) * 0.6));
+            const cruise = (12.5 + ((v.npcTargetIdx ?? 0) % 4) * 1.2) * (1 - Math.min(0.55, Math.abs(diff) * 0.6));
             stepVehiclePhysics(
               v,
               { throttle: v.speed < cruise ? 0.7 : v.speed > cruise + 2 ? -0.25 : 0, steer, handbrake: false },
@@ -7538,7 +7913,6 @@ export class GhanaWorldEngine {
               this.spatialIndex,
               aiHeightFn,
             );
-            v.y = aiHeightFn(v.x, v.z);
           }
         } else if (v.spec.isPolice && this.player.wantedLevel > 0 && v.hasDriver && !v.driverEliminated) {
           v.isPoliceChaser = true;
@@ -7564,7 +7938,6 @@ export class GhanaWorldEngine {
               this.spatialIndex,
               chaseHeightFn,
             );
-            v.y = chaseHeightFn(v.x, v.z);
           }
           v.sirenPhase += dt * 10;
         } else {
@@ -7606,7 +7979,6 @@ export class GhanaWorldEngine {
               this.spatialIndex,
               coastHeightFn,
             );
-            v.y = coastHeightFn(v.x, v.z);
           }
         }
       }
@@ -7637,8 +8009,9 @@ export class GhanaWorldEngine {
             }
             // traffic fender-benders dent cars but never blow them up on their own
             const floorHp = (v: VehicleState) => (involvesPlayer || v.isPoliceChaser ? 0 : 1);
-            a.health = Math.max(floorHp(a), a.health - Math.round(col.impactSpeed * 0.6));
-            b.health = Math.max(floorHp(b), b.health - Math.round(col.impactSpeed * 0.6));
+            const dent = (v: VehicleState) => (v.scripted === 'rival' || v.scripted === 'ally' ? 0 : v.scripted === 'marked' ? 0.3 : 0.6);
+            a.health = Math.max(floorHp(a), a.health - Math.round(col.impactSpeed * dent(a)));
+            b.health = Math.max(floorHp(b), b.health - Math.round(col.impactSpeed * dent(b)));
             if (a.health <= 0 && !a.destroyed) this.explodeVehicle(a);
             if (b.health <= 0 && !b.destroyed) this.explodeVehicle(b);
           }
@@ -7806,9 +8179,9 @@ export class GhanaWorldEngine {
     const st = this.currentStep();
     if (!st) return null;
     if ((st.realm ?? 'earth') !== this.realm) return null;
-    if (st.kind === 'chase' && this.step.chaseVehicleId) {
-      const v = this.vehicles.find((veh) => veh.id === this.step.chaseVehicleId);
-      if (v) return { x: v.x, z: v.z };
+    if (this.step.spawned) {
+      const t = this.director.target();
+      if (t) return t;
     }
     if (st.kind === 'steal' && this.step.markedVehicleId) {
       const v = this.vehicles.find((veh) => veh.id === this.step.markedVehicleId);
@@ -7823,33 +8196,53 @@ export class GhanaWorldEngine {
     this.player.wantedLevel = Math.max(this.player.wantedLevel, stars);
   }
 
-  private beginMissionStep(idx: number) {
+  private beginMissionStep(idx: number, retry = false) {
     const st = this.missionState.current.steps?.[idx];
+    this.director.clear();
     this.step.idx = idx;
     this.step.spawned = false;
     this.step.elapsed = 0;
     this.step.timeLeft = st?.timeLimit ?? -1;
     if (!st) return;
-    if (st.say) this.missionDialogue = { speaker: st.say[0], text: st.say[1], timer: 7 };
-    if (st.kind === 'lose-wanted') this.setWantedStars(st.stars);
+    if (idx > 0 && !retry) {
+      const v = this.player.drivenVehicleId ? this.vehicles.find((q) => q.id === this.player.drivenVehicleId) : null;
+      this.run.checkpoint = {
+        realm: this.realm,
+        x: this.player.x,
+        y: v ? v.y : this.player.y,
+        z: this.player.z,
+        heading: v ? v.heading : this.player.heading,
+        vehicle: v && !v.destroyed && v.spec.spacecraftRole !== 'rocket' ? { kind: v.spec.kind, color: v.spec.bodyColor, speed: v.spec.isAircraft ? v.speed : 0, marked: v.id === this.step.markedVehicleId } : null,
+      };
+    }
+    if (st.kind === 'space' && st.say) this.missionDialogue = { speaker: st.say[0], text: st.say[1], timer: 7 };
     this.trySpawnMissionStep();
   }
 
   private trySpawnMissionStep() {
     const st = this.currentStep();
-    if (!st || this.step.spawned || this.spaceTrip) return;
+    if (!st || this.step.spawned || this.spaceTrip || this.airTrip || st.kind === 'space') return;
     if ((st.realm ?? 'earth') !== this.realm) return;
-    if (st.kind !== 'steal' && st.kind !== 'eliminate' && st.kind !== 'chase') {
-      this.step.spawned = true;
-      return;
+    // The first set piece waits until you turn up; later ones follow on from where you are
+    const at = this.step.idx === 0 && st.mount ? st.mount : stepTarget(st);
+    if (at && !(this.step.idx === 0 && this.run.placed)) {
+      const setPiece = Boolean(st.mount) || !['goto', 'steal', 'eliminate'].includes(st.kind);
+      const roams = this.step.idx > 0 && (Boolean(st.mount) || ['chase', 'fight', 'survive', 'race', 'tail', 'escort'].includes(st.kind));
+      const reach = this.step.idx === 0 && setPiece ? 60 : 1100;
+      if (!roams && Math.hypot(this.player.x - at.x, this.player.z - at.z) > reach) return;
     }
-    // Only build things once the player is close enough for the area to be streamed in
-    if (Math.hypot(this.player.x - st.x, this.player.z - st.z) > 1100) return;
     this.step.spawned = true;
-    const level = this.missionState.levelNumber;
-    if (st.kind === 'eliminate') {
-      this.spawnMissionEnemies(st.x, st.z, st.count, st.boss, level, this.step.idx);
-      return;
+    // A mission that ends in a launch has its rocket standing there from the start
+    const board = this.missionState.current.steps?.find((q) => q.kind === 'goto' && q.vehicle === 'rocket' && (q.realm ?? 'earth') === this.realm);
+    if (board && board.kind === 'goto' && !this.vehicles.some((v) => v.spec.spacecraftRole === 'rocket' && !v.destroyed && Math.hypot(v.x - board.x, v.z - board.z) < 60)) {
+      this.spawnMissionVehicle('rocket', board.x, board.z, { health: 99999, exact: true });
+    }
+    if (st.say) this.missionDialogue = { speaker: st.say[0], text: st.say[1], timer: 7 };
+    if (st.kind === 'lose-wanted') this.setWantedStars(st.stars);
+    if (st.hour !== undefined) this.gameTimeSeconds = st.hour * 3600;
+    if (st.weather) {
+      this.weather = st.weather;
+      this.weatherTimer = 420;
     }
     if (st.kind === 'steal') {
       // Already sitting in the right kind of marked vehicle (a retry): keep it
@@ -7858,17 +8251,22 @@ export class GhanaWorldEngine {
         this.step.markedVehicleId = driven.id;
         return;
       }
-      const v = this.spawnMissionVehicle(st.vehicle, st.x, st.z, st.color, false);
+      const v = this.spawnMissionVehicle(st.vehicle, st.x, st.z, { color: st.color, health: 420 });
       this.step.markedVehicleId = v.id;
       return;
     }
-    const v = this.spawnMissionVehicle(st.vehicle, st.x, st.z, 0x7f1d1d, true);
-    this.step.chaseVehicleId = v.id;
+    this.director.begin(st);
+    if (st.kind === 'eliminate') this.spawnMissionEnemies(st.x, st.z, st.count, st.boss, this.missionState.levelNumber, this.step.idx);
   }
 
-  private spawnMissionVehicle(kind: VehicleKind, x: number, z: number, color: number | undefined, fleeing: boolean): VehicleState {
+  private spawnMissionVehicle(
+    kind: VehicleKind,
+    x: number,
+    z: number,
+    o: { role?: ScriptedRole; color?: number; heading?: number; y?: number; driver?: boolean; health?: number; exact?: boolean },
+  ): VehicleState {
     const spec = { ...VEHICLE_SPECS[kind] };
-    if (color !== undefined) spec.bodyColor = color;
+    if (o.color !== undefined) spec.bodyColor = o.color;
     let px = x;
     let pz = z;
     if (spec.isWatercraft) {
@@ -7884,21 +8282,31 @@ export class GhanaWorldEngine {
           }
         }
       }
-    } else {
+    } else if (o.y === undefined && !o.exact) {
       const radius = spec.isAircraft ? Math.max(spec.width, spec.length) * 0.7 : 2.4;
       const col = resolveCircleRectCollisions(x, z, radius, this.buildings, this.props, this.spatialIndex);
       px = col.x;
       pz = col.z;
+      // not on top of a parked car
+      const taken = (qx: number, qz: number) => this.vehicles.some((v) => !v.destroyed && Math.abs(v.x - qx) < 6 && Math.abs(v.z - qz) < 6);
+      for (let k = 0; k < 24 && taken(px, pz); k++) {
+        const r = 7 + (k >> 3) * 5;
+        const q = resolveCircleRectCollisions(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r, radius, this.buildings, this.props, this.spatialIndex);
+        if (this.activeInWater(q.x, q.z)) continue;
+        px = q.x;
+        pz = q.z;
+      }
     }
-    const id = `mission-veh-${this.missionState.levelNumber}-${this.step.idx}-${Math.floor(Math.random() * 1e6)}`;
+    const id = `mission-veh-${this.missionState.levelNumber}-${this.step.idx}-${this.missionVehNo++}`;
+    const health = o.health ?? 160;
     const vehState: VehicleState = {
       id,
       spec,
       x: px,
-      y: spec.isWatercraft ? -0.36 : this.activeGroundY(px, pz),
+      y: o.y ?? (spec.isWatercraft ? -0.36 : this.activeGroundY(px, pz)),
       z: pz,
       vy: 0,
-      heading: fleeing ? Math.random() * Math.PI * 2 : 0,
+      heading: o.heading ?? 0,
       speed: 0,
       lateralVel: 0,
       angularVel: 0,
@@ -7908,28 +8316,37 @@ export class GhanaWorldEngine {
       rollAngle: 0,
       drifting: false,
       isPlayerDriven: false,
-      isNpcTraffic: fleeing,
+      isNpcTraffic: false,
       isPoliceChaser: false,
-      npcTargetIdx: fleeing ? this.pickTrafficRoute(px, pz, this.step.idx) : 0,
+      npcTargetIdx: 0,
       headlightsOn: TIME_PRESETS[this.timeOfDay].nightLights,
       sirenPhase: 0,
-      health: fleeing ? 170 : 160,
+      health,
+      maxHealth: health,
+      scripted: o.role,
       destroyed: false,
       respawnTimer: 99999,
-      hasDriver: fleeing,
-      driverEliminated: !fleeing,
+      hasDriver: Boolean(o.driver),
+      driverEliminated: !o.driver,
       driverHp: 130,
-      driverPersonality: fleeing ? 'armed' : 'civilian',
+      driverPersonality: o.driver ? 'armed' : 'civilian',
     };
     const rig = createVehicleMesh(spec, this.textures.contactShadowMap, this.isSoftwareGl);
     rig.group.position.set(vehState.x, vehState.y, vehState.z);
     rig.group.rotation.y = vehState.heading;
-    rig.driverHead.visible = fleeing;
+    rig.driverHead.visible = Boolean(o.driver);
+    if (o.role && o.role !== 'marked') {
+      const tag = missionTag(o.role === 'ally' ? 'friend' : o.role === 'rival' ? 'rival' : 'foe');
+      tag.name = 'mission-tag';
+      tag.position.y = spec.height + 1.7;
+      rig.group.add(tag);
+    }
     this.realmGroup().add(rig.group);
     this.vehicles.push(vehState);
     this.vehicleRigs.set(vehState.id, rig);
     return vehState;
   }
+  private missionVehNo = 0;
 
   private stepVehicleOk(need: StepVehicle | undefined, v: VehicleState | null): boolean {
     switch (need ?? 'any') {
@@ -7951,28 +8368,64 @@ export class GhanaWorldEngine {
         return v?.spec.spacecraftRole === 'rocket';
       case 'rover':
         return v?.spec.spacecraftRole === 'rover';
+      case 'ufo':
+        return v?.spec.spacecraftRole === 'ufo';
     }
   }
 
   private failMission(reason: string) {
-    this.stuntBanner = `MISSION FAILED · ${reason} · RETRY`;
-    this.stuntBannerTimer = 3.5;
+    if (this.run.failIn > 0 || this.run.passIn > 0) return;
+    this.stuntBanner = `MISSION FAILED · ${reason}`;
+    this.stuntBannerTimer = 3;
     this.audio.playWasted();
-    this.spawnPoliceMission(this.missionState.levelNumber);
+    this.run.failIn = 2.4;
     this.emitHud();
   }
 
   private stepMissionObjective(dt: number) {
     const mission = this.missionState.current;
     const st = this.currentStep();
-    if (!mission.steps || !st || this.spaceTrip || this.phase !== 'playing') return;
+    if (!mission.steps || !st || this.spaceTrip || this.airTrip || this.phase !== 'playing') return;
+    if (this.run.failIn > 0) {
+      this.run.failIn -= dt;
+      if (this.run.failIn <= 0) this.retryMission();
+      return;
+    }
+    if (this.run.passIn > 0) {
+      this.run.passIn -= dt;
+      if (this.run.passIn <= 0) this.completeCurrentPoliceMission();
+      return;
+    }
     this.trySpawnMissionStep();
-    if (st.kind === 'chase' || st.kind === 'steal') this.syncWaypointBeaconPosition();
+    this.beaconTimer -= dt;
+    if (this.beaconTimer <= 0) {
+      this.beaconTimer = 0.1;
+      this.syncWaypointBeaconPosition();
+    }
+    if (!this.run.clockOn) {
+      const t = stepTarget(st);
+      if (this.step.idx > 0 || (t && (st.realm ?? 'earth') === this.realm && Math.hypot(t.x - this.player.x, t.z - this.player.z) < 150)) {
+        this.run.clockOn = true;
+        this.missionStartSec = this.elapsedSec;
+      }
+    }
+    if (!this.step.spawned && st.kind !== 'space') return;
+    // The police leave you to it in the middle of a battle or a race; stars come from the story
+    if (this.step.elapsed === 0) this.step.heat = this.player.wantedHeat;
+    if (!['goto', 'steal', 'lose-wanted', 'space'].includes(st.kind)) this.player.wantedHeat = Math.min(this.player.wantedHeat, this.step.heat);
     this.step.elapsed += dt;
+    this.bringBackStragglers(dt);
+
+    const verdict = this.step.spawned ? this.director.update(dt) : 'on';
+    if (this.phase !== 'playing') return;
+    if (typeof verdict === 'object') {
+      this.failMission(verdict.fail);
+      return;
+    }
 
     if (this.step.timeLeft > 0) {
       this.step.timeLeft -= dt;
-      if (this.step.timeLeft <= 0) {
+      if (this.step.timeLeft <= 0 && verdict !== 'done') {
         this.failMission('OUT OF TIME');
         return;
       }
@@ -7981,11 +8434,15 @@ export class GhanaWorldEngine {
     const driven = this.player.drivenVehicleId ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) ?? null : null;
     const marked = this.step.markedVehicleId ? this.vehicles.find((v) => v.id === this.step.markedVehicleId) : null;
     if (marked?.destroyed) {
-      this.failMission('VEHICLE DESTROYED');
-      return;
+      const need = 'vehicle' in st ? st.vehicle : undefined;
+      if (st.kind === 'race' || st.kind === 'steal' || need === 'marked' || need === 'aircraft' || need === 'boat' || need === 'rover' || marked.spec.isAircraft || marked.spec.isWatercraft) {
+        this.failMission('VEHICLE DESTROYED');
+        return;
+      }
+      this.step.markedVehicleId = null;
     }
 
-    let done = false;
+    let done = verdict === 'done';
     const sameRealm = (st.realm ?? 'earth') === this.realm;
     switch (st.kind) {
       case 'goto': {
@@ -8017,15 +8474,8 @@ export class GhanaWorldEngine {
         if (done && st.wanted) this.setWantedStars(st.wanted);
         break;
       case 'eliminate':
-        done =
-          this.step.spawned &&
-          !this.peds.some((p) => p.alive && p.missionLevel === this.missionState.levelNumber && p.missionStep === this.step.idx);
+        done = this.step.spawned && this.missionFoes().length === 0;
         break;
-      case 'chase': {
-        const cv = this.step.chaseVehicleId ? this.vehicles.find((v) => v.id === this.step.chaseVehicleId) : null;
-        done = Boolean(cv && (cv.destroyed || cv.driverEliminated || cv.isPlayerDriven));
-        break;
-      }
       case 'lose-wanted':
         done = this.step.elapsed > 1.5 && this.player.wantedLevel === 0;
         break;
@@ -8037,8 +8487,12 @@ export class GhanaWorldEngine {
 
     this.audio.playPickup();
     const next = this.step.idx + 1;
+    if (st.kind === 'chase' || ('boss' in st && st.boss)) this.slowMo = 1.3;
     if (next >= mission.steps.length) {
-      this.completeCurrentPoliceMission();
+      // a beat to enjoy it before the results
+      this.slowMo = 1.6;
+      this.run.passIn = 0.7;
+      this.missionDialogue = null;
       return;
     }
     this.beginMissionStep(next);
@@ -8048,14 +8502,88 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  /** Gunmen who get lost behind a wall come round another way, so a fight can always be finished. */
+  private bringBackStragglers(dt: number) {
+    if (this.realm === 'iss') return;
+    for (const p of this.missionFoes()) {
+      const d = Math.hypot(p.x - this.player.x, p.z - this.player.z);
+      if (!p.hostile && d < 55) p.hostile = true;
+      if (!p.hostile || d < 45 || d > 400) {
+        this.run.lostFor.delete(p.id);
+        continue;
+      }
+      const t = (this.run.lostFor.get(p.id) ?? 0) + dt;
+      if (t < 9) {
+        this.run.lostFor.set(p.id, t);
+        continue;
+      }
+      this.run.lostFor.delete(p.id);
+      for (let k = 0; k < 14; k++) {
+        const a = Math.random() * 6.283;
+        const x = this.player.x + Math.sin(a) * 34;
+        const z = this.player.z + Math.cos(a) * 34;
+        if (this.activeInWater(x, z) || resolveCircleRectCollisions(x, z, 0.6, this.buildings, this.props, this.spatialIndex).hit) continue;
+        p.x = x;
+        p.z = z;
+        break;
+      }
+    }
+  }
+
+  /**
+   * Nothing with wheels hangs in the air: cars, wrecks and abandoned bikes drop to the ground
+   * under their own weight and stay on it, whoever left them up there.
+   */
+  private settleVehicle(v: VehicleState, dt: number) {
+    if (this.realm === 'iss' || v.spec.isSpacecraft && v.spec.spacecraftRole !== 'rover') return;
+    if (v.spec.isWatercraft) return;
+    if (v.spec.isAircraft && !v.destroyed) return;
+    const far = Math.abs(v.x - this.player.x) + Math.abs(v.z - this.player.z) > 1600;
+    const moving = Math.abs(v.speed) > 0.1 || Math.abs(v.lateralVel) > 0.1 || v.airborne;
+    // parked and out of sight: a look now and then is plenty
+    if (!moving && (far || (this.settleTick + v.id.length * 7 + v.id.charCodeAt(v.id.length - 1)) % 12 !== 0)) return;
+    const g = this.activeGroundY(v.x, v.z);
+    const gap = v.y - g;
+    if (gap <= 0.35 || far) {
+      if (v.airborne && v.vy < -6) v.suspV = (v.suspV ?? 0) - Math.min(3, -v.vy * 0.2);
+      v.y = g;
+      v.vy = 0;
+      v.airborne = false;
+      return;
+    }
+    v.airborne = true;
+    v.vy = Math.max(-70, v.vy - (this.realm === 'moon' ? MOON_GRAVITY : GRAVITY) * dt);
+    v.y = Math.max(g, v.y + v.vy * dt);
+    // a wreck falling from the sky keeps some of its way on
+    if (v.destroyed && v.spec.isAircraft) v.rollAngle += dt * 1.2;
+    if (v.y <= g) {
+      if (v.spec.isAircraft) v.rollAngle = v.pitchAngle = 0;
+      if (v.vy < -14 && !v.destroyed && Math.hypot(v.x - this.player.x, v.z - this.player.z) < 300) {
+        v.health = Math.max(0, v.health + v.vy * 3);
+        if (v.health <= 0) this.explodeVehicle(v);
+      }
+      v.vy = 0;
+      v.airborne = false;
+    }
+  }
+  private settleTick = 0;
+
   private explodeVehicle(v: VehicleState) {
     v.destroyed = true;
     v.driverEliminated = true;
-    v.respawnTimer = 28;
+    v.respawnTimer = v.id.startsWith('mission-veh-') ? 99999 : 28;
+    const scripted = v.scripted && v.scripted !== 'marked';
     v.speed = 0;
     v.lateralVel = 0;
     const rig = this.vehicleRigs.get(v.id);
     if (rig) rig.paintMat.color.setHex(0x1f2937);
+    const tag = rig?.group.getObjectByName('mission-tag');
+    if (tag) tag.visible = false;
+    if (scripted) {
+      this.director.onDestroyed(v);
+      this.kills += 1;
+      this.player.cash += 250;
+    }
 
     // what you feel depends on how far away it is (3D: a plane at altitude barely notices)
     const dCam = Math.hypot(this.player.x - v.x, this.player.y - v.y, this.player.z - v.z);
@@ -8064,10 +8592,10 @@ export class GhanaWorldEngine {
       this.audio.playMassiveExplosion();
       this.camState.trauma = Math.max(this.camState.trauma, 0.95 * near * near);
     }
-    if (v.isPlayerDriven || this.lastDamagedTarget?.id === v.id) {
+    if (!scripted && (v.isPlayerDriven || this.lastDamagedTarget?.id === v.id)) {
       this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 24);
     }
-    if (near > 0.3) {
+    if (near > 0.3 && !scripted) {
       this.stuntBanner = `MASSIVE ${v.spec.name.toUpperCase()} EXPLOSION!`;
       this.stuntBannerTimer = 2.4;
     }
@@ -8089,12 +8617,13 @@ export class GhanaWorldEngine {
       if (other.id === v.id || other.destroyed) continue;
       const dV = Math.hypot(other.x - v.x, other.y - v.y, other.z - v.z);
       if (dV < 8.5) {
-        other.health = Math.max(0, other.health - 95);
+        // the ones that come after you go up right beside you: that must not be the end of your car too
+        other.health = Math.max(0, other.health - (scripted && other.isPlayerDriven ? 16 : 95));
         if (other.health <= 0) this.explodeVehicle(other);
       }
     }
 
-    if (dCam < 12.0) {
+    if (dCam < 12.0 && !(scripted && this.player.drivenVehicleId)) {
       const dP = dCam;
       const dmg = Math.max(12, Math.round(58 * (1 - dP / 12.0)));
       this.applyPlayerDamage(dmg);
@@ -8102,6 +8631,9 @@ export class GhanaWorldEngine {
   }
 
   private applyPlayerDamage(rawDmg: number) {
+    if (this.run.failIn > 0 || this.run.passIn > 0 || this.cine) return;
+    this.run.damage += rawDmg;
+    this.lastHurtSec = this.elapsedSec;
     let rem = rawDmg;
     if (this.player.armor > 0) {
       const absorbed = Math.min(this.player.armor, rem * 0.65);
@@ -8208,6 +8740,73 @@ export class GhanaWorldEngine {
         }
       }
     }, hitDelay * 1000);
+  }
+
+  /**
+   * Leaning out of the window with an SMG, or the guns of a plane. The aim is helped along: from a car
+   * at the nearest enemy, from a plane at whoever is ahead of the nose, allowing for where they will be.
+   */
+  private fireFromVehicle(me: VehicleState) {
+    const air = Boolean(me.spec.isAircraft || me.spec.spacecraftRole === 'ufo');
+    const range = air ? 460 : 90;
+    const speed = air ? 300 : 170;
+    const x0 = me.x;
+    const y0 = me.y + (air ? 0.7 : 1.2);
+    const z0 = me.z;
+    let best: { x: number; y: number; z: number; id: string } | null = null;
+    let score = Infinity;
+    const consider = (id: string, x: number, y: number, z: number, vx: number, vz: number) => {
+      const d = Math.hypot(x - x0, y - y0, z - z0);
+      if (d > range || d < 1) return;
+      const t = d / speed;
+      const ax = x + vx * t;
+      const az = z + vz * t;
+      const off = Math.abs(Math.atan2(Math.sin(Math.atan2(ax - x0, az - z0) - me.heading), Math.cos(Math.atan2(ax - x0, az - z0) - me.heading)));
+      if (air && off > 0.42) return;
+      const s = air ? off * 300 + d * 0.5 : d * (this.lockedTarget?.id === id ? 0.2 : 1);
+      if (s < score) {
+        score = s;
+        best = { x: ax, y, z: az, id };
+      }
+    };
+    for (const v of this.vehicles) {
+      if (v.isPlayerDriven || v.destroyed) continue;
+      if (!this.director.isFoe(v) && !(v.isPoliceChaser && !v.driverEliminated)) continue;
+      consider(v.id, v.x, v.y + Math.min(1.2, v.spec.height * 0.5), v.z, Math.sin(v.heading) * v.speed, Math.cos(v.heading) * v.speed);
+    }
+    for (const p of this.peds) if (p.alive && p.hostile) consider(`ped${p.id}`, p.x, this.activeGroundY(p.x, p.z) + 1.2, p.z, 0, 0);
+    const aim = best as { x: number; y: number; z: number; id: string } | null;
+    let dx = Math.sin(me.heading + (air ? 0 : this.camState.driveYawOffset));
+    let dz = Math.cos(me.heading + (air ? 0 : this.camState.driveYawOffset));
+    let dy = air ? -Math.sin(me.pitchAngle) : 0;
+    if (aim) {
+      const d = Math.hypot(aim.x - x0, aim.y - y0, aim.z - z0) || 1;
+      dx = (aim.x - x0) / d;
+      dy = (aim.y - y0) / d;
+      dz = (aim.z - z0) / d;
+    }
+    const own = air ? Math.max(0, me.speed) : 0;
+    const spread = air ? 0.008 : 0.014;
+    const r = () => (Math.random() - 0.5) * 2 * spread * speed;
+    const muzzle = air ? me.spec.length * 0.5 : 1.2;
+    const guns = air ? [-1, 1] : [0];
+    for (const g of guns) {
+      const sx = x0 + dx * muzzle + Math.cos(me.heading) * g * 1.4;
+      const sz = z0 + dz * muzzle - Math.sin(me.heading) * g * 1.4;
+      this.spawnProjectile(true, sx, y0 + dy * muzzle, sz, dx * speed + r(), dy * speed + r() * 0.6, dz * speed + r(), air ? 15 : 17, (range / speed) * 1.15);
+      this.spawnParticle(sx, y0, sz, dx * 5 + dx * own, 0.3, dz * 5 + dz * own, 0xfde047, 0.3, 0.1);
+    }
+    this.fireCooldown = air ? 0.1 : 0.115;
+    this.audio.playWeaponFire(air ? 'rifle' : 'smg');
+    this.camState.trauma = Math.min(1, this.camState.trauma + 0.025);
+    if (!aim) {
+      // spraying the street is still a crime
+      if (this.elapsedSec - this.lastGunAlertAt > 1.2) {
+        this.lastGunAlertAt = this.elapsedSec;
+        if (!air) this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 5);
+        this.alertWitnesses(me.x, me.z, 40, false, false);
+      }
+    }
   }
 
   private attemptPlayerFire() {
@@ -8780,6 +9379,10 @@ export class GhanaWorldEngine {
     }
   }
 
+  /** Gunmen take turns: however many there are, only so many bursts a second come your way. */
+  private nextBurstAt = 0;
+  private nextPunchAt = 0;
+
   private stepPedsAndCombat(dt: number, activeDriven: VehicleState | null) {
     this.socialTick++;
     if (this.realm === 'iss') {
@@ -8870,8 +9473,8 @@ export class GhanaWorldEngine {
       } else if (ped.hostile && ped.staggerTimer <= 0) {
         ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 10, dt);
 
-        if (distP > 18 && (distP < 75 || ped.dispatched)) {
-          const moveSpd = ped.dispatched && distP > 40 ? 5.6 : 4.2;
+        if (distP > 18 && (distP < 75 || ped.dispatched || ped.missionLevel !== undefined)) {
+          const moveSpd = (ped.dispatched || ped.missionLevel !== undefined) && distP > 40 ? 5.6 : 4.2;
           if (ped.dispatched && ped.fireCooldown <= 0.05 && distP > 40 && Math.random() < 0.02) this.pedSay(ped, 'copShout', 2);
           const col = this.resolveActorWorldAndVehicles(
             ped.x + Math.sin(ped.heading) * moveSpd * dt,
@@ -8897,7 +9500,9 @@ export class GhanaWorldEngine {
         ped.fireCooldown -= dt;
         if (ped.punchTimer && ped.punchTimer > 0) ped.punchTimer -= dt;
         if (distP <= 2.4 && ped.fireCooldown <= 0 && !activeDriven) {
-          ped.fireCooldown = 0.75;
+          if (this.elapsedSec < this.nextPunchAt) continue;
+          this.nextPunchAt = this.elapsedSec + 0.55;
+          ped.fireCooldown = 0.95;
           ped.meleeTimer = 0.9;
           ped.punchTimer = 0.36;
           ped.meleeStep = ((ped.meleeStep ?? 0) % 3) + 1;
@@ -8905,13 +9510,20 @@ export class GhanaWorldEngine {
           this.audio.playMeleeHit(false);
         } else if (ped.fireCooldown <= 0 && distP < 68 && distP > 2.0 && ped.weapon !== 'fists') {
           if (ped.burstLeft <= 0) {
+            if (this.elapsedSec < this.nextBurstAt) {
+              ped.fireCooldown = 0.1 + Math.random() * 0.25;
+              continue;
+            }
+            this.nextBurstAt = this.elapsedSec + 0.6;
             ped.burstLeft = ped.weapon === 'smg' || ped.weapon === 'rifle' ? 3 : 2;
           }
           ped.burstLeft -= 1;
-          ped.fireCooldown = ped.burstLeft > 0 ? 0.16 : 0.95 + Math.random() * 0.55;
+          ped.fireCooldown = ped.burstLeft > 0 ? 0.16 : 1.3 + Math.random() * 0.8;
           ped.aimAnimTimer = 0.38;
 
-          const shotYaw = ped.heading + (Math.random() - 0.5) * 0.14;
+          // a moving target is a hard one
+          const dodge = Math.min(1, Math.abs(this.player.speed) / 5);
+          const shotYaw = ped.heading + (Math.random() - 0.5) * (0.13 + dodge * 0.17);
           const pedY = this.activeGroundY(ped.x, ped.z) + 1.36;
           const mx = ped.x + Math.sin(shotYaw) * 0.65;
           const mz = ped.z + Math.cos(shotYaw) * 0.65;
@@ -9130,10 +9742,23 @@ export class GhanaWorldEngine {
       let hitVeh = false;
       for (const v of this.vehicles) {
         if (proj.fromPlayer && v.isPlayerDriven) continue;
-        if (Math.abs(v.x - proj.x) > 5.5 || Math.abs(v.z - proj.z) > 5.5) continue;
-        if (proj.y > v.y + v.spec.height + 0.35 || proj.y < v.y - 0.1) continue;
-        const vCol = resolveCircleVsVehicleOBB(proj.x, proj.z, 0.16, v);
-        if (vCol.hit) {
+        // gunmen never hit each other, nor the truck they are shooting from
+        if (!proj.fromPlayer && !v.isPlayerDriven && v.scripted) continue;
+        if (v.destroyed && v.scripted) continue;
+        const segLen = Math.sqrt(segLenSq);
+        const reach = Math.max(5.5, v.spec.length * 0.6 + 1) + segLen;
+        if (Math.abs(v.x - proj.x) > reach || Math.abs(v.z - proj.z) > reach) continue;
+        // fast rounds cover metres in a step: look all along the way they came
+        const slack = v.spec.isAircraft ? 1.3 : 0.35;
+        const looks = Math.max(1, Math.ceil(segLen / 1.3));
+        let struck = false;
+        for (let k = 1; k <= looks && !struck; k++) {
+          const u = k / looks;
+          const py = proj.y - proj.vy * dt * (1 - u);
+          if (py > v.y + v.spec.height + slack || py < v.y - 0.1 - (v.spec.isAircraft ? 1.2 : 0)) continue;
+          struck = resolveCircleVsVehicleOBB(prevX + segX * u, prevZ + segZ * u, v.spec.isAircraft && proj.fromPlayer ? 0.9 : 0.16, v).hit;
+        }
+        if (struck) {
           proj.active = false;
           hitVeh = true;
           this.spawnParticle(proj.x, proj.y, proj.z, (Math.random() - 0.5) * 4, 2.5, (Math.random() - 0.5) * 4, 0xfef08a, 0.26, 0.28);
@@ -9142,7 +9767,7 @@ export class GhanaWorldEngine {
           if (proj.fromPlayer) {
             this.lastDamagedTarget = { kind: 'vehicle', id: v.id, timer: 4.5 };
           }
-          if (proj.fromPlayer && v.hasDriver && !v.driverEliminated && proj.y >= v.y + 0.72) {
+          if (proj.fromPlayer && !v.scripted && v.hasDriver && !v.driverEliminated && proj.y >= v.y + 0.72) {
             v.driverHp -= Math.round(proj.damage * 1.15);
             this.audio.playBulletImpactFlesh();
             this.spawnParticle(v.x, v.y + 1.25, v.z, (Math.random() - 0.5) * 3, 2.5, (Math.random() - 0.5) * 3, 0xef4444, 0.32, 0.4);
@@ -9161,7 +9786,7 @@ export class GhanaWorldEngine {
           }
 
           if (!v.destroyed) {
-            v.health = Math.max(0, v.health - Math.round(proj.damage * 0.42));
+            v.health = Math.max(0, v.health - Math.round(proj.damage * (proj.fromPlayer ? (v.scripted ? 0.95 : 0.42) : v.scripted === 'marked' ? 0.27 : 0.42)));
             if (v.health <= 0) this.explodeVehicle(v);
           }
           break;
@@ -10020,7 +10645,7 @@ export class GhanaWorldEngine {
         rig.group.position.set(v.x, v.y, v.z);
         rig.group.rotation.y = v.heading;
 
-        const isEnemyVeh = !v.destroyed && (v.isPoliceChaser || v.id.startsWith('mission-veh-'));
+        const isEnemyVeh = !v.destroyed && (v.isPoliceChaser || this.director.isFoe(v));
         const isLockedVeh = !v.destroyed && this.lockedTarget?.kind === 'vehicle' && this.lockedTarget.id === v.id;
         if (rig.targetMarker) {
           rig.targetMarker.visible = isEnemyVeh;
@@ -10303,6 +10928,37 @@ export class GhanaWorldEngine {
       if (desiredY < groundAtCam + 1.0) desiredY = groundAtCam + 1.0;
     }
 
+    if (this.cine && this.realm !== 'iss') {
+      // a crane shot: high and wide, swinging down to settle behind the player
+      const u = THREE.MathUtils.clamp(this.cine.t / this.cine.len, 0, 1);
+      const k = 1 - u * u * (3 - 2 * u);
+      const reach = this.cine.len > 3 ? 62 : 26;
+      if (this.cine.swing === null) {
+        this.cine.roofs = this.realm === 'earth' ? this.buildings.filter((b) => b.maxX > focus.x - 90 && b.minX < focus.x + 90 && b.maxZ > focus.z - 90 && b.minZ < focus.z + 90) : [];
+        // come in from whichever side has the fewest buildings in the way
+        let least = Infinity;
+        for (const s of [1.9, -1.9, 1.2, -1.2, 2.7, 0.6, -0.6]) {
+          const need = this.clearHeight(focus, targetYaw + s, dist + reach) + this.clearHeight(focus, targetYaw + s * 0.5, dist + reach * 0.5);
+          if (need < least - 1) {
+            least = need;
+            this.cine.swing = s;
+          }
+        }
+        this.cine.swing ??= 1.9;
+      }
+      const a = targetYaw + k * this.cine.swing;
+      const wide = reach * k;
+      const high = Math.max((this.cine.len > 3 ? 30 : 11) * k, k > 0.02 ? Math.min(95, this.clearHeight(focus, a, dist + wide)) * Math.min(1, k * 3) : 0);
+      const x = focus.x - Math.sin(a) * (dist + wide);
+      const z = focus.z - Math.cos(a) * (dist + wide);
+      const y = Math.max(focus.y + height + high, this.activeGroundY(x, z) + 2);
+      this.camState.pos.set(x, y, z);
+      this.camState.look.set(focus.x + Math.sin(targetYaw) * 1.6 * (1 - k), focus.y, focus.z + Math.cos(targetYaw) * 1.6 * (1 - k));
+      this.camera.position.copy(this.camState.pos);
+      this.camera.lookAt(this.camState.look);
+      return;
+    }
+
     const dampK = this.cameraMode === 'hood' ? 28 : 10;
     this.camState.pos.x = THREE.MathUtils.damp(this.camState.pos.x, desiredX, dampK, dt);
     this.camState.pos.y = THREE.MathUtils.damp(this.camState.pos.y, desiredY, dampK, dt);
@@ -10419,7 +11075,7 @@ export class GhanaWorldEngine {
             : p.isAstronaut
               ? (p.traderName?.toUpperCase() ?? 'ISS ASTRONAUT')
               : p.isBoss
-                ? 'CRIME SYNDICATE BOSS'
+                ? (p.bossName?.toUpperCase() ?? 'GANG BOSS')
                 : isMission
                   ? 'ARMED SUSPECT'
                   : p.personality === 'police'
@@ -10449,12 +11105,12 @@ export class GhanaWorldEngine {
           targetHud = {
             name: v.spec.name.toUpperCase(),
             kind: 'vehicle',
-            health: Math.max(0, Math.min(100, Math.round((v.health / 130) * 100))),
+            health: Math.max(0, Math.min(100, Math.round((v.health / (v.maxHealth ?? 130)) * 100))),
             maxHealth: 100,
             distance: dist,
-            isMissionTarget: Boolean(v.isPoliceChaser),
+            isMissionTarget: Boolean(v.isPoliceChaser || this.director.isFoe(v)),
             isBoss: false,
-            isHostile: Boolean(v.isPoliceChaser),
+            isHostile: Boolean(v.isPoliceChaser || this.director.isFoe(v)),
             isLocked: this.lockedTarget?.id === v.id && this.lockedTarget.kind === 'vehicle',
           };
         } else if (this.lockedTarget?.id === activeTargetRef.id) {
@@ -10476,7 +11132,7 @@ export class GhanaWorldEngine {
     for (const v of this.vehicles) {
       if (
         !v.destroyed &&
-        (v.isPoliceChaser ||
+        (v.isPoliceChaser || this.director.isFoe(v) || v.scripted === 'rival' ||
           (v.hasDriver &&
             !v.driverEliminated &&
             this.peds.some(
@@ -10538,6 +11194,7 @@ export class GhanaWorldEngine {
           ? 'Explore the Lunar Colony, talk to Xenon Aliens [E], drive Rovers/UFOs or board a Rocket back to Earth'
           : mission.objective;
 
+    const setPiece = this.step.spawned ? this.director.hud() : {};
     this.onHudUpdate({
       phase: this.phase,
       mode: activeDriven ? 'driving' : 'onfoot',
@@ -10721,7 +11378,12 @@ export class GhanaWorldEngine {
         actTitle: mission.act ? `Act ${mission.act} · ${mission.actTitle}` : undefined,
         missionTitle: mission.title,
         brief: mission.brief,
-        stepTimeLeft: this.step.timeLeft > 0 ? Math.ceil(this.step.timeLeft) : undefined,
+        stepTimeLeft: !this.step.spawned ? undefined : setPiece.secondsLeft !== undefined ? Math.ceil(setPiece.secondsLeft) : this.step.timeLeft > 0 ? Math.ceil(this.step.timeLeft) : undefined,
+        counter: setPiece.counter,
+        bar: setPiece.bar,
+        cine: this.cine ? { title: this.cine.title, place: this.cine.place, act: this.cine.act } : null,
+        lastResult: this.lastResult,
+        canRetry: this.step.spawned && (this.step.idx > 0 || this.run.placed),
         dialogue: this.missionDialogue ? { speaker: this.missionDialogue.speaker, text: this.missionDialogue.text } : null,
         autopilot: this.autopilot,
         canAutopilot: Boolean(activeDriven?.spec.isAircraft && !activeDriven.spec.isSpacecraft),
@@ -10815,13 +11477,17 @@ export class GhanaWorldEngine {
     }
 
     if (this.phase === 'mission-complete') {
-      if (justPressed.a || justPressed.start) this.continueAfterMission();
+      if (justPressed.a || justPressed.start) this.continueAfterMission(true);
+      else if (justPressed.x) this.continueAfterMission();
       else if (justPressed.b) this.setPhase('paused');
       return;
     }
 
     if (this.phase === 'gameover') {
       if (justPressed.a || justPressed.start) {
+        if (this.step.spawned && (this.step.idx > 0 || this.run.placed)) this.retryMission();
+        else this.respawnAtBeach();
+      } else if (justPressed.b) {
         this.respawnAtBeach();
       }
       return;
@@ -10841,9 +11507,16 @@ export class GhanaWorldEngine {
     }
   }
 
+  private glLost = false;
+
   private tick = () => {
     if (this.disposed) return;
     const now = performance.now();
+    if (this.glLost) {
+      this.lastTimeMs = now;
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
     // 120 Hz phones: draw 60 steady frames rather than run hot. Paused: the picture stands still, so barely draw.
     const gap = this.phase === 'paused' && !this.isSoftwareGl ? 220 : this.isMobileGpu && !this.isSoftwareGl ? 10 : 0;
     if (now - this.lastTimeMs < gap) {
@@ -10855,14 +11528,23 @@ export class GhanaWorldEngine {
     this.adaptResolution(rawDt);
     if (this.phase === 'playing') {
       this.autosaveTimer += rawDt;
-      if (this.autosaveTimer > 8) {
+      if (this.autosaveTimer > 4) {
         this.autosaveTimer = 0;
         this.saveNow();
       }
     }
-    const dt = Math.min(rawDt, 0.05) * this.debugTimeScale;
+    let dt = Math.min(rawDt, 0.05) * this.debugTimeScale;
+    if (this.slowMo > 0 && this.phase === 'playing') {
+      this.slowMo -= rawDt;
+      dt *= 0.32;
+    }
+    if (this.cine && this.phase === 'playing' && !this.spaceTrip) {
+      this.cine.t += Math.min(rawDt, 0.1);
+      if (this.cine.t >= this.cine.len) this.skipCine();
+    }
 
     this.pollGamepadInputs();
+    if (this.cine && this.cine.t > 0.6 && (this.pendingGamepadEdges.a || this.pendingGamepadEdges.b)) this.skipCine();
 
     if (this.phase !== 'paused' && this.phase !== 'story-choice' && this.phase !== 'gameover') {
       this.elapsedSec += dt;
@@ -10882,6 +11564,14 @@ export class GhanaWorldEngine {
         this.audio.updateContinuous(true, this.spaceTrip?.segments[this.spaceTrip.segIndex]?.burn ? 1 : 0.15, false, 0, false, this.elapsedSec);
         this.hudAccumSec += dt;
         if (this.hudAccumSec >= 0.08) {
+          this.hudAccumSec = 0;
+          this.emitHud();
+        }
+      } else if (this.phase === 'playing' && this.cine) {
+        this.justPressed.clear();
+        this.pendingGamepadEdges = {};
+        this.hudAccumSec += rawDt;
+        if (this.hudAccumSec > 0.2) {
           this.hudAccumSec = 0;
           this.emitHud();
         }
@@ -10945,7 +11635,10 @@ export class GhanaWorldEngine {
   };
 
   private saveNow = () => {
-    if (this.phase === 'title') return;
+    if (this.phase === 'title') {
+      clearResume();
+      return;
+    }
     this.progress = {
       ...this.progress,
       cash: this.player.cash,
@@ -10954,7 +11647,49 @@ export class GhanaWorldEngine {
       currentLevel: Math.min(this.progress.unlockedLevel, this.missionState.levelNumber),
     };
     saveProgress(this.progress);
+    if (this.phase === 'gameover' || this.phase === 'mission-complete' || this.phase === 'story-choice') return;
+    const v = this.player.drivenVehicleId ? this.vehicles.find((q) => q.id === this.player.drivenVehicleId) : null;
+    saveResume({
+      at: Date.now(),
+      characterId: this.characterId,
+      lifePathId: this.story.lifePathId,
+      level: this.missionState.levelNumber,
+      step: this.step.spawned ? this.step.idx : -1,
+      cp: this.run.checkpoint,
+      realm: this.spaceTrip ? 'earth' : this.realm,
+      x: v ? v.x : this.player.x,
+      z: v ? v.z : this.player.z,
+      heading: v ? v.heading : this.player.heading,
+    });
   };
+
+  /** The phone closed the game under us: carry on from the same place rather than starting over. */
+  public resumeAfterCrash(r: ResumePoint) {
+    this.startLifePath(r.lifePathId as LifePathId, r.characterId as CharacterId);
+    if (r.level !== this.missionState.levelNumber && isLevelUnlocked(this.progress, r.level)) this.beginMissionAtStart(r.level);
+    this.cine = null;
+    if (r.step > 0 && r.cp && r.step < (this.missionState.current.steps?.length ?? 0)) {
+      this.step.idx = r.step;
+      this.run.checkpoint = r.cp as MissionCheckpoint;
+      this.retryMission();
+      this.run.retries = 0;
+    } else if (r.step < 0 && r.realm === 'earth') {
+      // out exploring, not on the job
+      this.leaveMission();
+      this.unseatPlayer();
+      const q = resolveCircleRectCollisions(r.x, r.z, 0.7, this.buildings, this.props, this.spatialIndex);
+      this.player.x = q.x;
+      this.player.z = q.z;
+      this.player.y = this.activeGroundY(q.x, q.z);
+      this.player.heading = this.camState.yaw = r.heading;
+      this.streamWorldAround(q.x, q.z, true);
+      this.recycleAmbientCrowdAround(q.x, q.z, true);
+      this.snapCameraBehindPlayer();
+    }
+    this.stuntBanner = null;
+    this.setPhase('paused');
+    this.emitHud();
+  }
 
   /** Saved progress for the menus (history, unlocked level). */
   public getProgress(): SavedProgress {

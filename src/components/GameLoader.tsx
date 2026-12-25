@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { GameLogo } from './GameLogo';
-import openWorldSplash from '../assets/images/open_world_splash_1796998020886.jpg';
-import cardCityHeist from '../assets/images/card_city_heist_1796998020445.jpg';
-import cardPolicePatrol from '../assets/images/card_police_patrol_1796998021841.jpg';
+import paris from '../assets/images/load_paris.jpg';
+import sydney from '../assets/images/load_sydney.jpg';
+import moon from '../assets/images/load_moon.jpg';
+import chase from '../assets/images/load_chase.jpg';
 
 export type LoaderBackdropKind = 'splash' | 'police' | 'city' | 'space';
 
@@ -23,10 +24,10 @@ const TIPS = [
 ];
 
 const BACKDROP: Record<LoaderBackdropKind, string> = {
-  splash: openWorldSplash,
-  police: cardPolicePatrol,
-  city: cardCityHeist,
-  space: openWorldSplash,
+  splash: paris,
+  police: chase,
+  city: sydney,
+  space: moon,
 };
 
 /** Loading screen: the way ahead shown as a road that gets its centre line painted. */

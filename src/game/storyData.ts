@@ -742,8 +742,8 @@ export function getPoliceMission(
   const lvl = Math.max(1, Math.floor(level));
   const m = getCampaignMission(lvl);
   const first = m.steps.map(stepTarget).find(Boolean) ?? { x: 0, z: 0 };
-  const enemyCount = m.steps.reduce((n, s) => n + (s.kind === 'eliminate' ? s.count : 0), 0);
-  const boss = m.steps.find((s) => s.kind === 'eliminate' && s.boss);
+  const enemyCount = m.steps.reduce((n, s) => n + (s.kind === 'eliminate' ? s.count : s.kind === 'defend' ? s.count * s.waves : 0), 0);
+  const boss = m.steps.map((s) => (s.kind === 'eliminate' || s.kind === 'defend' ? s.boss : undefined)).find(Boolean);
   return {
     level: lvl,
     type: 'story',
@@ -755,7 +755,7 @@ export function getPoliceMission(
     targetZ: first.z,
     enemyCount,
     hasBoss: Boolean(boss),
-    bossName: boss && boss.kind === 'eliminate' ? boss.boss : undefined,
+    bossName: boss,
     hasGetawayVehicle: false,
     checkpoints: m.steps.flatMap((s) => {
       const t = stepTarget(s);

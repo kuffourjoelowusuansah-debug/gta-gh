@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Lock, Orbit, Play, Rocket, Search } from 'lucide-react';
-import openWorldSplash from '../assets/images/open_world_splash_1796998020886.jpg';
+import menuRiver from '../assets/images/menu_river.jpg';
 import type { GamepadMenuAction } from '../game/gamepad';
 import { CharacterPreview3D } from './CharacterPreview3D';
 import { GameLogo, GameEmblem } from './GameLogo';
 import { PauseScreen } from './PauseScreen';
 import type { TouchModePref } from './GameHud';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
-import { Choice, Meter, money, placeName, SignArrow, Switch, WeaponIcon } from './ui';
+import { Choice, Meter, money, placeName, SignArrow, Switch, WeaponIcon, Medal } from './ui';
+import { SearchInput } from './SearchInput';
 import { GHANA_STATION_NAMES } from '../game/audio';
 import { CHARACTER_ORDER, CHARACTER_PROFILES, TOTAL_POLICE_CAMPAIGN_LEVELS } from '../game/storyData';
 import { getCampaignMission } from '../game/campaign';
@@ -120,6 +121,7 @@ const KEY_HELP: Array<{ title: string; rows: Array<[string, string]> }> = [
       ['Run', 'Shift'],
       ['Jump, or drift', 'Space'],
       ['Shoot or punch', 'Click'],
+      ['Shoot while driving', 'G or click'],
       ['Kick', 'K'],
       ['Change weapon', '1 to 6'],
       ['Get in or out', 'F'],
@@ -154,7 +156,8 @@ const KEY_HELP: Array<{ title: string; rows: Array<[string, string]> }> = [
       ['Drift', 'A or B'],
       ['Horn', 'X'],
       ['Get out', 'Y'],
-      ['Lights', 'LB'],
+      ['Shoot', 'LB'],
+      ['Lights', 'L3'],
       ['Radio', 'RB'],
       ['Map', 'Back'],
       ['Pause', 'Start'],
@@ -420,7 +423,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         aria-modal="true"
         aria-label="Open World main menu"
       >
-        <img src={openWorldSplash} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full object-cover" />
+        <img src={menuRiver} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full object-cover" />
 
         <div className="relative z-10 h-full w-[430px] short:w-[312px] shrink-0 bg-night flex flex-col justify-between gap-3 short:gap-1.5 pl-[max(24px,env(safe-area-inset-left))] pr-6 short:pr-4 py-9 short:py-3">
           <GameLogo />
@@ -584,7 +587,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                                   <Lock className="w-4 h-4 shrink-0" />
                                 ) : passed.has(l) ? (
                                   <span className="flex items-center gap-1.5 num text-sm shrink-0">
-                                    {best ? clock(best) : ''} <Check className="w-5 h-5" strokeWidth={3} />
+                                    {best ? clock(best) : ''} {progress.medals[l] ? <Medal medal={progress.medals[l]} className="w-6 h-6" /> : <Check className="w-5 h-5" strokeWidth={3} />}
                                   </span>
                                 ) : null}
                               </button>
@@ -833,10 +836,10 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-2 sticky top-0 bg-night py-2 z-10">
+              <div data-kb-pad className="flex flex-wrap items-center gap-2 sticky top-0 bg-night py-2 z-10">
                 <label className="field flex-1 min-w-[220px]">
                   <Search className="w-5 h-5" />
-                  <input type="text" value={citySearch} onChange={(e) => setCitySearch(e.target.value)} placeholder="Find a city or country" />
+                  <SearchInput value={citySearch} onChange={setCitySearch} placeholder="Find a city or country" />
                 </label>
                 <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
                   {CITY_FILTERS.map((f) => (
@@ -851,7 +854,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-6 short:gap-x-4">
+              <div data-kb-pad data-kb-one className="grid grid-cols-2 lg:grid-cols-3 gap-x-6 short:gap-x-4">
                 {cities.map((c, i) => (
                   <button
                     key={`${c.id}-${i}`}

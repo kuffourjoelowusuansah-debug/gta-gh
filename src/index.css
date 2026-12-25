@@ -338,6 +338,9 @@
   from { opacity: 0; transform: translateY(-18px) rotate(-1.2deg); }
   to { opacity: 1; transform: none; }
 }
+@keyframes barDown { from { transform: translateY(-100%); } }
+@keyframes barUp { from { transform: translateY(100%); } }
+@keyframes titleIn { from { opacity: 0; transform: translateX(-30px); } }
 @keyframes wastedIn {
   0%, 40% { opacity: 0; }
   100% { opacity: 1; }
@@ -405,3 +408,11 @@
   }
   .hud-location { animation: none; }
 }
+
+/* The game's own keyboard sits on the right: what is being searched moves over to the left. */
+.kb-open [data-kb-left] { margin-left: 0; max-width: calc(44% - 24px); flex: none; width: calc(44% - 24px); }
+.kb-open [data-kb-list] { max-height: calc(100vh - 80px); }
+html.fl.kb-open [data-kb-list] { max-height: calc(100vw - 80px); }
+.kb-open [data-kb-hide] { display: none; }
+.kb-open [data-kb-pad] { padding-right: min(57%, 492px); }
+.kb-open [data-kb-one] { grid-template-columns: minmax(0, 1fr); }

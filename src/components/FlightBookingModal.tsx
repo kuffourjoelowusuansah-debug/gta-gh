@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plane, Search, X } from 'lucide-react';
 import { money } from './ui';
+import { SearchInput } from './SearchInput';
 import { airportById, allAirports, flightKm, flightPrice } from '../game/airline';
 
 /** Departures desk: pick a city anywhere in the world and buy an economy ticket. */
@@ -41,7 +42,7 @@ export const FlightBookingModal: React.FC<{
       aria-label="Departures"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-[min(860px,100%)] h-[min(640px,100%)] flex flex-col rounded-[10px] bg-ink text-white overflow-hidden">
+      <div data-kb-pad className="w-[min(860px,100%)] h-[min(640px,100%)] flex flex-col rounded-[10px] bg-ink text-white overflow-hidden">
         {/* The yellow sign hanging over every departures hall */}
         <div className="shrink-0 flex items-center gap-4 short:gap-3 bg-road text-ink pl-5 pr-3 h-[76px] short:h-[54px]">
           <Plane className="w-10 h-10 short:w-7 short:h-7 fill-current -rotate-45" />
@@ -57,7 +58,7 @@ export const FlightBookingModal: React.FC<{
         <div className="shrink-0 px-3 pt-3 short:pt-2">
           <label className="field">
             <Search className="w-5 h-5" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Where to? City or country" />
+            <SearchInput value={q} onChange={setQ} placeholder="Where to? City or country" />
           </label>
         </div>
         {picked && !needle && (

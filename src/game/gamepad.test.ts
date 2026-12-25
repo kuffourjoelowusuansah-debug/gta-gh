@@ -118,7 +118,11 @@ test('mapGamepadGameplayIntent maps on-foot combat and driving physics triggers 
   assert.ok(driving.steer < -0.5, 'Right stick X should steer right (negative yaw steer)');
   assert.equal(driving.handbrake, true);
   assert.equal(driving.hornPressed, true);
-  assert.equal(driving.headlightsPressed, true);
+  // LB shoots while driving (RT is the throttle); the lights moved to the left stick click
+  assert.equal(driving.vehicleFireHeld, true);
+  assert.equal(driving.headlightsPressed, false);
+  assert.equal(mapGamepadGameplayIntent(gp, { l3: true }, 'driving').headlightsPressed, true);
+  assert.equal(onFoot.vehicleFireHeld, false);
   assert.equal(driving.jumpPressed, false);
 });
 

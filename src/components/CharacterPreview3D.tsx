@@ -287,6 +287,8 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
       shadowTex.dispose();
       envRT.dispose();
       renderer.dispose();
+      // phones allow very few of these at once: hand it back now, not whenever
+      renderer.forceContextLoss();
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
       }

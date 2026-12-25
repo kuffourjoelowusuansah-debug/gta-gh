@@ -62,6 +62,8 @@ export interface GamepadGameplayIntent {
   moveStrafe: number;
   sprint: boolean;
   fireHeld: boolean;
+  /** Shooting from a car, boat or plane (RT is the throttle there). */
+  vehicleFireHeld: boolean;
   jumpPressed: boolean;
   dodgePressed: boolean;
   /** On foot: right-stick click kicks. */
@@ -299,6 +301,7 @@ export function mapGamepadGameplayIntent(
     moveStrafe: snap.leftX,
     sprint: b.l3 || Math.hypot(snap.leftX, snap.leftY) > 0.84,
     fireHeld: snap.rtValue > 0.35 || b.rt,
+    vehicleFireHeld: mode === 'driving' && b.lb,
     jumpPressed: Boolean(mode === 'onfoot' && justPressed.a),
     dodgePressed: Boolean(mode === 'onfoot' && justPressed.b),
     kickPressed: Boolean(mode === 'onfoot' && justPressed.r3),
@@ -313,7 +316,7 @@ export function mapGamepadGameplayIntent(
     handbrake: Boolean(mode === 'driving' && (b.a || b.b)),
     hornPressed: Boolean(mode === 'driving' && justPressed.x),
     sirenPressed: Boolean(mode === 'driving' && justPressed.dpadLeft),
-    headlightsPressed: Boolean(mode === 'driving' && (justPressed.l3 || justPressed.lb)),
+    headlightsPressed: Boolean(mode === 'driving' && justPressed.l3),
   };
 }
 

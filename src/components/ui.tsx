@@ -132,3 +132,15 @@ export const Switch: React.FC<{ on: boolean; onChange: () => void; label: string
     />
   </button>
 );
+
+/** 1 bronze, 2 silver, 3 gold. */
+export const Medal: React.FC<{ medal: number; className?: string }> = ({ medal, className = 'w-6 h-6' }) => {
+  const [face, rim] = [['#c98d5a', '#7a4a24'], ['#c98d5a', '#7a4a24'], ['#dfe7ea', '#75878f'], ['#ffc928', '#a87400']][medal] ?? ['#dfe7ea', '#75878f'];
+  return (
+    <svg viewBox="0 0 48 48" className={className} role="img" aria-label={['', 'Bronze medal', 'Silver medal', 'Gold medal'][medal]}>
+      <path d="M12 2h9l5 14h-9zM36 2h-9l-5 14h9z" fill="#ff5f42" />
+      <circle cx="24" cy="30" r="16" fill={face} stroke={rim} strokeWidth="2.5" />
+      <path d="M24 19.500l3.200 6.600 7.200 1-5.200 5.100 1.200 7.200-6.400-3.400-6.400 3.400 1.200-7.200-5.200-5.100 7.200-1z" fill={rim} />
+    </svg>
+  );
+};

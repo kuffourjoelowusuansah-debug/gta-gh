@@ -254,6 +254,26 @@ export interface ActiveStoryHud {
   dialogue?: { speaker: string; text: string } | null;
   autopilot?: boolean;
   canAutopilot?: boolean;
+  /** Set piece read-out: race position, wave, items left... */
+  counter?: string;
+  /** Health of the boss, getaway car or whoever you protect; or how suspicious your target is. */
+  bar?: { label: string; pct: number; good?: boolean };
+  /** Mission opening shot: the camera flies in and the controls are off. */
+  cine?: { title: string; place: string; act: string } | null;
+  /** How the last mission went. */
+  lastResult?: MissionResult;
+  /** The step can be tried again from where it started. */
+  canRetry?: boolean;
+}
+
+export type Medal = 0 | 1 | 2 | 3;
+
+export interface MissionResult {
+  medal: Medal;
+  timeSec: number;
+  parSec: number;
+  retries: number;
+  damage: number;
 }
 
 export interface VehicleSpec {
@@ -315,7 +335,13 @@ export interface VehicleState {
   suspV?: number;
   /** Aircraft below flying speed. */
   stalled?: boolean;
+  /** Full health, where it is not the usual 130 (mission vehicles are tougher). */
+  maxHealth?: number;
+  /** Part of a mission set piece: the mission director drives it. */
+  scripted?: ScriptedRole;
 }
+
+export type ScriptedRole = 'hunter' | 'rival' | 'runner' | 'ally' | 'target' | 'marked';
 
 export type ShopType =
   | 'armory'

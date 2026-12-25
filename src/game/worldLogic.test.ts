@@ -255,11 +255,11 @@ test('Police Game supports 250+ endless police levels, Crime Lords, ranks, and e
   assert.ok(TOTAL_POLICE_CAMPAIGN_LEVELS >= CAMPAIGN.length);
   // The story is varied: driving, theft, races, boats, flights, chases, police escapes and space
   const kinds = new Set(CAMPAIGN.flatMap((m) => m.steps.map((st) => st.kind)));
-  for (const k of ['goto', 'steal', 'eliminate', 'chase', 'lose-wanted', 'space']) assert.ok(kinds.has(k as never), k);
+  for (const k of ['goto', 'steal', 'chase', 'lose-wanted', 'space', 'race', 'defend', 'survive', 'fight', 'destroy', 'collect', 'tail', 'escort']) assert.ok(kinds.has(k as never), k);
   const combat = CAMPAIGN.filter((m) => m.steps.some((st) => st.kind === 'eliminate')).length;
   assert.ok(combat < CAMPAIGN.length / 2, 'most missions are not shootouts');
-  const vehicles = new Set(CAMPAIGN.flatMap((m) => m.steps.flatMap((st) => (st.kind === 'steal' ? [st.vehicle] : []))));
-  for (const v of ['taxi', 'okada', 'boat', 'airplane', 'jetliner', 'superbike']) assert.ok(vehicles.has(v as never), v);
+  const vehicles = new Set(CAMPAIGN.flatMap((m) => m.steps.flatMap((st) => [...(st.kind === 'steal' ? [st.vehicle] : []), ...(st.mount ? [st.mount.vehicle] : [])])));
+  for (const v of ['boat', 'airplane', 'jetliner', 'superbike', 'rover']) assert.ok(vehicles.has(v as never), v);
   const realms = new Set(CAMPAIGN.flatMap((m) => m.steps.flatMap((st) => (st.kind === 'space' ? [st.realm] : []))));
   assert.deepEqual([...realms].sort(), ['earth', 'iss', 'moon']);
   for (const m of CAMPAIGN) for (const st of m.steps) if ('x' in st) assert.ok(Number.isFinite(st.x) && Number.isFinite(st.z), m.id);
@@ -269,7 +269,8 @@ test('Police Game supports 250+ endless police levels, Crime Lords, ranks, and e
   assert.equal(lvl1.steps?.length, CAMPAIGN[0].steps.length);
   assert.equal(lvl1.objective, CAMPAIGN[0].steps[0].label);
   const side = getPoliceMission(CAMPAIGN.length + 3, 'racer');
-  assert.ok(side.steps && side.steps.length >= 3);
+  // side jobs are shorter: two or more set pieces
+  assert.ok(side.steps && side.steps.length >= 2);
   assert.ok(getPoliceRank(CAMPAIGN.length).length > 0);
   const finale = CAMPAIGN.findIndex((m, i) => CAMPAIGN[i + 1] && CAMPAIGN[i + 1].act !== m.act) + 1;
   const beat = getPoliceDispatchBeat(finale, getPoliceMission(finale));
