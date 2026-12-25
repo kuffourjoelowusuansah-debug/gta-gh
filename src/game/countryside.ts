@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { biomeAt, type Biome } from './biomes';
+import { biomeAt, type Biome, forestPatch } from './biomes';
 import { CITY_FOOTPRINT_HALF, landFactorAt, toCoreSource, type CityCulture } from './earthGeo';
 import type { BuildingCollider, PropCollider } from './types';
 import {
@@ -18,6 +18,7 @@ import {
   type SpatialIndex,
 } from './worldLogic';
 import { AIRPORT_SITES } from './roadNet';
+import { LeafAcc, leafMaterial } from './foliage';
 import { WildlifeSystem, type Species } from './wildlife';
 
 /**
@@ -493,7 +494,10 @@ function dressBlock(a: Acc, culture: CityCulture, x: number, z: number, hw: numb
 
 /** A landmark for the middle of a village: church, mosque, pagoda or temple. */
 function buildVillageCentre(a: Acc, culture: CityCulture, x: number, z: number, lat: number): Placed & { h: number } {
-  const g = groundHeightAt(x, z);
+  // stand it on the lowest corner's level with a plinth down the slope
+  const hs = [[-6, -6], [6, 6], [-6, 6], [6, -6], [0, 0]].map(([a, b]) => groundHeightAt(x + a, z + b));
+  const g = (Math.min(...hs) + groundHeightAt(x, z)) / 2;
+  a.add(T_BOX, x, Math.min(...hs) - 0.8, z, 13, g - Math.min(...hs) + 0.86, 13, 0, 0x9c968a);
   const muslim = culture === 'north-africa' || culture === 'middle-east' || (culture === 'west-africa' && lat > 9) || (culture === 'southeast-asia' && lat < 6);
   if (muslim) {
     a.add(T_BOX, x, g - 0.5, z, 12, 7.5, 12, 0, 0xf1e7d0);
@@ -536,49 +540,53 @@ function buildVillageCentre(a: Acc, culture: CityCulture, x: number, z: number, 
 
 // --------------------------------------------------------------- trees and plants
 
-type TreeKind = 'conifer' | 'broadleaf' | 'birch' | 'jungle' | 'palm' | 'acacia' | 'baobab' | 'saguaro' | 'cypress' | 'olive' | 'shrub' | 'rock' | 'fern' | 'banana' | 'deadshrub';
+type TreeKind = 'grass' | 'reed' | 'conifer' | 'broadleaf' | 'birch' | 'jungle' | 'palm' | 'acacia' | 'baobab' | 'saguaro' | 'cypress' | 'olive' | 'shrub' | 'rock' | 'fern' | 'banana' | 'deadshrub';
 
-function addTree(a: Acc, kind: TreeKind, x: number, z: number, r: () => number, sc: number) {
+function addTree(a: Acc, lf: LeafAcc, kind: TreeKind, x: number, z: number, r: () => number, sc: number) {
   const g = groundHeightAt(x, z) - 0.15;
   const rot = r() * Math.PI * 2;
   const tint = 0.85 + r() * 0.3;
   switch (kind) {
     case 'conifer': {
-      const h = (9 + r() * 9) * sc;
-      a.add(T_CYL, x, g, z, 0.22 * sc, h * 0.3, 0.22 * sc, 0, 0x4a3322);
-      for (let k = 0; k < 3; k++) {
-        const w = (2.6 - k * 0.65) * sc * (h / 13);
-        a.add(T_CONE, x, g + h * (0.2 + k * 0.24), z, w, h * 0.42, w, rot + k, 0x24452c, 0, 0, tint);
-      }
+      const h = (9 + r() * 10) * sc;
+      const w = h * (0.42 + r() * 0.1);
+      a.add(T_CYL, x, g, z, 0.018 * h, h * 0.5, 0.018 * h, 0, 0x4a3322);
+      const col = pick(r, [0x44703f, 0x3a633c, 0x4c7845, 0x345c42]);
+      for (let k = 0; k < 3; k++) lf.stand('conifer', x, g + h * 0.05, z, w, h, rot + (k * Math.PI) / 3, col, tint);
+      // drooping skirts seen from above
+      for (let k = 0; k < 2; k++) lf.card('fine', x, g + h * (0.3 + k * 0.27), z, w * (0.85 - k * 0.32), w * (0.85 - k * 0.32), rot + k, Math.PI / 2, 0, 1, 0, col, tint * 0.8);
       return;
     }
     case 'broadleaf': {
-      const h = (6 + r() * 6) * sc;
-      a.add(T_CYL, x, g, z, 0.28 * sc, h * 0.55, 0.28 * sc, 0, 0x5a4330);
-      const col = pick(r, [0x3f6e2f, 0x4f7d35, 0x5a8a3a, 0x3a6430, 0x6b8f3a]);
-      const cw = h * 0.42;
-      a.add(T_BLOB, x, g + h * 0.72, z, cw, cw * 0.82, cw, rot, col, 0, 0, tint);
-      a.add(T_BLOB, x + cw * 0.5, g + h * 0.6, z + cw * 0.2, cw * 0.65, cw * 0.55, cw * 0.65, rot, col, 0, 0, tint * 0.92);
-      a.add(T_BLOB, x - cw * 0.45, g + h * 0.64, z - cw * 0.3, cw * 0.6, cw * 0.5, cw * 0.6, rot, col, 0, 0, tint * 1.05);
+      const h = (7 + r() * 8) * sc;
+      const lean = (r() - 0.5) * 0.12;
+      a.add(T_CYL, x, g, z, 0.034 * h, h * 0.5, 0.034 * h, 0, 0x5a4636, 0, lean);
+      for (let k = 0; k < 3; k++) a.add(T_CYL, x, g + h * (0.34 + k * 0.04), z, 0.015 * h, h * 0.36, 0.015 * h, rot + k * 2.1, 0x54412f, 0.7, 0);
+      const col = pick(r, [0x5f9440, 0x54863c, 0x6fa049, 0x4a7a36, 0x7c9c48]);
+      const cw = h * (0.34 + r() * 0.08);
+      lf.crown('broad', x, g + h * 0.7, z, cw, h * 0.3, cw, 15, cw * 1.25, col, tint, r);
       return;
     }
     case 'birch': {
-      const h = (8 + r() * 5) * sc;
-      a.add(T_CYL, x, g, z, 0.16 * sc, h * 0.8, 0.16 * sc, 0, 0xe8e4da);
-      a.add(T_BLOB, x, g + h * 0.75, z, h * 0.22, h * 0.32, h * 0.22, rot, 0x7ea84a, 0, 0, tint);
+      const h = (8 + r() * 6) * sc;
+      a.add(T_CYL, x, g, z, 0.13 * sc, h * 0.85, 0.13 * sc, 0, 0xe8e4da);
+      for (let k = 0; k < 4; k++) a.add(T_CYL, x, g + h * (0.12 + k * 0.14), z, 0.135 * sc, 0.12, 0.135 * sc, 0, 0x33302c);
+      lf.crown('fine', x, g + h * 0.66, z, h * 0.17, h * 0.34, h * 0.17, 11, h * 0.26, 0xa3c763, tint, r);
       return;
     }
     case 'jungle': {
-      const h = (15 + r() * 12) * sc;
-      a.add(T_CYL, x, g, z, 0.45 * sc, h * 0.85, 0.45 * sc, 0, 0x6b5a46);
-      a.add(T_CONE, x, g, z, 1.2 * sc, 1.6, 1.2 * sc, rot, 0x5a4a3a); // buttress roots
-      const col = pick(r, [0x1f5a24, 0x2c6a2e, 0x245f2a, 0x3a7a32]);
-      const cw = h * 0.36;
-      a.add(T_BLOB, x, g + h * 0.88, z, cw, cw * 0.38, cw, rot, col, 0, 0, tint);
-      a.add(T_BLOB, x + cw * 0.6, g + h * 0.8, z - cw * 0.2, cw * 0.6, cw * 0.28, cw * 0.6, rot, col, 0, 0, tint * 0.9);
-      a.add(T_BLOB, x - cw * 0.5, g + h * 0.62, z + cw * 0.4, cw * 0.55, cw * 0.3, cw * 0.55, rot, col, 0, 0, tint * 1.1);
-      // hanging vines
-      a.add(T_CYL, x + cw * 0.4, g + h * 0.4, z, 0.04, h * 0.42, 0.04, 0, 0x2f5a2a);
+      const h = (18 + r() * 17) * sc;
+      const tw = 0.02 * h;
+      a.add(T_CYL, x, g, z, tw, h * 0.86, tw, 0, 0x7a6a56);
+      // buttress roots
+      for (let k = 0; k < 4; k++) a.add(T_CONE, x + Math.sin(rot + k * 1.57) * tw * 1.3, g, z + Math.cos(rot + k * 1.57) * tw * 1.3, tw * 0.9, h * 0.13, tw * 0.5, rot + k * 1.57, 0x6b5b48);
+      const col = pick(r, [0x4f9446, 0x3f8440, 0x5ca24a, 0x35783f]);
+      const cw = h * 0.27;
+      lf.crown('jungle', x, g + h * 0.88, z, cw, h * 0.13, cw, 20, cw * 0.95, col, tint, r);
+      lf.crown('jungle', x + Math.sin(rot) * cw * 0.6, g + h * 0.62, z + Math.cos(rot) * cw * 0.6, cw * 0.5, h * 0.08, cw * 0.5, 6, cw * 0.8, col, tint * 0.85, r);
+      // lianas and climbing leaves
+      for (let k = 0; k < 2; k++) a.add(T_CYL, x + Math.sin(rot + k * 2.4) * cw * 0.5, g + h * 0.3, z + Math.cos(rot + k * 2.4) * cw * 0.5, 0.05, h * 0.55, 0.05, 0, 0x3f5a2a);
+      for (let k = 0; k < 2; k++) lf.stand('jungle', x, g + h * (0.08 + k * 0.2), z, tw * 5, h * 0.18, rot + k * 1.6, 0x4a8a3a, tint * 0.8);
       return;
     }
     case 'palm': {
@@ -593,33 +601,39 @@ function addTree(a: Acc, kind: TreeKind, x: number, z: number, r: () => number, 
         px -= Math.sin(lean * (k + 1) * 0.3) * len;
         py += Math.cos(lean * (k + 1) * 0.3) * len;
       }
-      for (let k = 0; k < 7; k++) {
-        const ang = rot + (k / 7) * Math.PI * 2;
-        a.add(T_BOX, px + Math.sin(ang) * 1.6, py - 0.3, z + Math.cos(ang) * 1.6, 0.7, 0.08, 3.6 * sc, ang, 0x3f7a2a, 0.45, 0, tint);
+      for (let k = 0; k < 13; k++) {
+        const ang = rot + k * 2.4;
+        const droop = 0.75 + (k / 13) * 1.15; // young fronds stand, old ones hang
+        const len = 3.6 * sc;
+        lf.card('frond', px + Math.sin(ang) * Math.sin(droop) * len * 0.48, py + Math.cos(droop) * len * 0.48, z + Math.cos(ang) * Math.sin(droop) * len * 0.48, 1.9 * sc, len, ang, droop, Math.sin(ang) * 0.5, 1, Math.cos(ang) * 0.5, 0x86b04e, tint * (1.1 - k * 0.025));
       }
       a.add(T_BLOB, px, py - 0.4, z, 0.45, 0.45, 0.45, 0, 0x5a4a2a);
       return;
     }
     case 'banana': {
-      const h = 3 + r() * 1.5;
-      a.add(T_CYL, x, g, z, 0.18, h, 0.18, 0, 0x6b8a3a);
-      for (let k = 0; k < 5; k++) {
-        const ang = rot + (k / 5) * Math.PI * 2;
-        a.add(T_BOX, x + Math.sin(ang) * 0.9, g + h, z + Math.cos(ang) * 0.9, 0.6, 0.05, 2.2, ang, 0x4f9a32, 0.6, 0, tint);
+      const h = 2.4 + r() * 1.6;
+      a.add(T_CYL, x, g, z, 0.16, h, 0.16, 0, 0x7f9a4a);
+      for (let k = 0; k < 7; k++) {
+        const ang = rot + (k / 7) * Math.PI * 2;
+        lf.card('banana', x + Math.sin(ang) * 0.95, g + h + 0.55, z + Math.cos(ang) * 0.95, 1.5, 2.7, ang, 0.85, Math.sin(ang) * 0.4, 1, Math.cos(ang) * 0.4, 0x7fbf4a, tint);
       }
       return;
     }
     case 'fern': {
-      a.add(T_CONE, x, g, z, 1.1 * sc, 1.2 * sc, 1.1 * sc, rot, 0x2f6a2a, Math.PI, 0, tint);
-      a.add(T_BLOB, x, g + 0.4, z, 1.0 * sc, 0.5 * sc, 1.0 * sc, rot, 0x3a7a30, 0, 0, tint);
+      for (let k = 0; k < 3; k++) lf.stand('fern', x, g, z, 2.6 * sc, 1.7 * sc, rot + (k * Math.PI) / 3, 0x5fa04a, tint);
       return;
     }
     case 'acacia': {
-      const h = (5 + r() * 3) * sc;
-      a.add(T_CYL, x, g, z, 0.18 * sc, h * 0.6, 0.18 * sc, 0, 0x5b4636, 0, 0.12);
-      a.add(T_CYL, x, g + h * 0.4, z, 0.12 * sc, h * 0.5, 0.12 * sc, 0, 0x5b4636, 0, -0.45);
-      a.add(T_CYL, x, g + h * 0.4, z, 0.12 * sc, h * 0.5, 0.12 * sc, 0, 0x5b4636, 0, 0.45);
-      a.add(T_BLOB, x, g + h * 0.88, z, h * 0.75, h * 0.14, h * 0.75, rot, 0x6b7d3a, 0, 0, tint);
+      const h = (5.5 + r() * 4) * sc;
+      a.add(T_CYL, x, g, z, 0.17 * sc, h * 0.55, 0.17 * sc, 0, 0x5b4636, 0, 0.12);
+      for (let k = 0; k < 4; k++) a.add(T_CYL, x, g + h * 0.42, z, 0.09 * sc, h * 0.52, 0.09 * sc, rot + k * 1.57, 0x5b4636, 0.75, 0);
+      // flat umbrella crown
+      for (let k = 0; k < 9; k++) {
+        const ang = k * 2.4 + rot;
+        const d = Math.sqrt(k / 9) * h * 0.55;
+        lf.card('fine', x + Math.sin(ang) * d, g + h * (0.92 - (k % 3) * 0.035), z + Math.cos(ang) * d, h * 0.62, h * 0.62, ang, Math.PI / 2 - 0.15 + (r() - 0.5) * 0.25, Math.sin(ang) * 0.3, 1, Math.cos(ang) * 0.3, 0x93a653, tint);
+        if (k % 2) lf.card('fine', x + Math.sin(ang) * d, g + h * 0.88, z + Math.cos(ang) * d, h * 0.55, h * 0.2, ang, 0, Math.sin(ang), 0.6, Math.cos(ang), 0x86994a, tint * 0.85);
+      }
       return;
     }
     case 'baobab': {
@@ -628,7 +642,7 @@ function addTree(a: Acc, kind: TreeKind, x: number, z: number, r: () => number, 
       for (let k = 0; k < 5; k++) {
         const ang = rot + (k / 5) * Math.PI * 2;
         a.add(T_CYL, x, g + h * 0.66, z, 0.22, h * 0.35, 0.22, ang, 0x7d6a58, 0.7, 0);
-        a.add(T_BLOB, x + Math.sin(ang) * h * 0.3, g + h * 0.95, z + Math.cos(ang) * h * 0.3, 1.4, 0.8, 1.4, ang, 0x6b8a3a, 0, 0, tint);
+        lf.crown('fine', x + Math.sin(ang) * h * 0.3, g + h * 0.97, z + Math.cos(ang) * h * 0.3, 1.7, 0.9, 1.7, 4, 2.4, 0x93ad55, tint, r);
       }
       return;
     }
@@ -646,24 +660,35 @@ function addTree(a: Acc, kind: TreeKind, x: number, z: number, r: () => number, 
     }
     case 'cypress': {
       const h = (9 + r() * 6) * sc;
-      a.add(T_CYL, x, g, z, 0.2, 1.2, 0.2, 0, 0x4a3322);
-      a.add(T_BLOB, x, g + h * 0.5, z, 0.9 * sc, h * 0.5, 0.9 * sc, rot, 0x2d4a2a, 0, 0, tint);
+      a.add(T_CYL, x, g, z, 0.16, 1.4, 0.16, 0, 0x4a3322);
+      lf.crown('fine', x, g + h * 0.54, z, 1.0 * sc, h * 0.55, 1.0 * sc, 14, h * 0.24, 0x4f7348, tint, r);
       return;
     }
     case 'olive': {
-      const h = (3.5 + r() * 2) * sc;
-      a.add(T_CYL, x, g, z, 0.25, h * 0.5, 0.25, 0, 0x6b5a46, 0, 0.2);
-      a.add(T_BLOB, x, g + h * 0.75, z, h * 0.55, h * 0.4, h * 0.55, rot, 0x7d8a5a, 0, 0, tint);
+      const h = (3.8 + r() * 2.4) * sc;
+      a.add(T_CYL, x, g, z, 0.22, h * 0.55, 0.22, 0, 0x6b5a46, 0, 0.2);
+      a.add(T_CYL, x, g + h * 0.25, z, 0.12, h * 0.45, 0.12, rot, 0x6b5a46, 0.6, 0);
+      lf.crown('fine', x, g + h * 0.72, z, h * 0.42, h * 0.3, h * 0.42, 10, h * 0.55, 0xa3ae7c, tint, r);
       return;
     }
     case 'shrub': {
-      const s = (0.8 + r() * 1.2) * sc;
-      a.add(T_BLOB, x, g + s * 0.4, z, s, s * 0.7, s, rot, pick(r, [0x5a6b3a, 0x6b7a42, 0x4a5f32]), 0, 0, tint);
+      const s = (1 + r() * 1.3) * sc;
+      const col = pick(r, [0x6a8442, 0x788f4c, 0x5a7a3c]);
+      for (let k = 0; k < 3; k++) lf.stand(k === 2 ? 'broad' : 'fine', x, g - s * 0.25, z, s * 2.1, s * 1.7, rot + (k * Math.PI) / 3, col, tint);
       return;
     }
     case 'deadshrub': {
-      const s = (0.5 + r() * 0.8) * sc;
-      a.add(T_BLOB, x, g + s * 0.3, z, s, s * 0.6, s, rot, pick(r, [0x8f8a5a, 0x9c8a62, 0x7a6e4a]), 0, 0, tint);
+      const s = (0.7 + r() * 0.9) * sc;
+      for (let k = 0; k < 2; k++) lf.stand('twigs', x, g, z, s * 1.9, s * 1.5, rot + (k * Math.PI) / 2, pick(r, [0xb5ab78, 0xc0a878, 0x9f9064]), tint);
+      return;
+    }
+    case 'grass': {
+      const s = (0.7 + r() * 0.8) * sc;
+      for (let k = 0; k < 2; k++) lf.stand('fern', x, g + 0.05, z, s * 1.7, s, rot + (k * Math.PI) / 2, pick(r, [0xb7b465, 0xa3b45c, 0xc4b672]), tint);
+      return;
+    }
+    case 'reed': {
+      for (let k = 0; k < 2; k++) lf.stand('fern', x, g, z, 1.8, 2.4 + r(), rot + (k * Math.PI) / 2, 0x9aa862, tint);
       return;
     }
     case 'rock': {
@@ -684,25 +709,25 @@ function floraFor(biome: Biome, lat: number, lon: number, coastal: boolean): Bio
   const tropical = Math.abs(lat) < 23;
   switch (biome) {
     case 'rainforest':
-      return { density: 170, forest: 0.92, kinds: [['jungle', 5], ['palm', coastal ? 3 : 1], ['banana', 2], ['fern', 3], ['broadleaf', 2]] };
+      return { density: 430, forest: 0.97, kinds: [['jungle', 5], ['palm', coastal ? 3 : 1.2], ['banana', 1.6], ['fern', 5], ['broadleaf', 3]] };
     case 'boreal':
-      return { density: 150, forest: 0.75, kinds: [['conifer', 8], ['birch', 2], ['rock', 0.5]] };
+      return { density: 380, forest: 0.8, kinds: [['conifer', 9], ['birch', 2], ['shrub', 1], ['rock', 0.4]] };
     case 'temperate':
-      return { density: 105, forest: 0.45, kinds: [['broadleaf', 6], ['conifer', 2], ['birch', 1], ['shrub', 1]] };
+      return { density: 300, forest: 0.55, kinds: [['broadleaf', 6], ['conifer', 2], ['birch', 1.2], ['shrub', 2], ['fern', 1]] };
     case 'mediterranean':
-      return { density: 60, forest: 0.4, kinds: [['olive', 4], ['cypress', 3], ['shrub', 3], ['conifer', 1], ['rock', 1]] };
+      return { density: 150, forest: 0.45, kinds: [['olive', 4], ['cypress', 2.5], ['shrub', 4], ['conifer', 1.5], ['rock', 0.8], ['grass', 3]] };
     case 'savanna':
-      if (lon > -20 && lon < 52) return { density: 40, forest: 0.55, kinds: [['acacia', 6], ['baobab', 1], ['shrub', 3], ['rock', 0.6]] };
-      return { density: 40, forest: 0.5, kinds: [['acacia', 3], ['palm', tropical ? 2 : 0], ['shrub', 4], ['broadleaf', 1]] };
+      if (lon > -20 && lon < 52) return { density: 170, forest: 0.62, kinds: [['acacia', 5], ['baobab', 0.6], ['shrub', 3], ['rock', 0.5], ['grass', 12]] };
+      return { density: 160, forest: 0.6, kinds: [['acacia', 3], ['palm', tropical ? 1.6 : 0], ['shrub', 4], ['broadleaf', 2], ['grass', 9]] };
     case 'steppe':
-      return { density: 18, forest: 0.3, kinds: [['shrub', 4], ['deadshrub', 3], ['broadleaf', 1], ['rock', 1]] };
+      return { density: 110, forest: 0.5, kinds: [['shrub', 2], ['deadshrub', 2], ['broadleaf', 0.6], ['rock', 0.7], ['grass', 12]] };
     case 'desert':
-      if (lon < -100 && lat > 20) return { density: 22, forest: 0.4, kinds: [['saguaro', 4], ['deadshrub', 4], ['rock', 2]] };
-      return { density: 10, forest: 0.3, kinds: [['deadshrub', 4], ['rock', 3], ['palm', 0.6]] };
+      if (lon < -100 && lat > 20) return { density: 55, forest: 0.6, kinds: [['saguaro', 3], ['deadshrub', 6], ['rock', 2], ['grass', 2]] };
+      return { density: 22, forest: 0.4, kinds: [['deadshrub', 5], ['rock', 3], ['palm', 0.4]] };
     case 'redDesert':
-      return { density: 22, forest: 0.4, kinds: [['deadshrub', 5], ['acacia', 1], ['rock', 2]] };
+      return { density: 60, forest: 0.6, kinds: [['deadshrub', 5], ['acacia', 0.8], ['rock', 1.5], ['grass', 6]] };
     case 'tundra':
-      return { density: 20, forest: 0.4, kinds: [['shrub', 3], ['rock', 3], ['conifer', 1]] };
+      return { density: 70, forest: 0.6, kinds: [['shrub', 3], ['rock', 2], ['conifer', 0.7], ['grass', 6]] };
     default:
       return { density: 0, forest: 0, kinds: [] };
   }
@@ -886,6 +911,7 @@ export class Countryside {
 
     const build = new Acc();
     const plants = new Acc();
+    const leaves = new LeafAcc();
     const ground = new Acc();
     const taken: Placed[] = [];
 
@@ -902,6 +928,15 @@ export class Countryside {
       }
       if (distanceToNearestRoadEdge(x, z) < roadPad) return false;
       if (reliefInfoAt(x, z).canyon > 0.05) return false;
+      if (pad >= 2) {
+        // nobody builds on a mountainside
+        const e = Math.min(pad, 40) + 5;
+        const a = groundHeightAt(x - e, z);
+        const b = groundHeightAt(x + e, z);
+        const c = groundHeightAt(x, z - e);
+        const d = groundHeightAt(x, z + e);
+        if (Math.max(a, b, c, d) - Math.min(a, b, c, d) > e * 0.55) return false;
+      }
       for (const t of taken) if (x > t.minX - pad && x < t.maxX + pad && z > t.minZ - pad && z < t.maxZ + pad) return false;
       return true;
     };
@@ -972,9 +1007,10 @@ export class Countryside {
           }
           const centre = 1 - Math.min(1, Math.max(Math.abs(bx - sat.x), Math.abs(bz - sat.z)) / CITY_FOOTPRINT_HALF);
           const h = Math.round(look.mid[0] + hr() * (look.mid[1] - look.mid[0]) * (0.6 + centre * 0.6));
-          const g = Math.min(groundHeightAt(bx - hw, bz - hd), groundHeightAt(bx + hw, bz + hd), groundHeightAt(bx, bz));
+          const corners = [groundHeightAt(bx - hw, bz - hd), groundHeightAt(bx + hw, bz + hd), groundHeightAt(bx - hw, bz + hd), groundHeightAt(bx + hw, bz - hd), groundHeightAt(bx, bz)];
+          const g = Math.min(...corners);
           const wall = walls[Math.floor(hr() * walls.length) % walls.length];
-          urban.facadeBox(bx - hw, bz - hd, bx + hw, bz + hd, g - 0.4, g + h, wall, roofs[Math.floor(hr() * 4) % 4]);
+          urban.facadeBox(bx - hw, bz - hd, bx + hw, bz + hd, g - 1.2, g + h, wall, roofs[Math.floor(hr() * 4) % 4]);
           const groundShop = hr() < 0.35;
           const roofCol = look.roofs?.[Math.floor(hr() * look.roofs.length)] ?? pal.accents[Math.floor(hr() * pal.accents.length)];
           dressBlock(build, culture, bx, bz, hw, hd, g, h, wall, roofCol, groundShop, hr);
@@ -1049,7 +1085,7 @@ export class Countryside {
             if (hr() < 0.45) {
               const tx = hx + (hr() - 0.5) * 10;
               const tz = hz + side * 9;
-              if (okSpot(tx, tz, 1, 6)) addTree(plants, biome === 'rainforest' || biome === 'savanna' ? (hr() < 0.5 ? 'palm' : 'broadleaf') : biome === 'boreal' ? 'conifer' : biome === 'mediterranean' ? 'olive' : biome === 'desert' ? 'palm' : 'broadleaf', tx, tz, hr, 0.8);
+              if (okSpot(tx, tz, 1, 6)) addTree(plants, leaves, biome === 'rainforest' || biome === 'savanna' ? (hr() < 0.5 ? 'palm' : 'broadleaf') : biome === 'boreal' ? 'conifer' : biome === 'mediterranean' ? 'olive' : biome === 'desert' ? 'palm' : 'broadleaf', tx, tz, hr, 0.8);
             }
             // household animals
             if (hr() < 0.2) {
@@ -1172,7 +1208,7 @@ export class Countryside {
             const bx = fx + fw + 9;
             const bz = fz + 8;
             if (okSpot(bx, bz, 1, 8)) {
-              const g = groundHeightAt(bx, bz);
+              const g = Math.min(groundHeightAt(bx - 4.5, bz - 6.5), groundHeightAt(bx + 9, bz + 6.5), groundHeightAt(bx - 4.5, bz + 6.5), groundHeightAt(bx + 9, bz - 6.5)) + 0.1;
               const barnCol = culture === 'north-america' || culture === 'europe' ? 0x9a2a22 : 0x8e9499;
               build.add(T_BOX, bx, g - 0.5, bz, 9, 6, 13, 0, barnCol);
               build.add(T_GABLE, bx, g + 5.5, bz, 13.6, 3.5, 9.6, 0, 0x3b3f45);
@@ -1206,12 +1242,22 @@ export class Countryside {
       const tx = x0 + r() * CELL;
       const tz = z0 + r() * CELL;
       // large-scale noise decides where the forests are
-      const patch = Math.sin(tx * 0.011 + Math.sin(tz * 0.007) * 2) * Math.cos(tz * 0.009 - Math.sin(tx * 0.005)) * 0.5 + 0.5;
+      const patch = forestPatch(tx, tz);
       if (patch > flora.forest + 0.08 && r() > 0.15) continue;
       if (!okSpot(tx, tz, 1.2, 5)) continue;
-      const kind = pickWeighted(r, flora.kinds);
-      addTree(plants, kind, tx, tz, r, 0.85 + r() * 0.35);
-      if (kind !== 'shrub' && kind !== 'fern' && kind !== 'rock' && kind !== 'deadshrub' && kind !== 'banana') {
+      let kind = pickWeighted(r, flora.kinds);
+      const ty = groundHeightAt(tx, tz);
+      const steep = Math.max(Math.abs(groundHeightAt(tx + 4, tz) - ty), Math.abs(groundHeightAt(tx, tz + 4) - ty)) / 4;
+      if (steep > 0.95) continue; // bare cliffs
+      // the tree line: broadleaves give way to conifers, then to rock and snow
+      const line = Math.max(16, 105 - Math.max(0, Math.abs(lat) - 22) * 2);
+      const high = ty - reliefInfoAt(tx, tz).lift;
+      if (high > line) {
+        if (r() < 0.8) continue;
+        kind = 'rock';
+      } else if (high > line * 0.45 && (kind === 'broadleaf' || kind === 'palm' || kind === 'jungle' || kind === 'banana' || kind === 'olive')) kind = r() < 0.8 ? 'conifer' : 'shrub';
+      addTree(plants, leaves, kind, tx, tz, r, 0.85 + r() * 0.35);
+      if (kind !== 'grass' && kind !== 'reed' && kind !== 'shrub' && kind !== 'fern' && kind !== 'rock' && kind !== 'deadshrub' && kind !== 'banana') {
         cell.props.push({ id: `cs-${key}-t${i}`, x: tx, z: tz, radius: kind === 'baobab' ? 1.6 : kind === 'jungle' ? 0.6 : 0.35, height: 8, kind: 'pine' });
       }
     }
@@ -1220,7 +1266,7 @@ export class Countryside {
       for (let i = 0; i < 12 * this.density; i++) {
         const tx = x0 + r() * CELL;
         const tz = z0 + r() * CELL;
-        if (okSpot(tx, tz, 1, 6)) addTree(plants, 'rock', tx, tz, r, biome === 'redDesert' ? 1.6 : 1);
+        if (okSpot(tx, tz, 1, 6)) addTree(plants, leaves, 'rock', tx, tz, r, biome === 'redDesert' ? 1.6 : 1);
       }
     }
 
@@ -1241,6 +1287,13 @@ export class Countryside {
     }
     if (!plants.empty) {
       const m = new THREE.Mesh(plants.build(), this.plantMat);
+      m.castShadow = shadows;
+      m.receiveShadow = true;
+      this.group.add(m);
+      cell.meshes.push(m);
+    }
+    if (!leaves.empty) {
+      const m = new THREE.Mesh(leaves.build(), leafMaterial());
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);

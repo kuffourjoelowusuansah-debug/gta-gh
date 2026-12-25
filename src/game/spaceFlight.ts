@@ -5,6 +5,7 @@
 // Earth) to this space scene, where it flies a real trajectory around a
 // to-scale Earth and Moon (1 unit = 1 km), and finally hands back to the
 // destination's open world for a powered landing on the pad.
+import { buildIssExterior, earthMaterial } from './issModel';
 import * as THREE from 'three';
 import type { WorldTextureSet } from './textures';
 
@@ -410,60 +411,12 @@ function makeGlowTexture(inner: string, outer: string): THREE.CanvasTexture {
 }
 
 /** International Space Station (metres, scaled to km by the caller). */
-export function createIssExterior(textures: WorldTextureSet): THREE.Group {
+export function createIssExterior(): THREE.Group {
   const g = new THREE.Group();
-  const hull = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, map: textures.issMetalMap, roughness: 0.45, metalness: 0.5 });
-  const truss = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5, metalness: 0.7 });
-  const solar = new THREE.MeshStandardMaterial({ color: 0xb45309, map: textures.solarPanelMap, roughness: 0.35, metalness: 0.6, emissive: 0x3b1d04, emissiveIntensity: 0.3, side: THREE.DoubleSide });
-  const radiator = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6, side: THREE.DoubleSide });
-  // Integrated truss along X (≈109 m)
-  const trussMesh = new THREE.Mesh(new THREE.BoxGeometry(108, 2.6, 2.6), truss);
-  g.add(trussMesh);
-  // Pressurised modules along Z (docking port at +Z)
-  const modules: Array<[number, number, number]> = [
-    [0, 8, 4.4], // Unity / Node
-    [14, 16, 4.2], // Destiny lab
-    [-12, 14, 4.2], // Zarya
-    [-28, 13, 4.1], // Zvezda
-    [26, 7, 4.4], // Harmony node + docking adapter
-  ];
-  for (const [z, len, dia] of modules) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(dia / 2, dia / 2, len, 20), hull);
-    m.rotation.x = Math.PI / 2;
-    m.position.set(0, -3.2, z);
-    g.add(m);
-  }
-  for (const side of [-1, 1]) {
-    const lab = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 11, 18), hull);
-    lab.rotation.z = Math.PI / 2;
-    lab.position.set(side * 8, -3.2, 26);
-    g.add(lab);
-  }
-  const port = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.18, 8, 20), truss);
-  port.position.set(0, -3.2, 30);
-  g.add(port);
-  // Eight solar array wings (≈35 m x 12 m each)
-  for (const sx of [-1, 1]) {
-    for (const off of [0, 1]) {
-      const x = sx * (40 + off * 14);
-      for (const sz of [-1, 1]) {
-        const wing = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 34), solar);
-        wing.rotation.x = Math.PI / 2;
-        wing.position.set(x, 0, sz * 18.5);
-        g.add(wing);
-      }
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 72, 6), truss);
-      mast.rotation.x = Math.PI / 2;
-      mast.position.set(x, 0, 0);
-      g.add(mast);
-    }
-  }
-  for (const sx of [-1, 1]) {
-    const rad = new THREE.Mesh(new THREE.PlaneGeometry(13, 4), radiator);
-    rad.position.set(sx * 18, 0, -7);
-    rad.rotation.x = -Math.PI / 2;
-    g.add(rad);
-  }
+  const station = buildIssExterior(false);
+  // flights dock 30 m ahead of this group's origin
+  station.position.set(0, -4.55, 20);
+  g.add(station);
   return g;
 }
 
@@ -506,13 +459,15 @@ export function createSpaceScene(textures: WorldTextureSet, craftModel: THREE.Ob
   const seg = softwareGl ? 64 : 128;
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(R_EARTH, seg, seg / 2),
-    new THREE.MeshStandardMaterial({ map: textures.earthSurfaceMap, roughness: 0.82, metalness: 0.0 }),
+    earthMaterial(textures.earthSurfaceMap, SUN_DIR),
   );
   farScene.add(earth);
   const clouds = new THREE.Mesh(
     new THREE.SphereGeometry(R_EARTH + 9, seg, seg / 2),
     new THREE.MeshStandardMaterial({ map: textures.earthCloudsMap, transparent: true, opacity: 0.85, depthWrite: false, roughness: 1 }),
   );
+  // the planet's own shader draws the weather
+  clouds.visible = false;
   farScene.add(clouds);
   const atmosphere = new THREE.Mesh(
     new THREE.SphereGeometry(R_EARTH * 1.014, 96, 48),
@@ -565,7 +520,7 @@ export function createSpaceScene(textures: WorldTextureSet, craftModel: THREE.Ob
   stars.frustumCulled = false;
   farScene.add(stars);
 
-  const iss = createIssExterior(textures);
+  const iss = createIssExterior();
   iss.scale.setScalar(0.001);
   nearScene.add(iss);
 

@@ -447,7 +447,9 @@ export default function App() {
             ? 'Relax'
             : 'Use'
     : hud.nearbySpaceDestPrompt
-      ? 'Earth'
+      ? /Quest|Spacewalk/.test(hud.district)
+        ? 'Airlock'
+        : 'Leave'
       : hud.nearbyAirportName
         ? 'Fly'
         : hud.enterableBuildingName

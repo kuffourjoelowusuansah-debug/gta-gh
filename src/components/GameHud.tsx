@@ -94,7 +94,7 @@ const MinimapRadar: React.FC<{
 
     const size = pxSize;
     const half = size / 2;
-    const scale = realm === 'iss' ? (compact ? 1.05 : 2.1) : compact ? 0.21 : 0.34;
+    const scale = realm === 'iss' ? (compact ? 1.6 : 2.6) : compact ? 0.21 : 0.34;
 
     ctx.clearRect(0, 0, size, size);
     ctx.fillStyle = realm === 'iss' ? '#040711' : realm === 'moon' ? '#171b26' : '#141e2b';
@@ -1207,7 +1207,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         >
           {hud.nearbySpaceDestPrompt && (
             <div className="px-3.5 py-2 rounded-lg bg-[#0d1526]/94 border border-sky-400/75 text-sm font-semibold text-sky-200 shadow-lg">
-              Press <span className="font-mono-tabular font-bold text-amber-300">{gamepadActive ? 'X' : 'E'}</span> to Enter Return Capsule → Earth
+              Press <span className="font-mono-tabular font-bold text-amber-300">{gamepadActive ? 'X' : 'E'}</span> to {/Quest|Spacewalk/.test(hud.district) ? 'use the airlock' : 'board the return capsule'}
             </div>
           )}
           {hud.enterableBuildingName && (

@@ -308,6 +308,13 @@ export interface VehicleState {
   driverEliminated: boolean;
   driverHp: number;
   driverPersonality: 'civilian' | 'armed' | 'police';
+  /** All wheels off the ground: no drive, brakes or steering until it lands. */
+  airborne?: boolean;
+  /** Suspension travel (m, positive = extended) and its velocity. */
+  suspY?: number;
+  suspV?: number;
+  /** Aircraft below flying speed. */
+  stalled?: boolean;
 }
 
 export type ShopType =

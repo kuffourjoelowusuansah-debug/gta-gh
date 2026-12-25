@@ -299,16 +299,9 @@ const CLOUD_ALT = 430;
 /** A full-size airliner with a passenger cabin you can sit in. */
 function buildAirliner(shadowTex: THREE.CanvasTexture): { root: THREE.Group; cabin: THREE.Group; seatCam: THREE.Vector3 } {
   const root = new THREE.Group();
-  const rig = createVehicleMesh({ ...VEHICLE_SPECS.jetliner, accentColor: 0x1d4ed8 }, shadowTex, false);
+  const rig = createVehicleMesh({ ...VEHICLE_SPECS.jetliner, length: 11.4, accentColor: 0x1d4ed8 }, shadowTex, false);
   rig.driverHead.visible = false;
-  // the livery stripes and window bands cut through the cabin; hide them when sitting inside
-  const blockers: THREE.Object3D[] = [];
-  rig.group.traverse((o) => {
-    const m = o as THREE.Mesh;
-    const p = (m.geometry as THREE.BoxGeometry | undefined)?.parameters as { width?: number } | undefined;
-    if (m.isMesh && p?.width && p.width >= 2.1 && p.width <= 2.4 && m.position.y > 1.3 && m.position.y < 2.2) blockers.push(m);
-  });
-  root.userData.blockers = blockers;
+  root.userData.gear = rig.gear;
   rig.group.scale.setScalar(PLANE_SCALE);
   root.add(rig.group);
   // cabin inside the fuselage (fuselage axis at y = 1.85 * scale, radius ~1.0 * scale)
@@ -636,7 +629,8 @@ export class AirlineFlight {
     this.root.rotateY(this.heading);
     this.root.rotateX(-this.pitch);
     this.cabin.visible = this.state.view === 'cabin';
-    for (const b of this.root.userData.blockers as THREE.Object3D[]) b.visible = !this.cabin.visible;
+    const gear = this.root.userData.gear as THREE.Object3D | undefined;
+    if (gear) gear.visible = this.state.stage === 'boarding' || this.state.stage === 'takeoff' || this.state.stage === 'landing' || this.state.stage === 'arrived';
   }
 
   private camPos = new THREE.Vector3();

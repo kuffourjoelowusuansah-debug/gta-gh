@@ -6,7 +6,7 @@
 // exactly as big relative to the rest of the world as it really is. Continents come from
 // real (coarse) coastlines.
 
-import { biomeAt } from './biomes';
+import { CANYONS, LAKES, PEAKS, RIVERS, biomeAt, carvedCentre, toCarved } from './biomes';
 import { WORLD_TOWNS } from './worldTowns';
 
 export type CityCulture =
@@ -621,6 +621,8 @@ export function isOverLand(x: number, z: number): boolean {
 // ---------------------------------------------------------------------------
 
 const LAND_CELL = 160;
+/** How far a river's banks slope before they reach the level of the land. */
+const RIVER_BANK = 30;
 // Raster covers every landmass (plus a sea margin)
 const LAND_EXTENT = EARTH_LANDMASSES.reduce(
   (b, l) => {
@@ -662,12 +664,41 @@ const LAND_GRID: Uint8Array = (() => {
       }
     }
   }
+  // Great lakes and inland seas
+  for (const k of LAKES) {
+    const c = geoToWorld(k.lat, k.lon);
+    const reach = Math.max(k.rLat, k.rLon) * 2000;
+    const cs = Math.cos(k.rot);
+    const sn = Math.sin(k.rot);
+    for (let row = Math.max(0, Math.floor((c.z - reach - LAND_MIN_Z) / LAND_CELL)); row <= Math.min(LAND_ROWS - 1, Math.ceil((c.z + reach - LAND_MIN_Z) / LAND_CELL)); row++) {
+      for (let col = Math.max(0, Math.floor((c.x - reach - LAND_MIN_X) / LAND_CELL)); col <= Math.min(LAND_COLS - 1, Math.ceil((c.x + reach - LAND_MIN_X) / LAND_CELL)); col++) {
+        const dx = (LAND_MIN_X + col * LAND_CELL - c.x) / 2000;
+        const dz = (LAND_MIN_Z + row * LAND_CELL - c.z) / 2000;
+        const u = (dx * cs + dz * sn) / k.rLon;
+        const v = (-dx * sn + dz * cs) / k.rLat;
+        const ang = Math.atan2(v, u);
+        // bays and headlands instead of a perfect oval
+        const shore = 1 + Math.sin(ang * 3 + k.lon) * 0.09 + Math.sin(ang * 7 + k.lat) * 0.06 + Math.sin(ang * 13) * 0.03;
+        if (u * u + v * v < shore * shore * 0.92) grid[row * LAND_COLS + col] = 0;
+      }
+    }
+  }
   // The hand-built city cores (and a margin) are always land
   for (const box of CORE_WORLD_BOXES) {
     const b = inflate(box, 300);
     for (let row = Math.max(0, Math.floor((b.minZ - LAND_MIN_Z) / LAND_CELL)); row <= Math.min(LAND_ROWS - 1, Math.ceil((b.maxZ - LAND_MIN_Z) / LAND_CELL)); row++) {
       for (let c = Math.max(0, Math.floor((b.minX - LAND_MIN_X) / LAND_CELL)); c <= Math.min(LAND_COLS - 1, Math.ceil((b.maxX - LAND_MIN_X) / LAND_CELL)); c++) {
         grid[row * LAND_COLS + c] = 1;
+      }
+    }
+  }
+  // Island volcanoes and coastal summits stand on land too
+  for (const k of PEAKS) {
+    const w = geoToWorld(k.lat, k.lon);
+    const r = k.r * 1.15;
+    for (let row = Math.max(0, Math.floor((w.z - r - LAND_MIN_Z) / LAND_CELL)); row <= Math.min(LAND_ROWS - 1, Math.ceil((w.z + r - LAND_MIN_Z) / LAND_CELL)); row++) {
+      for (let c = Math.max(0, Math.floor((w.x - r - LAND_MIN_X) / LAND_CELL)); c <= Math.min(LAND_COLS - 1, Math.ceil((w.x + r - LAND_MIN_X) / LAND_CELL)); c++) {
+        if (Math.hypot(LAND_MIN_X + c * LAND_CELL - w.x, LAND_MIN_Z + row * LAND_CELL - w.z) < r) grid[row * LAND_COLS + c] = 1;
       }
     }
   }
@@ -685,8 +716,127 @@ const LAND_GRID: Uint8Array = (() => {
   return grid;
 })();
 
-/** 0 = open sea, 1 = solid land, smoothly interpolated in between along coastlines. */
+// ---------------------------------------------------------------------------
+// Rivers: winding courses from the real source to the real mouth, bent around towns
+// ---------------------------------------------------------------------------
+
+interface RiverLink { x1: number; z1: number; x2: number; z2: number; half: number }
+const RIVER_CELL = 600;
+/** River courses in world metres (also drawn on the map). */
+export const RIVER_COURSES: Array<{ name: string; half: number; pts: Array<[number, number]> }> = [];
+const RIVER_GRID: Map<string, RiverLink[]> = (() => {
+  /** Lead a course around each town it would run through, along the nearer side. */
+  const around = (pts: Array<[number, number]>, half: number): Array<[number, number]> => {
+    const R = Math.SQRT2 * CITY_FOOTPRINT_HALF + half + RIVER_BANK + 6;
+    let out = pts;
+    for (const c of PLACED_GEO_CITIES) {
+      const inside = (p: [number, number]) => Math.abs(p[0] - c.x) < R && Math.abs(p[1] - c.z) < R && Math.hypot(p[0] - c.x, p[1] - c.z) < R;
+      let i = out.findIndex(inside);
+      let guard = 0;
+      while (i >= 0 && guard++ < 6) {
+        let j = i;
+        while (j < out.length && inside(out[j])) j++;
+        const a = out[Math.max(0, i - 1)];
+        const b = out[Math.min(out.length - 1, j)];
+        const a0 = Math.atan2(a[1] - c.z, a[0] - c.x);
+        let sweep = Math.atan2(b[1] - c.z, b[0] - c.x) - a0;
+        while (sweep > Math.PI) sweep -= Math.PI * 2;
+        while (sweep < -Math.PI) sweep += Math.PI * 2;
+        const n = Math.max(1, Math.ceil(Math.abs(sweep) / 0.16));
+        const arc: Array<[number, number]> = [];
+        for (let k = 0; k <= n; k++) {
+          const t = a0 + (sweep * k) / n;
+          arc.push([c.x + Math.cos(t) * (R + 1), c.z + Math.sin(t) * (R + 1)]);
+        }
+        out = [...out.slice(0, i), ...(i === 0 || j >= out.length ? [] : arc), ...out.slice(j)];
+        i = out.findIndex(inside);
+      }
+    }
+    return out;
+  };
+  const courses: Array<{ name: string; half: number; pts: Array<[number, number]> }> = RIVERS.map((r, ri) => {
+    const nodes = r.pts.map(([lat, lon]) => geoToWorld(lat, lon));
+    const pts: Array<[number, number]> = [];
+    let run = 0;
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const p0 = nodes[Math.max(0, i - 1)];
+      const p1 = nodes[i];
+      const p2 = nodes[i + 1];
+      const p3 = nodes[Math.min(nodes.length - 1, i + 2)];
+      const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+      const n = Math.max(2, Math.round(len / 70));
+      const nx = -(p2.z - p1.z) / len;
+      const nz = (p2.x - p1.x) / len;
+      for (let k = 0; k < n; k++) {
+        const t = k / n;
+        const cr = (a: number, b: number, c: number, d: number) =>
+          0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+        const s = run + len * t;
+        const w = (Math.sin(s * 0.0031 + ri) * 95 + Math.sin(s * 0.0083 + ri * 2) * 45) * Math.min(1, (i + t) * 3, (nodes.length - 1 - i - t) * 3);
+        const p: [number, number] = [cr(p0.x, p1.x, p2.x, p3.x) + nx * w, cr(p0.z, p1.z, p2.z, p3.z) + nz * w];
+        pts.push(p);
+      }
+      run += len;
+    }
+    pts.push([nodes[nodes.length - 1].x, nodes[nodes.length - 1].z]);
+    return { name: r.name, half: r.half, pts: around(around(pts, r.half), r.half) };
+  });
+  // The rivers that cut the canyons
+  for (const c of CANYONS) {
+    const f = toCarved(c);
+    const pts: Array<[number, number]> = [];
+    const n = Math.max(6, Math.round((c.len * 2000) / 40));
+    for (let k = 1; k < n; k++) pts.push(carvedCentre(f, k / n));
+    courses.push({ name: c.name, half: Math.min(9, c.width * 0.08), pts: around(pts, 9) });
+  }
+  const grid = new Map<string, RiverLink[]>();
+  for (const c of courses) {
+    RIVER_COURSES.push(c);
+    for (let i = 0; i < c.pts.length - 1; i++) {
+      const link: RiverLink = { x1: c.pts[i][0], z1: c.pts[i][1], x2: c.pts[i + 1][0], z2: c.pts[i + 1][1], half: c.half };
+      const mx = (link.x1 + link.x2) / 2;
+      const mz = (link.z1 + link.z2) / 2;
+      const edge = CITY_FOOTPRINT_HALF + c.half + RIVER_BANK;
+      if (PLACED_GEO_CITIES.some((t) => Math.abs(t.x - mx) < edge && Math.abs(t.z - mz) < edge)) continue; // underground through twin cities
+      const pad = c.half + RIVER_BANK;
+      for (let cx = Math.floor((Math.min(link.x1, link.x2) - pad) / RIVER_CELL); cx <= Math.floor((Math.max(link.x1, link.x2) + pad) / RIVER_CELL); cx++) {
+        for (let cz = Math.floor((Math.min(link.z1, link.z2) - pad) / RIVER_CELL); cz <= Math.floor((Math.max(link.z1, link.z2) + pad) / RIVER_CELL); cz++) {
+          const k = `${cx},${cz}`;
+          const list = grid.get(k);
+          if (list) list.push(link);
+          else grid.set(k, [link]);
+        }
+      }
+    }
+  }
+  return grid;
+})();
+
+/** 0 on the river itself, rising to 1 where the bank meets dry land. */
+export function riverFactorAt(x: number, z: number): number {
+  const links = RIVER_GRID.get(`${Math.floor(x / RIVER_CELL)},${Math.floor(z / RIVER_CELL)}`);
+  if (!links) return 1;
+  if (x > HOME_REGION_BOX.minX && x < HOME_REGION_BOX.maxX && z > HOME_REGION_BOX.minZ && z < HOME_REGION_BOX.maxZ) return 1;
+  let best = 1;
+  for (const l of links) {
+    const dx = l.x2 - l.x1;
+    const dz = l.z2 - l.z1;
+    const t = Math.max(0, Math.min(1, ((x - l.x1) * dx + (z - l.z1) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(x - l.x1 - dx * t, z - l.z1 - dz * t);
+    const f = (d - l.half * 0.45) / (l.half * 0.55 + RIVER_BANK);
+    if (f < best) best = f;
+  }
+  return Math.max(0, best);
+}
+
+/** 0 = open water (sea, lake or river), 1 = solid land, smoothly in between along the shore. */
 export function landFactorAt(x: number, z: number): number {
+  const land = continentFactorAt(x, z);
+  return land > 0 ? Math.min(land, riverFactorAt(x, z)) : 0;
+}
+
+/** Seas and lakes only, without the rivers: 0 = open sea, 1 = solid land, smoothly interpolated in between along coastlines. */
+export function continentFactorAt(x: number, z: number): number {
   const fx = (x - LAND_MIN_X) / LAND_CELL;
   const fz = (z - LAND_MIN_Z) / LAND_CELL;
   if (fx < 0 || fz < 0 || fx >= LAND_COLS - 1 || fz >= LAND_ROWS - 1) return 0;

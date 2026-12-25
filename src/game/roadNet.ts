@@ -3,6 +3,7 @@ import {
   CORE_DISTRICTS,
   CORE_WORLD_BOXES,
   PLACED_GEO_CITIES,
+  continentFactorAt,
   landFactorAt,
   type CityCulture,
 } from './earthGeo';
@@ -336,10 +337,12 @@ export const AIRPORT_SITES: AirportSite[] = (() => {
       for (let t = -1; t <= 1; t += 0.25) {
         const px = cx + hx * t;
         const pz = cz + hz * t;
-        if (landFactorAt(px, pz) < 0.97) score += 1000;
         for (const o of near) if (Math.abs(o.x - px) < 420 && Math.abs(o.z - pz) < 420) score += 60;
         for (const o of near2) if (nearestOnSegment(px, pz, o).d < 260) score += 200;
         if (CORE_WORLD_BOXES.some((b) => px > b.minX - 200 && px < b.maxX + 200 && pz > b.minZ - 200 && pz < b.maxZ + 200)) score += 1000;
+      }
+      for (let t = -1; t <= 1; t += 0.05) {
+        for (const w of [-50, 0, 50]) if (landFactorAt(cx + hx * t + (alongX ? 0 : w), cz + hz * t + (alongX ? w : 0)) < 0.97) score += 1000;
       }
       if (score >= 1000 || (best && best.score <= score)) return;
       // the terminal sits on the town side of the runway, at the end nearest the city
@@ -426,7 +429,7 @@ export const NETWORK_ROADS: RoadSegment[] = [];
     let run = 0;
     let worst = 0;
     for (let i = 0; i <= n; i++) {
-      if (landFactorAt(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n) < 0.5) worst = Math.max(worst, (run += len / n));
+      if (continentFactorAt(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n) < 0.5) worst = Math.max(worst, (run += len / n));
       else run = 0;
     }
     return worst;

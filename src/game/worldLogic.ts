@@ -1,5 +1,6 @@
+import { issModuleAt } from './issModel';
 import { LANDMARKS } from './landmarks';
-import { CANYONS, VALLEYS, biomeAt, reliefFor } from './biomes';
+import { CANYONS, PEAKS, VALLEYS, biomeAt, carvedCentre, reliefFor, toCarved, type CarvedLine } from './biomes';
 import { countryAt } from './borders';
 import type {
   BuildingCollider,
@@ -456,7 +457,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
     bodyColor: 0xf8fafc,
     accentColor: 0x0284c7,
     maxSpeed: 84,
-    accel: 64,
+    accel: 17,
     turnSpeed: 3.2,
     grip: 9.4,
     length: 7.5,
@@ -471,12 +472,12 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
     bodyColor: 0xf8fafc,
     accentColor: 0xdc2626,
     maxSpeed: 98,
-    accel: 62,
+    accel: 16.5,
     turnSpeed: 2.65,
     grip: 9.0,
-    length: 11.4,
-    width: 12.2,
-    height: 3.4,
+    length: 20,
+    width: 14,
+    height: 5.6,
     mass: 4800,
     isAircraft: true,
   },
@@ -3344,6 +3345,14 @@ export interface VehicleInput {
   handbrake: boolean;
 }
 
+export const GRAVITY = 9.81;
+export const MOON_GRAVITY = 1.62;
+/** Road conditions shared by every vehicle: 0 dry .. 1 standing water. */
+export const roadSurface = { wet: 0 };
+
+/** Speed below which a wing no longer carries the aircraft (m/s). */
+export const stallSpeed = (spec: VehicleSpec) => (spec.kind === 'jetliner' ? 34 : 22);
+
 export function stepVehiclePhysics(
   v: VehicleState,
   input: VehicleInput,
@@ -3364,73 +3373,127 @@ export function stepVehiclePhysics(
   }
 
   const speedRatio = Math.min(1, Math.abs(v.speed) / spec.maxSpeed);
-  const steerSensitivity = 1 - speedRatio * 0.42;
-  const targetSteer = input.steer * 0.54 * steerSensitivity;
-  v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, 12 * clampedDt);
+  // a driver turns the wheel less the faster the car goes
+  const targetSteer = input.steer * 0.56 * (1 - speedRatio * 0.72);
+  v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, 9 * clampedDt);
 
   const isWatercraft = Boolean(spec.isWatercraft);
+  const isUfo = spec.spacecraftRole === 'ufo';
   const isAirborneAircraft = Boolean(spec.isAircraft && v.y > heightFn(v.x, v.z) + 0.55);
-  let slope = { pitch: 0, roll: 0 };
-  if (!isAirborneAircraft && !isWatercraft) {
-    const step = 1.4;
-    const sinH = Math.sin(v.heading);
-    const cosH = Math.cos(v.heading);
-    const hFwd = heightFn(v.x + sinH * step, v.z + cosH * step);
-    const hBack = heightFn(v.x - sinH * step, v.z - cosH * step);
-    const hRight = heightFn(v.x + cosH * step, v.z - sinH * step);
-    const hLeft = heightFn(v.x - cosH * step, v.z + sinH * step);
-    slope = {
-      pitch: Math.atan2(hBack - hFwd, step * 2),
-      roll: Math.atan2(hLeft - hRight, step * 2),
-    };
-  }
-  const slopeAccel = isAirborneAircraft || isWatercraft ? 0 : -Math.sin(slope.pitch) * 9.5;
-  if (isWatercraft) {
-    const pitchTarget = -Math.max(-1, Math.min(1, v.speed / 28)) * 0.08;
-    const bankTarget = -input.steer * Math.min(1, Math.abs(v.speed) / 18) * 0.16;
-    v.pitchAngle += (pitchTarget - v.pitchAngle) * Math.min(1, 5.5 * clampedDt);
-    v.rollAngle += (bankTarget - v.rollAngle) * Math.min(1, 5.5 * clampedDt);
-  } else if (!isAirborneAircraft) {
-    v.pitchAngle += (slope.pitch - v.pitchAngle) * Math.min(1, 10 * clampedDt);
-    v.rollAngle += (slope.roll - v.rollAngle) * Math.min(1, 10 * clampedDt);
-  } else {
-    const bankTarget = -input.steer * Math.min(1, Math.abs(v.speed) / 28) * 0.44;
-    v.rollAngle += (bankTarget - v.rollAngle) * Math.min(1, 5.5 * clampedDt);
-  }
+  const g = heightFn === groundHeightAt ? GRAVITY : MOON_GRAVITY;
 
-  if (input.handbrake && !spec.isAircraft) {
-    v.speed *= Math.max(0, 1 - 3.4 * clampedDt);
-  } else if (input.throttle > 0) {
-    v.speed += (spec.accel * input.throttle + slopeAccel) * clampedDt;
-  } else if (input.throttle < 0) {
-    if (v.speed > 1.5) {
-      v.speed -= spec.accel * (isAirborneAircraft ? 1.15 : 2.1) * clampedDt;
-    } else if (!isAirborneAircraft) {
-      v.speed += (spec.accel * 0.58 * input.throttle + slopeAccel) * clampedDt;
+  if (isAirborneAircraft && isUfo) {
+    v.rollAngle += (-input.steer * Math.min(1, Math.abs(v.speed) / 28) * 0.44 - v.rollAngle) * Math.min(1, 5.5 * clampedDt);
+    if (input.throttle > 0) v.speed += spec.accel * input.throttle * clampedDt;
+    else if (input.throttle < 0) v.speed -= spec.accel * 1.15 * clampedDt;
+    else v.speed *= Math.max(0, 1 - 0.22 * clampedDt);
+    v.speed = Math.max(0, Math.min(spec.maxSpeed, v.speed));
+    v.heading += input.steer * spec.turnSpeed * Math.min(1, 0.4 + v.speed / 12) * clampedDt;
+    v.lateralVel *= Math.max(0, 1 - 4 * clampedDt);
+  } else if (isAirborneAircraft) {
+    // Thrust against drag; the turn comes from tilting the lift, so it widens as the speed goes up.
+    const vs = stallSpeed(spec);
+    const drag = (spec.accel * 0.42) / (spec.maxSpeed * spec.maxSpeed);
+    const thrust =
+      input.throttle > 0
+        ? spec.accel * 0.42 * input.throttle
+        : input.throttle < 0
+          ? -spec.accel * 0.22
+          : // hands off: the engine holds a comfortable cruise
+            drag * v.speed * v.speed + Math.max(-1.5, Math.min(4, (vs * 1.5 - v.speed) * 0.5));
+    v.speed += (thrust - drag * v.speed * v.speed) * clampedDt;
+    v.speed = Math.max(8, Math.min(spec.maxSpeed * 1.25, v.speed));
+    const maxBank = spec.kind === 'jetliner' ? 0.72 : 1.0;
+    v.rollAngle += (-input.steer * maxBank * Math.min(1, v.speed / vs) - v.rollAngle) * Math.min(1, 2.6 * clampedDt);
+    v.heading += ((-GRAVITY * 1.8 * Math.tan(v.rollAngle)) / Math.max(18, v.speed)) * clampedDt;
+    v.lateralVel *= Math.max(0, 1 - 3 * clampedDt);
+  } else if (isWatercraft) {
+    // Water resistance grows with the square of the speed; a hull slides through its turns.
+    const drag = spec.accel / (spec.maxSpeed * spec.maxSpeed);
+    const thrust = input.handbrake ? 0 : input.throttle > 0 ? spec.accel * input.throttle : input.throttle * spec.accel * 0.55;
+    v.speed += (thrust - drag * v.speed * Math.abs(v.speed) - v.speed * (input.throttle === 0 || input.handbrake ? 0.28 : 0.02)) * clampedDt;
+    v.speed = Math.max(-spec.maxSpeed * 0.25, Math.min(spec.maxSpeed, v.speed));
+    // the rudder needs flow over it
+    const bite = Math.min(1, Math.abs(v.speed) / 6) * (1 - 0.45 * speedRatio);
+    v.heading += (input.steer * spec.turnSpeed * 0.42 * bite * (v.speed >= -0.1 ? 1 : -1) + v.angularVel) * clampedDt;
+    v.angularVel *= Math.max(0, 1 - 2.5 * clampedDt);
+    v.lateralVel += (-input.steer * Math.abs(v.speed) * 0.24 - v.lateralVel) * Math.min(1, 1.8 * clampedDt);
+  } else {
+    // --- Cars, bikes, and aircraft on their wheels
+    const step = Math.max(1, spec.length * 0.32);
+    const sH = Math.sin(v.heading);
+    const cH = Math.cos(v.heading);
+    const hFwd = heightFn(v.x + sH * step, v.z + cH * step);
+    const hBack = heightFn(v.x - sH * step, v.z - cH * step);
+    const pitch = Math.atan2(hBack - hFwd, step * 2); // positive nose down
+    const airborne = Boolean(v.airborne);
+    const offRoad = !spec.isAircraft && heightFn === groundHeightAt && distanceToNearestRoadEdge(v.x, v.z) > 1.5 ? 1 : 0;
+    const wet = heightFn === groundHeightAt ? roadSurface.wet : 0;
+    // tyre friction, in m/s2: dry asphalt ~1 g, less in the wet and on dirt
+    const mu = (spec.grip / 7.4) * GRAVITY * 1.12 * (1 - 0.34 * wet) * (1 - (spec.name.includes('4x4') || spec.spacecraftRole === 'rover' ? 0.12 : 0.28) * offRoad);
+    const oldSpeed = v.speed;
+
+    if (airborne) {
+      v.angularVel *= Math.max(0, 1 - 0.4 * clampedDt);
+      v.heading += v.angularVel * clampedDt;
+      v.lateralVel *= Math.max(0, 1 - 0.1 * clampedDt);
+      // the nose follows the arc
+      const fall = Math.atan2(-v.vy, Math.max(6, Math.abs(v.speed)));
+      v.pitchAngle += (fall * 0.6 - v.pitchAngle) * Math.min(1, 1.2 * clampedDt);
+      v.rollAngle *= Math.max(0, 1 - 0.6 * clampedDt);
+    } else {
+      // The engine gives full force up to a point, then runs out of power; air drag grows with v squared.
+      // Top speed is simply where the two meet.
+      const vb = spec.maxSpeed * 0.44;
+      const roll = spec.isAircraft ? 0.12 : 0.16 + offRoad * 0.55;
+      const cd = (spec.accel * 0.44 - 0.16) / (spec.maxSpeed * spec.maxSpeed);
+      const av = Math.abs(v.speed);
+      const sign = v.speed > 0.05 ? 1 : v.speed < -0.05 ? -1 : 0;
+      const slopeAccel = Math.sin(pitch) * g;
+      let force = 0;
+      if (input.throttle > 0 && !(input.handbrake && !spec.isAircraft)) {
+        force = v.speed < -0.5 ? mu * 0.9 : Math.min(spec.isAircraft ? 99 : mu, spec.accel * Math.min(1, vb / Math.max(av, 0.1))) * input.throttle;
+      } else if (input.throttle < 0) {
+        force = v.speed > 0.8 ? mu * 0.92 * input.throttle : spec.isAircraft ? 0 : v.speed > -spec.maxSpeed * 0.3 ? spec.accel * 0.6 * input.throttle : 0;
+      }
+      v.speed += (force + slopeAccel - cd * v.speed * av) * clampedDt;
+      // resistances can stop the car but never push it backwards
+      let hold = roll + (input.throttle === 0 ? 0.75 : 0);
+      if (input.handbrake && !spec.isAircraft) hold += mu * 0.5;
+      if (input.throttle === 0 && av < 1.2) hold += Math.abs(slopeAccel) + 1.5; // parked: the brakes hold it
+      const loss = hold * clampedDt;
+      v.speed = Math.abs(v.speed) <= loss ? (input.throttle === 0 ? 0 : v.speed) : v.speed - Math.sign(v.speed) * loss;
+      v.speed = Math.max(-spec.maxSpeed * 0.35, Math.min(spec.maxSpeed * 1.2, v.speed));
+
+      // Steering: the wheels ask for a turn, the tyres decide how much of it they can hold.
+      const wheelbase = Math.max(1.35, spec.length * 0.56);
+      const wanted = (v.speed * Math.tan(v.steerAngle)) / wheelbase;
+      const limit = (mu * (input.handbrake && !spec.isAircraft ? 1.35 : 1)) / Math.max(1.5, Math.abs(v.speed));
+      const yaw = Math.max(-limit, Math.min(limit, wanted));
+      v.heading += (yaw + v.angularVel) * clampedDt;
+      v.angularVel *= Math.max(0, 1 - 5 * clampedDt);
+      const beyond = Math.max(0, Math.abs(wanted) - limit) * Math.abs(v.speed);
+      const slide = input.handbrake && !spec.isAircraft ? Math.abs(yaw * v.speed) * 0.62 : Math.min(3.2, beyond * 0.1) + Math.abs(yaw * v.speed) * 0.045;
+      v.lateralVel += (-Math.sign(yaw || input.steer) * slide - v.lateralVel) * Math.min(1, (input.handbrake ? spec.grip * 0.6 : spec.grip * (1 - 0.4 * wet)) * clampedDt);
+      // sliding sideways scrubs off speed
+      if (sign) v.speed -= sign * Math.min(Math.abs(v.speed), Math.abs(v.lateralVel) * 0.35 * clampedDt);
+
+      // Body attitude: follows the ground, squats under power, dives under braking
+      const hR = heightFn(v.x + cH * 1.2, v.z - sH * 1.2);
+      const hL = heightFn(v.x - cH * 1.2, v.z + sH * 1.2);
+      const along = (v.speed - oldSpeed) / clampedDt;
+      const heave = spec.isAircraft ? 0 : -Math.max(-9, Math.min(9, along)) * 0.0058;
+      v.pitchAngle += (pitch + heave - v.pitchAngle) * Math.min(1, 9 * clampedDt);
+      
+      v.rollAngle += (Math.atan2(hR - hL, 2.4) - v.rollAngle) * Math.min(1, 9 * clampedDt);
     }
-  } else {
-    v.speed += slopeAccel * 0.6 * clampedDt;
-    v.speed *= Math.max(0, 1 - (isAirborneAircraft ? 0.22 : isWatercraft ? 0.65 : 1.15) * clampedDt);
   }
 
-  v.speed = Math.max(isAirborneAircraft ? 12 : -spec.maxSpeed * 0.35, Math.min(spec.maxSpeed, v.speed));
-
-  const moveFactor = Math.min(1, Math.abs(v.speed) / 3.2);
-  const dirSign = v.speed >= -0.1 ? 1 : -1;
-  const yawRate = input.steer * spec.turnSpeed * moveFactor * dirSign * (input.handbrake && !isAirborneAircraft ? 1.38 : 1.0);
-  v.heading += (yawRate + v.angularVel) * clampedDt;
-  v.angularVel *= Math.max(0, 1 - 5.5 * clampedDt);
-
-  const targetLateral =
-    isAirborneAircraft
-      ? -input.steer * Math.abs(v.speed) * 0.06
-      : isWatercraft
-        ? -input.steer * Math.abs(v.speed) * 0.16
-        : input.handbrake
-          ? -input.steer * Math.abs(v.speed) * 0.34
-          : -input.steer * Math.abs(v.speed) * 0.085;
-  v.lateralVel += (targetLateral - v.lateralVel) * Math.min(1, spec.grip * clampedDt);
-  v.drifting = !isAirborneAircraft && !isWatercraft && ((input.handbrake && Math.abs(v.speed) > 9) || Math.abs(v.lateralVel) > 4.0);
+  v.drifting =
+    !v.airborne &&
+    !isAirborneAircraft &&
+    !isWatercraft &&
+    ((input.handbrake && !spec.isAircraft && Math.abs(v.speed) > 9) || Math.abs(v.lateralVel) > 2.6);
 
   const sinH = Math.sin(v.heading);
   const cosH = Math.cos(v.heading);
@@ -3656,18 +3719,28 @@ export function computeStreetRouteWaypoints(
 export const ISS_BOUNDS = {
   minX: -24,
   maxX: 24,
-  minZ: -12,
-  maxZ: 12,
+  minZ: -42,
+  maxZ: 14,
 };
 
+/** The station's walls as seen from above: they stop bullets and show the module plan on the minimap. */
 export function createIssBuildings(): BuildingCollider[] {
-  // Perimeter airlocks & structural console pillars keeping astronauts & players safely on deck
-  return [
-    { id: 'iss-core-console', minX: -2.2, maxX: 2.2, minZ: -5.5, maxZ: -2.6, height: 1.8, style: 'modern', color: 0xe2e8f0, accentColor: 0x38bdf8, label: 'ISS Telemetry Deck' },
-    { id: 'iss-hab-rack-w', minX: -18, maxX: -12, minZ: -11, maxZ: -7.5, height: 3.2, style: 'modern', color: 0xf8fafc, accentColor: 0xf59e0b, label: 'Columbus Science Lab' },
-    { id: 'iss-hab-rack-e', minX: 12, maxX: 18, minZ: -11, maxZ: -7.5, height: 3.2, style: 'modern', color: 0xf8fafc, accentColor: 0x22c55e, label: 'Kibo Experiment Module' },
-    { id: 'iss-dock-ring', minX: -3.2, maxX: 3.2, minZ: 7.5, maxZ: 11.4, height: 2.2, style: 'launchpad', color: 0xe2e8f0, accentColor: 0x38bdf8, label: 'Orbital Return Airlock' },
-  ];
+  const T = 0.7;
+  const wall = (id: string, minX: number, maxX: number, minZ: number, maxZ: number): BuildingCollider => ({
+    id: `iss-${id}`, minX, maxX, minZ, maxZ, height: 2.7, style: 'modern', color: 0xe2e8f0, accentColor: 0x38bdf8, label: 'Station hull',
+  });
+  const out: BuildingCollider[] = [];
+  for (const s of [-1, 1]) {
+    const x = (d: number): [number, number] => (s > 0 ? [d, d + T] : [-d - T, -d]);
+    out.push(wall(`fwd${s}`, ...x(1.45), 5.35, 8), wall(`lab${s}`, ...x(1.45), -9.55, 3.45), wall(`mid${s}`, ...x(1.45), -13.1, -11.45), wall(`zar${s}`, ...x(1.2), -27.6, -15.1), wall(`zve${s}`, ...x(1.35), -40, -27.6));
+    const [e, w] = s > 0 ? [13.3, 8.9] : [9, 7.6];
+    const lx = (a: number, b: number): [number, number] => (s > 0 ? [a, b] : [-b, -a]);
+    for (const [c, end, id] of [[4.4, e, 'a'], [-10.5, w, 'b']] as Array<[number, number, string]>) {
+      out.push(wall(`${id}n${s}`, ...lx(2.4, end), c + 1.45, c + 1.45 + T), wall(`${id}s${s}`, ...lx(2.4, end), c - 1.45 - T, c - 1.45), wall(`${id}e${s}`, ...lx(end, end + T), c - 1.45, c + 1.45));
+    }
+  }
+  out.push(wall('nose', -1.45, 1.45, 7.9, 8.6), wall('tail', -1.45, 1.45, -40.7, -40));
+  return out;
 }
 
 export const MOON_BOUNDS = {
@@ -4046,7 +4119,7 @@ export function createMoonVehicles(): VehicleState[] {
 
 export function getRealmLocationDetails(realm: WorldRealm, x: number, z: number): { district: string; country: string } {
   if (realm === 'iss') {
-    return { district: 'ISS Orbital Station · Cupola & Truss', country: 'Low Earth Orbit' };
+    return { district: `ISS · ${issModuleAt(x, z)}`, country: 'Low Earth Orbit' };
   }
   if (realm === 'moon') {
     let nearest = MOON_CITIES[0];
@@ -4105,30 +4178,87 @@ export function createInitialCollectibles(): CollectibleItem[] {
 // Terrain: authored rules inside the hand-built cores, generated land everywhere else
 // ---------------------------------------------------------------------------
 
-// Real mountain ranges: [latMin, latMax, lonMin, lonMax, peak height in world meters].
-// Heights follow the map's horizontal scale (1 m here ≈ 55 m in reality), capped for play.
+// Real mountain ranges: [latMin, latMax, lonMin, lonMax, peak height in world metres].
 const MOUNTAIN_RANGES: Array<[number, number, number, number, number]> = [
-  [27, 36, 72, 97, 70], // Himalaya & Karakoram
-  [32, 40, 80, 100, 34], // Tibetan plateau rim
-  [36, 43, 68, 80, 40], // Pamir, Hindu Kush & Tian Shan
-  [44.2, 47.8, 5.5, 15.5, 38], // Alps
-  [42, 43.5, -2, 3, 24], // Pyrenees
-  [30.5, 35.5, -9, 1, 26], // Atlas
-  [38, 44, 40, 50, 30], // Caucasus & Armenian highlands
-  [27, 38, 45, 60, 20], // Zagros
-  [35, 60, -125, -104, 40], // Rockies & Coast Ranges
-  [16, 30, -108, -96, 22], // Sierra Madre
-  [-55, 10, -79, -64, 50], // Andes
-  [5, 15, 35, 42, 24], // Ethiopian highlands
-  [-4, 1, 34, 38, 30], // Kilimanjaro & Kenya highlands
-  [-31, -27, 27, 31, 18], // Drakensberg
-  [59, 70, 5, 18, 18], // Scandinavian mountains
-  [50, 65, 57, 62, 12], // Urals
-  [-38, -28, 146, 152, 14], // Great Dividing Range
-  [-46, -41, 168, 174, 28], // Southern Alps (NZ)
-  [33, 41, 135, 141, 22], // Japanese Alps
-  [6, 9, -1.5, 1, 8], // Akuapem-Togo ranges (Ghana)
+  [27, 36, 72, 97, 230], // Himalaya & Karakoram
+  [32, 40, 80, 100, 110], // Tibetan plateau rim
+  [36, 43, 68, 80, 150], // Pamir, Hindu Kush & Tian Shan
+  [44.2, 47.8, 5.5, 15.5, 140], // Alps
+  [42, 43.5, -2, 3, 85], // Pyrenees
+  [30.5, 35.5, -9, 1, 90], // Atlas
+  [38, 44, 40, 50, 110], // Caucasus & Armenian highlands
+  [27, 38, 45, 60, 70], // Zagros
+  [45, 49.5, 19, 26, 55], // Carpathians
+  [36.8, 38.2, -5, -2, 60], // Sierra Nevada (Spain)
+  [40, 45, 9, 15, 45], // Apennines
+  [35, 60, -125, -104, 130], // Rockies & Coast Ranges
+  [34, 45, -84, -72, 38], // Appalachians
+  [60, 65, -154, -138, 150], // Alaska Range
+  [16, 30, -108, -96, 80], // Sierra Madre
+  [-55, 10, -79, -64, 170], // Andes
+  [5, 15, 35, 42, 85], // Ethiopian highlands
+  [-4, 1, 34, 38, 60], // Kenya highlands
+  [-3, 1.5, 28.5, 30.5, 95], // Rwenzori & Virunga
+  [-31, -27, 27, 31, 75], // Drakensberg
+  [59, 70, 5, 18, 80], // Scandinavian mountains
+  [56, 58.5, -6, -3, 45], // Scottish Highlands
+  [50, 65, 57, 62, 45], // Urals
+  [46, 52, 84, 100, 95], // Altai & Sayan
+  [21, 28, 97, 106, 80], // Yunnan & the Annamite north
+  [-38, -28, 146, 152, 45], // Great Dividing Range
+  [-46, -41, 168, 174, 130], // Southern Alps (NZ)
+  [33, 41, 135, 141, 85], // Japanese Alps
+  [-8, 0, 98, 102, 60], // Barisan (Sumatra)
+  [-7, -3, 136, 147, 95], // New Guinea highlands
+  [6, 9, -1.5, 1, 26], // Akuapem-Togo ranges (Ghana)
 ];
+
+// Fast value noise on a fixed lattice of random numbers
+const NOISE = (() => {
+  const t = new Float32Array(65536);
+  let s = 1234567;
+  for (let i = 0; i < t.length; i++) {
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    t[i] = ((s >>> 8) & 0xffff) / 65535;
+  }
+  return t;
+})();
+export function valueNoise(x: number, z: number): number {
+  const xi = Math.floor(x);
+  const zi = Math.floor(z);
+  const fx = x - xi;
+  const fz = z - zi;
+  const u = fx * fx * (3 - 2 * fx);
+  const w = fz * fz * (3 - 2 * fz);
+  const r0 = (zi & 255) << 8;
+  const r1 = ((zi + 1) & 255) << 8;
+  const c0 = xi & 255;
+  const c1 = (xi + 1) & 255;
+  const a = NOISE[r0 | c0];
+  const b = NOISE[r0 | c1];
+  const c = NOISE[r1 | c0];
+  const d = NOISE[r1 | c1];
+  return a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w;
+}
+
+/** Eroded mountain relief, 0..1: sharp branching crests, with detail gathering on the high ground. */
+function ridges(x: number, z: number): number {
+  const wx = x + (valueNoise(x * 0.0016 + 40, z * 0.0016) - 0.5) * 420;
+  const wz = z + (valueNoise(x * 0.0016, z * 0.0016 + 70) - 0.5) * 420;
+  let f = 0.0021;
+  let amp = 0.56;
+  let sum = 0;
+  let weight = 1;
+  for (let o = 0; o < 5; o++) {
+    let n = 1 - Math.abs(valueNoise(wx * f + o * 17.3, wz * f - o * 9.1) * 2 - 1);
+    n *= n * weight;
+    sum += n * amp;
+    weight = Math.min(1, n * 1.9);
+    amp *= 0.47;
+    f *= 2.13;
+  }
+  return sum;
+}
 
 function mountainHeightAt(x: number, z: number): number {
   const lat = 5.556 - z / 2000;
@@ -4140,29 +4270,44 @@ function mountainHeightAt(x: number, z: number): number {
     const m = smoothstep(-1, 1.2, edge) * h;
     if (m > peak) peak = m;
   }
-  if (peak <= 0) return 0;
-  // Ridged noise: sharp crests and valleys
-  const a = Math.sin(x * 0.0023 + Math.sin(z * 0.0017) * 2.1) * Math.cos(z * 0.0021 + Math.sin(x * 0.0013) * 1.9);
-  const b = Math.sin(x * 0.0061 - z * 0.0043) * Math.cos(z * 0.0057 + x * 0.0029);
-  const ridge = 1 - Math.abs(a);
-  const fine = 1 - Math.abs(b);
-  return peak * (0.62 * ridge * ridge + 0.28 * fine * fine * ridge + 0.1);
+  // the Colorado Plateau: open desert for the mesas to stand on
+  if (lat > 35.9 && lat < 38 && lon > -111.6 && lon < -109.2) peak *= 0.08;
+  let h = 0;
+  if (peak > 0) {
+    // Massifs and broad passes between them
+    const massif = smoothstep(0.22, 0.72, valueNoise(x * 0.0007 + 11, z * 0.0007 - 5));
+    h = peak * (0.05 + ridges(x, z) * (0.22 + 0.88 * massif));
+  }
+  for (const p of PEAK_SITES) {
+    const dx = x - p.x;
+    const dz = z - p.z;
+    if (dx > p.r || dx < -p.r || dz > p.r || dz < -p.r) continue;
+    const d = Math.hypot(dx, dz) / p.r;
+    if (d >= 1) continue;
+    let y: number;
+    if (p.flat) {
+      // mesas and tepuis: sheer walls, a skirt of fallen rock, a level top
+      const rough = (valueNoise(x * 0.03, z * 0.03) - 0.5) * 0.1;
+      y = p.h * (smoothstep(0.62, 0.5, d + rough) * 0.8 + smoothstep(1, 0.55, d) * 0.2) + (d < 0.5 ? rough * 14 : 0);
+    } else if (p.volcano) {
+      // concave cone with gullies down its flanks and a crater at the top
+      const ang = Math.atan2(dz, dx);
+      const gully = (valueNoise(ang * 5 + 40, d * 3) - 0.5) * 0.09 * smoothstep(0, 0.4, d);
+      y = p.h * Math.pow(1 - d, 1.75) * (1 + gully * 2);
+      const rim = 0.075;
+      if (d < rim) y = Math.min(y, p.h * Math.pow(1 - rim, 1.75) - (1 - d / rim) * p.h * 0.13);
+    } else {
+      const crag = ridges(x + p.x, z + p.z);
+      y = p.h * Math.pow(1 - d, 1.35) * (0.5 + 0.9 * crag * smoothstep(0, 0.12, d) + 0.5 * smoothstep(0.12, 0, d));
+    }
+    h = Math.max(h, y) + Math.min(h, y) * 0.25 * d;
+  }
+  return h;
 }
 
-interface CarvedFeature { x1: number; z1: number; x2: number; z2: number; depth: number; width: number }
-const toCarved = (f: { lat: number; lon: number; len: number; dir: number; depth: number; width: number }): CarvedFeature => {
-  const cx = (f.lon + 0.197) * 2000;
-  const cz = -(f.lat - 5.556) * 2000;
-  const half = f.len * 1000;
-  return {
-    x1: cx - Math.cos(f.dir) * half,
-    z1: cz - Math.sin(f.dir) * half,
-    x2: cx + Math.cos(f.dir) * half,
-    z2: cz + Math.sin(f.dir) * half,
-    depth: f.depth,
-    width: f.width,
-  };
-};
+export const PEAK_SITES = PEAKS.map((p) => ({ ...p, x: (p.lon + 0.197) * 2000, z: -(p.lat - 5.556) * 2000 }));
+
+type CarvedFeature = CarvedLine;
 const CARVED_CANYONS = CANYONS.map(toCarved);
 const CARVED_VALLEYS = VALLEYS.map(toCarved);
 
@@ -4178,13 +4323,8 @@ function carvedDistance(f: CarvedFeature, x: number, z: number, pad: number): nu
   const len = Math.hypot(dx, dz) || 1;
   const t = Math.max(0, Math.min(1, ((x - f.x1) * dx + (z - f.z1) * dz) / (len * len)));
   // meander sideways along the course, tapering to the ends
-  const along = t * len;
   const taper = Math.sin(t * Math.PI);
-  const wiggle = (Math.sin(along * 0.0042) * 0.7 + Math.sin(along * 0.011 + 1.3) * 0.3) * f.width * 0.9 * taper;
-  const nx = -dz / len;
-  const nz = dx / len;
-  const px = f.x1 + dx * t + nx * wiggle;
-  const pz = f.z1 + dz * t + nz * wiggle;
+  const [px, pz] = carvedCentre(f, t);
   return Math.hypot(x - px, z - pz) + (1 - taper) * f.width * 0.6;
 }
 
@@ -4284,13 +4424,16 @@ function worldTerrainHeightAt(x: number, z: number): number {
   const detail = Math.sin(x * 0.031) * Math.cos(z * 0.027) * 0.3;
   // Keep the first stretch next to a road gentle so embankments look natural
   const shoulder = smoothstep(5, 160, gap);
-  const mountains = mountainHeightAt(x, z) * smoothstep(20, 260, gap);
+  const carved = reliefInfoAt(x, z);
+  // canyon and valley floors stay open; mountains step back from roads so passes can be driven
+  const open = 1 - Math.min(1, Math.max(carved.canyon * 1.6, carved.valley * 1.4));
+  const mountains = mountainHeightAt(x, z) * smoothstep(14, 330, gap) * open;
   const lat = 5.556 - z / 2000;
   const lon = -0.197 + x / 2000;
   const relief = reliefFor(biomeAt(lat, lon));
   // Broad hills and valleys: a slow noise that swells some areas into real hill country
   const swell = Math.sin(x * 0.0011 + 0.7) * Math.cos(z * 0.0013 - 0.4) * 0.5 + 0.5;
-  const hills = swell * swell * 7 * relief.hills * shoulder;
+  const hills = (swell * swell * 9 + valueNoise(x * 0.0065, z * 0.0065) * swell * 7) * relief.hills * shoulder;
   // Wind-blown dunes: long crests with steep lee faces
   let dunes = 0;
   if (relief.dunes > 0) {
@@ -4302,7 +4445,7 @@ function worldTerrainHeightAt(x: number, z: number): number {
     dunes = (crest * 6.5 + ripple + (Math.sin(x * 0.006 - z * 0.004) * 0.5 + 0.5) * 3) * relief.dunes * shoulder;
   }
   const carve = carveAt(x, z) * smoothstep(8, 60, gap);
-  return 0.14 + flat * inland * (Math.max(0, rolling * 2.2 * (0.35 + 0.65 * shoulder) + detail + mountains + hills + dunes) + carve);
+  return 0.14 + flat * inland * (Math.max(0, rolling * 2.2 * (0.35 + 0.65 * shoulder) * (0.3 + 0.7 * open) + detail + mountains + hills * open + dunes * open) + carve);
 }
 
 export function baseTerrainHeightAt(x: number, z: number): number {

@@ -176,6 +176,30 @@ export function createLandmarkMesh(kind: LandmarkKind, w: number, d: number, hei
       const tx = -s * 0.3;
       const tz = -s * 0.18;
       g.add(box(12, 58, 12, sand, tx, 0, tz));
+      // Gothic stonework: buttresses, tall leaded windows, string courses
+      {
+        const trim = std(0xdcc995, 0.8);
+        const lead = std(0x2b3440, 0.25, 0.4);
+        const L = s * 0.9;
+        for (const [ax, az, along] of [[0, 6.05, 0], [0, -6.05, 0], [6.05, 0, 1], [-6.05, 0, 1]]) {
+          for (let k = -2; k <= 2; k++) g.add(box(along ? 0.5 : 0.7, 58, along ? 0.7 : 0.5, trim, tx + ax + (along ? 0 : k * 2.8), 0, tz + az + (along ? k * 2.8 : 0)));
+          for (let k = -1.5; k <= 1.5; k++) for (let y = 4; y < 54; y += 9) g.add(box(along ? 0.2 : 1.2, 6, along ? 1.2 : 0.2, lead, tx + ax + (along ? 0 : k * 2.8), y, tz + az + (along ? k * 2.8 : 0)));
+        }
+        for (let y = 11.5; y < 58; y += 9) g.add(box(12.9, 0.6, 12.9, trim, tx, y, tz));
+        for (const side of [-1, 1]) {
+          const z = s * 0.2 + side * (s * 0.14 + 0.05);
+          const n = Math.floor(L / 4.4);
+          for (let k = 0; k <= n; k++) g.add(box(0.8, 20, 0.7, trim, -L / 2 + (k * L) / n, 0, z));
+          for (let k = 0; k < n; k++) for (const y of [2, 10]) g.add(box(L / n - 1.7, 6, 0.2, lead, -L / 2 + ((k + 0.5) * L) / n, y, z));
+        }
+        g.add(box(L + 1, 0.7, s * 0.28 + 1, trim, 0, 8.6, s * 0.2));
+        g.add(box(L + 1, 0.9, s * 0.28 + 1, trim, 0, 17.4, s * 0.2));
+        for (const [cx, cz] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) {
+          const pin = new THREE.Mesh(new THREE.ConeGeometry(0.9, 6, 6), trim);
+          pin.position.set(tx + cx, 73, tz + cz);
+          g.add(pin);
+        }
+      }
       g.add(box(13.5, 12, 13.5, std(0xb59a62, 0.7), tx, 58, tz));
       for (const [fx, fz, ry] of [[0, 6.8, 0], [0, -6.8, Math.PI], [6.8, 0, Math.PI / 2], [-6.8, 0, -Math.PI / 2]]) {
         const face = new THREE.Mesh(new THREE.CircleGeometry(4.6, 32), std(0xf8f3df, 0.4, 0, { emissive: 0xfff2c0, emissiveIntensity: 0.25 }));

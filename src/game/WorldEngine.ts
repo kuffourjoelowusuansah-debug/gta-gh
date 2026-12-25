@@ -1,10 +1,17 @@
+import { GroundCover } from './groundCover';
+import { ISS_AXIS, buildEvaSuit, clampToIss, createIssStage, insideIss, pushOutOfIss, type IssStage } from './issModel';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GhanaAudioEngine } from './audio';
 import { setKenteRegion } from './bodyShader';
+import { TerrainRings } from './terrainRings';
+import { foliageUniforms } from './foliage';
+import { SEA_LEVEL, Water } from './water';
 import { biomeAt } from './biomes';
+import { Clouds, puffTexture } from './clouds';
+import { Fx } from './fx';
 import { Countryside } from './countryside';
 import { BorderScenery } from './borderScenery';
 import { CITY_PLANS } from './roadNet';
@@ -32,13 +39,11 @@ import {
   lookForProfile,
   createCollectibleMesh,
   createInteriorStage,
-  createIssStage,
   createPickupDropMesh,
   createStuntRampMesh,
   createVehicleMesh,
   createWaypointBeacon,
   InteriorStage,
-  IssStage,
   VehicleRig,
 } from './models';
 import { doorLabel, interiorFor, nearestDoor } from './architecture';
@@ -119,6 +124,12 @@ import {
   SpatialIndex,
   speedToGear,
   stepVehiclePhysics,
+  stallSpeed,
+  distanceToNearestRoadEdge,
+  roadSurface,
+  GRAVITY,
+  MOON_GRAVITY,
+  PEAK_SITES,
   stepWantedSystem,
   STUNT_RAMPS,
   VEHICLE_SPECS,
@@ -153,19 +164,6 @@ import { stepTarget } from './campaign';
 import type { MissionStep, StepVehicle } from './campaign';
 import type { PedGesture, PedSocial, SpeechBubble, SpeechKey } from './pedSocial';
 
-interface ParticleSlot {
-  active: boolean;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  maxLife: number;
-  scale: number;
-  color: THREE.Color;
-}
 
 interface ProjectileSlot {
   active: boolean;
@@ -293,7 +291,7 @@ const TIME_PRESETS: Record<
     hemiGround: 0x8f664a,
     hemiIntensity: 1.12,
     fogColor: 0xf7b98f,
-    fogDensity: 0.0012,
+    fogDensity: 0.00088,
     exposure: 1.06,
     nightLights: false,
   },
@@ -308,7 +306,7 @@ const TIME_PRESETS: Record<
     hemiGround: 0x9c8266,
     hemiIntensity: 1.2,
     fogColor: 0xbfe0fa,
-    fogDensity: 0.00085,
+    fogDensity: 0.00066,
     exposure: 1.0,
     nightLights: false,
   },
@@ -323,7 +321,7 @@ const TIME_PRESETS: Record<
     hemiGround: 0x6b5a63,
     hemiIntensity: 1.08,
     fogColor: 0xd9b8cb,
-    fogDensity: 0.0013,
+    fogDensity: 0.00092,
     exposure: 1.05,
     nightLights: true,
   },
@@ -338,7 +336,7 @@ const TIME_PRESETS: Record<
     hemiGround: 0x2c384a,
     hemiIntensity: 1.18,
     fogColor: 0x182640,
-    fogDensity: 0.0014,
+    fogDensity: 0.00105,
     exposure: 1.18,
     nightLights: true,
   },
@@ -406,21 +404,6 @@ const FIXED_DT = 1 / 60;
 
 /** Earth as seen from the lunar surface: ~2.3° wide, 48° above the horizon. */
 // Ground colour of the real climate zone at a latitude/longitude (coarse Köppen-style map).
-const CLIMATE_COLORS = {
-  ice: new THREE.Color(0xe8eef2),
-  tundra: new THREE.Color(0x8a8f74),
-  boreal: new THREE.Color(0x3d5a3a),
-  temperate: new THREE.Color(0x5f8a45),
-  mediterranean: new THREE.Color(0x9a9a5c),
-  steppe: new THREE.Color(0xa99a62),
-  savanna: new THREE.Color(0xb0904f),
-  desert: new THREE.Color(0xd8b77c),
-  redDesert: new THREE.Color(0xc4733f),
-  rainforest: new THREE.Color(0x2c6a2e),
-};
-function climateGroundColor(lat: number, lon: number, out: THREE.Color): THREE.Color {
-  return out.copy(CLIMATE_COLORS[biomeAt(lat, lon)]);
-}
 
 /**
  * Merge a static building's many small meshes into one mesh per material: same look, a
@@ -586,6 +569,12 @@ const MOON_SKY_EARTH_DIR = new THREE.Vector3(0.4, 0.92, 0.7).normalize();
 const MOON_SKY_EARTH_DIST = 1150;
 const MOON_SKY_EARTH_RADIUS = 23;
 
+/** Where the Sun stands as seen from the station. */
+const _issSun = new THREE.Vector3(0.55, 0.62, -0.56);
+
+const _railMat = new THREE.MeshStandardMaterial({ color: 0xc3c9cf, metalness: 0.6, roughness: 0.4 });
+const _pierMat = new THREE.MeshStandardMaterial({ color: 0x9b9a94, roughness: 0.9 });
+
 export class GhanaWorldEngine {
   private container: HTMLElement;
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -601,7 +590,6 @@ export class GhanaWorldEngine {
   private hemiLight!: THREE.HemisphereLight;
   private textures!: WorldTextureSet;
   private envRT: THREE.WebGLRenderTarget | null = null;
-  private riverShaderUniforms = { uTime: { value: 0 } };
   private isSoftwareGl = false;
   /** Phones and tablets: lighter defaults and a resolution that follows the frame rate. */
   private isMobileGpu = false;
@@ -622,10 +610,10 @@ export class GhanaWorldEngine {
   private weather: 'clear' | 'rain' | 'storm' = 'clear';
   private weatherTimer: number = 180;
   private rainLines: THREE.LineSegments | null = null;
-  private cloudInst: THREE.InstancedMesh | null = null;
-  private cloudData: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; speed: number }> = [];
+  private water!: Water;
+  private clouds!: Clouds;
+  private fx!: Fx;
   private terrainMat!: THREE.MeshStandardMaterial;
-  private riverMat!: THREE.MeshPhysicalMaterial;
   private roadMatEW!: THREE.MeshStandardMaterial;
   private roadMatNS!: THREE.MeshStandardMaterial;
   private runwayMat!: THREE.MeshStandardMaterial;
@@ -644,8 +632,7 @@ export class GhanaWorldEngine {
   private collectibleMeshes = new Map<string, THREE.Group>();
   private enterableMinimapCache: Array<{ x: number; z: number; shopType: ShopType; label: string }> = [];
   private activeBuildingGroups = new Map<string, THREE.Group>();
-  private localTerrainMesh!: THREE.Mesh;
-  private oceanMesh: THREE.Mesh | null = null;
+  private terrain!: TerrainRings;
   private ambientPedCulture = new Map<number, CityCulture>();
   private countryside!: Countryside;
   private borderScenery: BorderScenery | null = null;
@@ -665,9 +652,6 @@ export class GhanaWorldEngine {
   private flightDestId: string | null = null;
   private flightRouteAirportId: string | null = null;
   private petsAssigned = false;
-  private oceanNormalTex: THREE.Texture | null = null;
-  private lastTerrainSnapX = 999999;
-  private lastTerrainSnapZ = 999999;
   private lastStreamX = 999999;
   private lastStreamZ = 999999;
   private peds: PedActor[] = [];
@@ -689,6 +673,11 @@ export class GhanaWorldEngine {
 
   private issGroup = new THREE.Group();
   private issStage!: IssStage;
+  /** Outside the station on a spacewalk. */
+  private eva = false;
+  private drift = new THREE.Vector3();
+  private groundCover!: GroundCover;
+  private evaSuit: ReturnType<typeof buildEvaSuit> | null = null;
   private issBuildings: BuildingCollider[] = [];
   private issSpatialIndex!: SpatialIndex;
   private issPeds: PedActor[] = [];
@@ -909,6 +898,9 @@ export class GhanaWorldEngine {
   private damageFlash = 0;
   private playerSirenOn = true;
   private flightAutoHold = true;
+  private prevGroundY: number | null = null;
+  private flightPath = 0;
+  private parachute: THREE.Group | null = null;
   private flightLandingMode = false;
 
   private wasInWater = false;
@@ -934,9 +926,6 @@ export class GhanaWorldEngine {
   private gamepadMenuHandler: ((action: GamepadMenuAction) => void) | null = null;
   private gamepadHudAccumSec = 0;
 
-  private particlePool: ParticleSlot[] = [];
-  private particleInstanced!: THREE.InstancedMesh;
-  private particleCursor = 0;
 
   private projectilePool: ProjectileSlot[] = [];
   private projectileInstanced!: THREE.InstancedMesh;
@@ -970,7 +959,6 @@ export class GhanaWorldEngine {
     this.buildActors();
     this.buildIssWorld();
     this.buildMoonWorld();
-    this.buildParticles();
     this.buildProjectiles();
     {
       let saved: string | null = null;
@@ -1064,7 +1052,7 @@ export class GhanaWorldEngine {
     this.interiorGroup.visible = false;
     this.scene.add(this.interiorGroup);
 
-    this.camera = new THREE.PerspectiveCamera(this.cameraFov, w / h, 0.55, 1450);
+    this.camera = new THREE.PerspectiveCamera(this.cameraFov, w / h, 0.55, 5200);
     this.camera.position.copy(this.camState.pos);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -1112,17 +1100,17 @@ export class GhanaWorldEngine {
       this.renderer.setPixelRatio(this.basePixelRatio(quality));
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
-      this.camera.far = 1250;
+      this.camera.far = 4600;
     } else if (quality === 'balanced') {
       this.renderer.setPixelRatio(this.basePixelRatio(quality));
       this.renderer.shadowMap.enabled = wantShadows;
       this.sunLight.castShadow = wantShadows;
-      this.camera.far = 1450;
+      this.camera.far = 5200;
     } else {
       this.renderer.setPixelRatio(this.basePixelRatio(quality));
       this.renderer.shadowMap.enabled = wantShadows;
       this.sunLight.castShadow = wantShadows;
-      this.camera.far = 1650;
+      this.camera.far = 6000;
     }
 
     if (this.sunLight.shadow.mapSize.width !== targetShadowRes) {
@@ -1139,7 +1127,19 @@ export class GhanaWorldEngine {
 
   private buildEnvironment() {
     this.sky = new Sky();
-    this.sky.scale.setScalar(950);
+    {
+      // Sit the sky in the same exposure as the ground, and let it melt into the haze at the horizon
+      const m = this.sky.material;
+      m.uniforms.uGain = { value: 0.5 };
+      m.uniforms.uHaze = { value: new THREE.Color(0xbfe0fa) };
+      m.uniforms.cloudCoverage.value = 0.32;
+      m.uniforms.cloudDensity.value = 0.12;
+      m.uniforms.cloudElevation.value = 0.3;
+      m.fragmentShader = 'uniform float uGain;\nuniform vec3 uHaze;\n' + m.fragmentShader
+        .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor * uGain, 1.0 );')
+        .replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\n gl_FragColor.rgb = mix( uHaze, gl_FragColor.rgb, smoothstep( -0.01, 0.17, direction.y ) );');
+    }
+    this.sky.scale.setScalar(4200);
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
 
@@ -1227,94 +1227,7 @@ export class GhanaWorldEngine {
       }));
     this.earthEnterableMinimapCache = this.enterableMinimapCache;
 
-    // 1. Real-world continents as the far ground (land shapes from earthGeo) + a streamed
-    //    high-detail local terrain patch (1200m x 1200m) around the player, and an open ocean.
-    const baseGroundMat = new THREE.MeshStandardMaterial({
-      color: 0x737b63,
-      map: this.textures.terrainMap,
-      bumpMap: this.textures.terrainBump,
-      bumpScale: 0.14,
-      roughness: 0.92,
-      metalness: 0.0,
-    });
-    const landShapes: THREE.Shape[] = [];
-    const homePad = 700;
-    for (const box of CORE_WORLD_BOXES) {
-      landShapes.push(
-        new THREE.Shape([
-          new THREE.Vector2(box.minX - homePad, -(box.minZ - homePad)),
-          new THREE.Vector2(box.maxX + homePad, -(box.minZ - homePad)),
-          new THREE.Vector2(box.maxX + homePad, -(box.maxZ + homePad)),
-          new THREE.Vector2(box.minX - homePad, -(box.maxZ + homePad)),
-        ]),
-      );
-    }
-    for (const land of EARTH_LANDMASSES) {
-      landShapes.push(new THREE.Shape(land.ring.map(([x, z]) => new THREE.Vector2(x, -z))));
-    }
-    // City blocks always sit on land, even where the coarse coastline runs past them
-    for (const c of ALL_SATELLITE_CITIES) {
-      const r = 560;
-      landShapes.push(
-        new THREE.Shape([
-          new THREE.Vector2(c.x - r, -(c.z - r)),
-          new THREE.Vector2(c.x + r, -(c.z - r)),
-          new THREE.Vector2(c.x + r, -(c.z + r)),
-          new THREE.Vector2(c.x - r, -(c.z + r)),
-        ]),
-      );
-    }
-    const baseGroundGeo = new THREE.ShapeGeometry(landShapes, 1);
-    baseGroundGeo.rotateX(-Math.PI / 2);
-    {
-      // World-scaled UVs so the shared terrain texture keeps the same ~510 m tiling as before
-      const uv = baseGroundGeo.attributes.uv as THREE.BufferAttribute;
-      const pos = baseGroundGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 24500, pos.getZ(i) / 24500);
-      uv.needsUpdate = true;
-    }
-    const baseGroundMesh = new THREE.Mesh(baseGroundGeo, baseGroundMat);
-    baseGroundMesh.position.set(0, -0.06, 0);
-    baseGroundMesh.receiveShadow = true;
-    baseGroundMesh.frustumCulled = false;
-    this.worldGroup.add(baseGroundMesh);
-
-    // Open ocean surface: a 3.6 km tile of water that follows the player (UVs in world units,
-    // snapped to whole texture tiles, so it never visibly slides)
-    this.oceanNormalTex = this.textures.waterNormalMap.clone();
-    this.oceanNormalTex.wrapS = THREE.RepeatWrapping;
-    this.oceanNormalTex.wrapT = THREE.RepeatWrapping;
-    this.oceanNormalTex.repeat.set(1, 1);
-    this.oceanNormalTex.needsUpdate = true;
-    const oceanGeo = new THREE.PlaneGeometry(3600, 3600, 1, 1);
-    oceanGeo.rotateX(-Math.PI / 2);
-    {
-      const uv = oceanGeo.attributes.uv as THREE.BufferAttribute;
-      const pos = oceanGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 40, pos.getZ(i) / 40);
-      uv.needsUpdate = true;
-    }
-    const oceanMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0b4f7a,
-      emissive: 0x062c45,
-      emissiveIntensity: 0.3,
-      roughness: 0.12,
-      metalness: 0.1,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      normalMap: this.oceanNormalTex,
-      normalScale: new THREE.Vector2(0.9, 0.9),
-      transparent: true,
-      opacity: 0.93,
-    });
-    this.oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-    this.oceanMesh.position.set(0, -0.36, 0);
-    this.oceanMesh.receiveShadow = true;
-    this.oceanMesh.visible = false;
-    this.worldGroup.add(this.oceanMesh);
-
-    const terrainGeo = new THREE.PlaneGeometry(1200, 1200, 112, 112);
-    terrainGeo.rotateX(-Math.PI / 2);
+    // 1. Ground in three rings around the player, out past the edge of sight
     this.terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: this.textures.terrainMap,
@@ -1323,10 +1236,19 @@ export class GhanaWorldEngine {
       roughness: 0.88,
       metalness: 0.02,
     });
-    this.localTerrainMesh = new THREE.Mesh(terrainGeo, this.terrainMat);
-    this.localTerrainMesh.receiveShadow = true;
-    this.worldGroup.add(this.localTerrainMesh);
-    this.rebuildLocalTerrain(0, 0);
+    this.terrain = new TerrainRings(this.terrainMat, this.isMobileGpu);
+    this.groundCover = new GroundCover(this.isMobileGpu || this.isSoftwareGl);
+    this.worldGroup.add(this.groundCover.group);
+    this.worldGroup.add(this.terrain.group);
+    this.terrain.update(0, 0, true);
+    const lowFx = this.isMobileGpu || this.isSoftwareGl;
+    this.water = new Water(this.terrain.depthMap, this.terrain.depthRect, lowFx);
+    this.worldGroup.add(this.water.mesh);
+    const puffs = puffTexture();
+    this.clouds = new Clouds(puffs, lowFx);
+    this.worldGroup.add(this.clouds.mesh);
+    this.fx = new Fx(puffs, lowFx);
+    this.scene.add(this.fx.mesh);
 
     // Wind-slanted volumetric rain streaks (LineSegments)
     const rainGeo = new THREE.BufferGeometry();
@@ -1355,49 +1277,6 @@ export class GhanaWorldEngine {
     this.rainLines.frustumCulled = false;
     this.worldGroup.add(this.rainLines);
 
-    // Drifting multi-layer 3D sky clouds
-    this.buildSkyClouds();
-
-    // 2. Winding Volta River channel through Greater Accra (X ~ 245)
-    const riverLen = HOME_REGION_BOX.maxZ - HOME_REGION_BOX.minZ;
-    const riverMidZ = (HOME_REGION_BOX.maxZ + HOME_REGION_BOX.minZ) * 0.5;
-    const riverGeo = new THREE.PlaneGeometry(88, riverLen, 8, 60);
-    riverGeo.rotateX(-Math.PI / 2);
-    const rPos = riverGeo.attributes.position;
-    for (let i = 0; i < rPos.count; i++) {
-      const rz = rPos.getZ(i) + riverMidZ;
-      const centerShift = Math.sin(rz * 0.012) * 16;
-      rPos.setX(i, rPos.getX(i) + centerShift);
-    }
-    riverGeo.computeVertexNormals();
-    this.riverMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0284c7,
-      emissive: 0x0c4a6e,
-      emissiveIntensity: 0.34,
-      roughness: 0.1,
-      metalness: 0.14,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 0.85,
-      normalMap: this.textures.waterNormalMap,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      transparent: true,
-      opacity: 0.95,
-    });
-    this.riverMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = this.riverShaderUniforms.uTime;
-      shader.vertexShader =
-        `uniform float uTime;\n` +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           float wave = sin(position.z * 0.14 + uTime * 1.8) * 0.11 + cos(position.x * 0.22 + uTime * 1.3) * 0.08;
-           transformed.y += wave;`,
-        );
-    };
-    const riverMesh = new THREE.Mesh(riverGeo, this.riverMat);
-    riverMesh.position.set(245, -0.38, riverMidZ);
-    this.worldGroup.add(riverMesh);
 
     // 3. Terrain-Conforming Multi-City Asphalt Road Network + Airport Runways & Aprons
     this.roadMatEW = new THREE.MeshStandardMaterial({
@@ -1586,139 +1465,6 @@ export class GhanaWorldEngine {
     this.syncWaypointBeaconPosition();
   }
 
-  private rebuildLocalTerrain(focusX: number, focusZ: number) {
-    const snapX = Math.round(focusX / 64) * 64;
-    const snapZ = Math.round(focusZ / 64) * 64;
-    if (
-      Math.abs(snapX - this.lastTerrainSnapX) < 48 &&
-      Math.abs(snapZ - this.lastTerrainSnapZ) < 48
-    ) {
-      return;
-    }
-    this.lastTerrainSnapX = snapX;
-    this.lastTerrainSnapZ = snapZ;
-
-    const geo = this.localTerrainMesh.geometry as THREE.PlaneGeometry;
-    const posAttr = geo.attributes.position;
-    let colorAttr = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
-    const colors = colorAttr ? (colorAttr.array as Float32Array) : new Float32Array(posAttr.count * 3);
-
-    const colCity = new THREE.Color(0xc2bbb0);
-    const colSavanna = new THREE.Color(0xc46b38);
-    const colHighland = new THREE.Color(0x2f6b35);
-    const colIndustrial = new THREE.Color(0x5b6978);
-    const colRiverbank = new THREE.Color(0xc8ad79);
-    const colSeabed = new THREE.Color(0x2f4f4f);
-    const colRock = new THREE.Color(0x77736b);
-    const colSnow = new THREE.Color(0xf4f7fa);
-    const colPaving = new THREE.Color(0x9a958b);
-    const colStrataA = new THREE.Color(0xb4532a);
-    const colStrataB = new THREE.Color(0xd99a5b);
-    const colRiver = new THREE.Color(0x2f6f73);
-    const tmpCol = new THREE.Color();
-
-    for (let i = 0; i < posAttr.count; i++) {
-      const wx = posAttr.getX(i) + snapX;
-      const wz = posAttr.getZ(i) + snapZ;
-      let wy = groundHeightAt(wx, wz);
-
-      let onRoadBed = false;
-      const nearSegs = roadSegmentsNear(wx, wz);
-      for (let r = 0; r < nearSegs.length; r++) {
-        const seg = nearSegs[r];
-        const minX = Math.min(seg.x1, seg.x2) - seg.width;
-        const maxX = Math.max(seg.x1, seg.x2) + seg.width;
-        const minZ = Math.min(seg.z1, seg.z2) - seg.width;
-        const maxZ = Math.max(seg.z1, seg.z2) + seg.width;
-        if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
-        const sdx = seg.x2 - seg.x1;
-        const sdz = seg.z2 - seg.z1;
-        const lenSq = sdx * sdx + sdz * sdz || 1;
-        const proj = Math.max(0, Math.min(1, ((wx - seg.x1) * sdx + (wz - seg.z1) * sdz) / lenSq));
-        const px = seg.x1 + sdx * proj;
-        const pz = seg.z1 + sdz * proj;
-        const distSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
-        const pad = seg.width * 0.5 + 1.4;
-        if (distSq <= pad * pad) {
-          const roadY = groundHeightAt(px, pz);
-          wy = Math.min(wy, roadY - 0.24);
-          onRoadBed = true;
-        }
-      }
-      const core = toCoreSource(wx, wz);
-      if (core && !onRoadBed && Math.abs(core.x - 245) < 42 && (Math.abs(core.z + 80) < 10 || Math.abs(core.z - 160) < 10 || Math.abs(core.z - 440) < 10)) {
-        wy -= 0.26;
-      }
-
-      posAttr.setY(i, wy);
-
-      tmpCol.copy(colCity);
-      if (core) {
-        // Hand-built cores keep their authored ground colours (in authoring coordinates)
-        const cx = core.x;
-        const cz = core.z;
-        if (cz < -210) tmpCol.lerp(colSavanna, Math.min(1, (-210 - cz) / 70));
-        if (cx > 275 && cz < 100) {
-          tmpCol.lerp(colHighland, Math.min(1, (cx - 275) / 55) * Math.min(1, (100 - cz) / 70));
-        }
-        if ((cx > 280 && cz >= 140) || (cx < -200 && cz > 230)) tmpCol.lerp(colIndustrial, 0.72);
-        if (cx < -185 && cx > -245 && cz > -220 && cz < 250) tmpCol.lerp(colHighland, 0.55);
-        const distRiver = Math.abs(cx - (245 + Math.sin(cz * 0.012) * 16));
-        if (distRiver < 38) tmpCol.lerp(colRiverbank, Math.min(1, (38 - distRiver) / 14));
-      } else {
-        // The rest of the planet: ground colour from the real climate at this latitude/longitude
-        const geo = worldToGeo(wx, wz);
-        climateGroundColor(geo.lat, geo.lon, tmpCol);
-        const sc = cityBlockAt(wx, wz, 340);
-        if (sc) {
-          const d = Math.max(Math.abs(wx - sc.x), Math.abs(wz - sc.z));
-          const w = Math.min(1, (340 - d) / 140);
-          tmpCol.lerp(colCity, w * 0.3);
-          // Paved courts and squares between the blocks, broken by green gardens and parks
-          const park = Math.sin(wx * 0.021 + sc.x) * Math.cos(wz * 0.024 + sc.z) > 0.42;
-          if (!park) tmpCol.lerp(colPaving, Math.max(0, Math.min(1, ((sc.isTown ? 170 : 310) - d) / 90)) * (sc.isTown ? 0.6 : 0.86));
-        }
-        // Canyon walls: banded red / buff rock strata, with a green river floor
-        const relief = reliefInfoAt(wx, wz);
-        if (relief.canyon > 0 && !onRoadBed) {
-          const band = Math.sin(wy * 1.7) * 0.5 + 0.5;
-          tmpCol.lerp(band > 0.5 ? colStrataA : colStrataB, Math.min(1, relief.canyon * 2.2));
-          if (relief.canyon > 0.88) tmpCol.lerp(colRiver, (relief.canyon - 0.88) / 0.12);
-        }
-        if (relief.valley > 0.82 && !onRoadBed) tmpCol.lerp(colRiver, ((relief.valley - 0.82) / 0.18) * 0.85);
-        // Rock on steep high ground, snow on the highest peaks (lower snowline near the poles)
-        const hy = wy - relief.lift; // plateaus around canyons are not mountains
-        // (high plains like the Serengeti or the Ethiopian highlands stay grassy; only real ranges turn to rock)
-        if (!onRoadBed && hy > 26 && relief.canyon === 0) {
-          tmpCol.lerp(colRock, Math.min(1, (hy - 26) / 10) * 0.8);
-          const snowLine = Math.max(20, 46 - Math.max(0, Math.abs(geo.lat) - 35) * 0.9);
-          if (hy > snowLine) tmpCol.lerp(colSnow, Math.min(1, (hy - snowLine) / 3));
-        }
-        // Beaches and the seabed along real coastlines
-        const land = landFactorAt(wx, wz);
-        if (land < 0.9 && !onRoadBed) {
-          tmpCol.lerp(Math.abs(geo.lat) > 55 ? colRock : colRiverbank, Math.min(1, (0.9 - land) / 0.3));
-          if (wy < -0.5) tmpCol.lerp(colSeabed, Math.min(1, (-0.5 - wy) / 2.5));
-        }
-      }
-
-      const microTone = 1 + Math.sin(wx * 0.08) * Math.cos(wz * 0.08) * 0.038;
-      colors[i * 3] = Math.min(1, tmpCol.r * microTone);
-      colors[i * 3 + 1] = Math.min(1, tmpCol.g * microTone);
-      colors[i * 3 + 2] = Math.min(1, tmpCol.b * microTone);
-    }
-
-    posAttr.needsUpdate = true;
-    if (!colorAttr) {
-      colorAttr = new THREE.BufferAttribute(colors, 3);
-      geo.setAttribute('color', colorAttr);
-    } else {
-      colorAttr.needsUpdate = true;
-    }
-    geo.computeVertexNormals();
-    this.localTerrainMesh.position.set(snapX, 0, snapZ);
-  }
-
   /**
    * The world's trees, lamps and stalls are instanced across every city on Earth. Drawing all of
    * them every frame (over a million triangles) is wasted work, so only the copies within about a
@@ -1730,7 +1476,7 @@ export class GhanaWorldEngine {
 
   private registerNearInstances() {
     for (const child of this.worldGroup.children) {
-      if (!(child instanceof THREE.InstancedMesh) || child.count < 48 || child === this.cloudInst) continue;
+      if (!(child instanceof THREE.InstancedMesh) || child.count < 48) continue;
       this.nearInstanced.push({
         mesh: child,
         mats: (child.instanceMatrix.array as Float32Array).slice(0, child.count * 16),
@@ -1764,22 +1510,9 @@ export class GhanaWorldEngine {
 
   private streamWorldAround(focusX: number, focusZ: number, force = false) {
     if (this.realm !== 'earth') {
-      if (this.oceanMesh) this.oceanMesh.visible = false;
       return;
     }
-    this.rebuildLocalTerrain(focusX, focusZ);
-    if (this.oceanMesh) {
-      const inner = 1900;
-      const deepInHome =
-        focusX > HOME_REGION_BOX.minX + inner &&
-        focusX < HOME_REGION_BOX.maxX - inner &&
-        focusZ > HOME_REGION_BOX.minZ + inner &&
-        focusZ < HOME_REGION_BOX.maxZ - inner;
-      this.oceanMesh.visible = !deepInHome;
-      // Snap to whole 40 m texture tiles so the water pattern never slides
-      this.oceanMesh.position.x = Math.round(focusX / 400) * 400;
-      this.oceanMesh.position.z = Math.round(focusZ / 400) * 400;
-    }
+    this.terrain.update(focusX, focusZ, force);
     if (this.countryside) {
       if (force) this.countryside.fill(focusX, focusZ);
       else this.countryside.update(focusX, focusZ, true);
@@ -1893,10 +1626,13 @@ export class GhanaWorldEngine {
       { mat: this.roadMatEW, order: 1, geos: [] },
       { mat: this.roadMatNS, order: 2, geos: [] },
     ];
+    const rails: THREE.BufferGeometry[] = [];
+    const piers: THREE.BufferGeometry[] = [];
     segs.forEach((s, i) => {
       const main = s.width >= 14;
       const lift = (main ? 0.092 : 0.06) + (i % 5) * 0.003;
       layers[main ? 2 : 1].geos.push(roadStrip(s, 0, lift));
+      this.bridgeWork(s, rails, piers);
       if (!s.name.endsWith('Highway')) layers[0].geos.push(roadStrip(s, 2.4, 0.03));
     });
     for (const l of layers) {
@@ -1909,7 +1645,46 @@ export class GhanaWorldEngine {
       m.receiveShadow = true;
       group.add(m);
     }
+    for (const [list, mat] of [[rails, _railMat], [piers, _pierMat]] as Array<[THREE.BufferGeometry[], THREE.Material]>) {
+      if (!list.length) continue;
+      const m = new THREE.Mesh(mergeGeometries(list, false)!, mat);
+      m.castShadow = !this.isSoftwareGl;
+      group.add(m);
+      for (const g of list) g.dispose();
+    }
     return group;
+  }
+
+  /** Where a road runs with water on both sides it is a bridge: parapets, guard rails, lamp-less piers below. */
+  private bridgeWork(s: RoadSegment, rails: THREE.BufferGeometry[], piers: THREE.BufferGeometry[]) {
+    const dx = s.x2 - s.x1;
+    const dz = s.z2 - s.z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) return;
+    const nx = dz / len;
+    const nz = -dx / len;
+    const yaw = Math.atan2(dx, dz);
+    const n = Math.max(1, Math.round(len / 8));
+    const L = len / n;
+    const off = s.width / 2 + 0.7;
+    const wet = (x: number, z: number, side: number) => isInWaterAt(x + nx * side * (off + 9), z + nz * side * (off + 9));
+    for (let k = 0; k < n; k++) {
+      const x = s.x1 + (dx * (k + 0.5)) / n;
+      const z = s.z1 + (dz * (k + 0.5)) / n;
+      for (const side of [-1, 1]) {
+        if (!wet(x, z, side)) continue;
+        const px = x + nx * side * off;
+        const pz = z + nz * side * off;
+        const y = groundHeightAt(x + nx * side * (off - 1.2), z + nz * side * (off - 1.2));
+        const put = (g: THREE.BufferGeometry, h: number, along = 0) => rails.push(g.rotateY(yaw).translate(px + (dx / len) * along, y + h, pz + (dz / len) * along));
+        put(new THREE.BoxGeometry(0.3, 0.45, L + 0.05), 0.1);
+        for (const h of [0.62, 0.92]) put(new THREE.BoxGeometry(0.09, 0.13, L + 0.05), h);
+        for (const a of [-L / 4, L / 4]) put(new THREE.BoxGeometry(0.12, 0.9, 0.12), 0.5, a);
+        // deck edge and piers
+        piers.push(new THREE.BoxGeometry(0.7, 1.1, L + 0.05).rotateY(yaw).translate(px, y - 0.6, pz));
+        if (k % 3 === 1) piers.push(new THREE.CylinderGeometry(0.75, 0.85, 7, 12).translate(px, y - 4, pz));
+      }
+    }
   }
 
   private buildVoltaBridges() {
@@ -2058,47 +1833,6 @@ export class GhanaWorldEngine {
     pierGroup.add(arch);
 
     this.worldGroup.add(pierGroup);
-  }
-
-  private buildSkyClouds() {
-    const puffA = new THREE.IcosahedronGeometry(14, 1);
-    puffA.scale(1.8, 0.52, 1.3);
-    const puffB = new THREE.IcosahedronGeometry(10.5, 1);
-    puffB.scale(1.4, 0.48, 1.1);
-    puffB.translate(14, -1.5, 4);
-    const puffC = new THREE.IcosahedronGeometry(11.5, 1);
-    puffC.scale(1.5, 0.5, 1.15);
-    puffC.translate(-13, -1.8, -3);
-    const cloudGeo = mergeGeometries([puffA, puffB, puffC])!;
-    puffA.dispose();
-    puffB.dispose();
-    puffC.dispose();
-
-    const cloudMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.96,
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.86,
-      depthWrite: false,
-    });
-
-    const cloudCount = 86;
-    this.cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
-    this.cloudInst.frustumCulled = false;
-    this.cloudData = [];
-    for (let i = 0; i < cloudCount; i++) {
-      this.cloudData.push({
-        x: (Math.random() - 0.5) * 1800,
-        y: 118 + Math.random() * 82,
-        z: (Math.random() - 0.5) * 1800,
-        sx: 1.05 + Math.random() * 1.45,
-        sy: 0.72 + Math.random() * 0.52,
-        sz: 1.0 + Math.random() * 1.3,
-        speed: 1.15 + Math.random() * 0.45,
-      });
-    }
-    this.worldGroup.add(this.cloudInst);
   }
 
   private buildPalmTrees() {
@@ -2870,21 +2604,7 @@ export class GhanaWorldEngine {
       this.player.y = v.y;
       this.player.z = v.z;
       this.camState.trauma = Math.min(0.55, this.camState.trauma + dt * (k < 0.25 || k > 0.75 ? 1.2 : 0.4));
-      // Exhaust plume and ground dust
-      const nearGround = v.y - trip.padY < 60;
-      for (let ex = 0; ex < (nearGround ? 6 : 3); ex++) {
-        this.spawnParticle(
-          v.x + (Math.random() - 0.5) * 1.6,
-          v.y + 0.3,
-          v.z + (Math.random() - 0.5) * 1.6,
-          (Math.random() - 0.5) * (nearGround ? 14 : 4),
-          -10 - Math.random() * 8,
-          (Math.random() - 0.5) * (nearGround ? 14 : 4),
-          ex % 3 === 0 ? 0xfef08a : ex % 3 === 1 ? 0xf97316 : earth ? 0xe2e8f0 : 0x9ca3af,
-          nearGround ? 1.6 : 1.1,
-          0.7,
-        );
-      }
+      if (dt > 0) this.emitRocketPlume(v, trip.padY, dt);
       if (k >= 1) {
         if (trip.stage === 'local-ascent') {
           this.enterTransit();
@@ -3076,7 +2796,7 @@ export class GhanaWorldEngine {
 
     if (targetRealm === 'earth') {
       this.sky.visible = true;
-      if (this.cloudInst) this.cloudInst.visible = true;
+      this.clouds.mesh.visible = true;
       if (this.spaceStars) this.spaceStars.visible = false;
       this.scene.fog = new THREE.FogExp2(TIME_PRESETS[this.timeOfDay].fogColor, TIME_PRESETS[this.timeOfDay].fogDensity);
       this.applyTimeOfDay(this.timeOfDay);
@@ -3096,26 +2816,28 @@ export class GhanaWorldEngine {
       this.syncWaypointBeaconPosition();
     } else if (targetRealm === 'iss') {
       this.sky.visible = false;
-      if (this.cloudInst) this.cloudInst.visible = false;
+      this.clouds.mesh.visible = false;
       if (this.rainLines) this.rainLines.visible = false;
       if (this.spaceStars) this.spaceStars.visible = true;
       this.scene.fog = null;
       this.scene.background = new THREE.Color(0x02040a);
       this.sunLight.color.setHex(0xfffbeb);
-      this.sunLight.intensity = 2.65;
-      this.hemiLight.color.setHex(0xdbeafe);
-      this.hemiLight.groundColor.setHex(0x1e293b);
-      this.hemiLight.intensity = 1.25;
-      this.renderer.toneMappingExposure = 1.1;
+      this.sunLight.intensity = 1.7;
+      this.hemiLight.color.setHex(0xe8eef6);
+      this.hemiLight.groundColor.setHex(0x5a7391);
+      this.hemiLight.intensity = 0.55;
+      this.renderer.toneMappingExposure = 1.0;
 
       this.player.x = 0;
-      this.player.z = 2.5;
-      this.player.y = 0;
+      this.player.z = 6;
+      this.player.y = 0.3;
       this.player.vy = 0;
+      this.eva = false;
+      this.drift.set(0, 0, -0.6);
       this.player.heading = Math.PI;
     } else {
       this.sky.visible = false;
-      if (this.cloudInst) this.cloudInst.visible = false;
+      this.clouds.mesh.visible = false;
       if (this.rainLines) this.rainLines.visible = false;
       if (this.spaceStars) this.spaceStars.visible = true;
       this.scene.fog = null;
@@ -4039,16 +3761,16 @@ export class GhanaWorldEngine {
   private buildIssWorld() {
     this.issGroup.visible = false;
     this.scene.add(this.issGroup);
-    this.issStage = createIssStage(this.textures, this.isSoftwareGl);
+    this.issStage = createIssStage(this.textures.earthSurfaceMap, _issSun);
     this.issGroup.add(this.issStage.group);
     this.issBuildings = createIssBuildings();
     this.issSpatialIndex = buildSpatialIndex(this.issBuildings, []);
 
     const astronauts: Array<{ x: number; z: number; name: string; color: number; route: Array<[number, number]> }> = [
-      { x: -7, z: -2, name: 'Cmdr. Tariq (ISS Orbital Ops)', color: 0xf97316, route: [[-10, -2], [10, -2]] },
-      { x: 9, z: 3, name: 'Dr. Elena (Payload Spec)', color: 0xf8fafc, route: [[9, -6], [9, 5]] },
-      { x: -13, z: 4, name: 'Maj. Kojo (Flight Eng)', color: 0x38bdf8, route: [[-18, 4], [-8, 4]] },
-      { x: 2.5, z: 6.2, name: 'Airlock Pilot (Earth/Moon Shuttle)', color: 0xfacc15, route: [[2.5, 6.2]] },
+      { x: -0.3, z: -20, name: 'Cmdr. Tariq (Station Commander)', color: 0x2f5fa8, route: [[-0.3, -24], [0.3, -9], [0.3, 2]] },
+      { x: 9, z: 4.7, name: 'Dr. Elena (Payload Specialist)', color: 0xc7ccd2, route: [[11.5, 4.7], [5, 4.1]] },
+      { x: -6, z: 4.2, name: 'Maj. Kojo (Flight Engineer)', color: 0x23364f, route: [[-7.8, 4.2], [-4, 4.7]] },
+      { x: 0.55, z: 6.4, name: 'Airlock Pilot (Earth/Moon Shuttle)', color: 0xb8862f, route: [[0.55, 6.4]] },
     ];
     astronauts.forEach((a, idx) => {
       const rig = createCharacterMesh(this.textures.contactShadowMap, a.color, 0xe2e8f0, 0x8d5524, 0x111827, false, 0x38bdf8);
@@ -4058,12 +3780,12 @@ export class GhanaWorldEngine {
         skinColor: idx % 2 === 0 ? 0x8d5524 : 0xe0ac69,
         hairColor: 0x111827,
         accentColor: 0x38bdf8,
-        headgear: 'helmet',
+        headgear: 'none',
         headgearColor: 0xf8fafc,
         outfitStyle: 'tactical',
         hasSunglasses: false,
         hasChain: false,
-        hasBackpack: true,
+        hasBackpack: false,
         hasBeard: false,
         buildScale: 1.0,
       });
@@ -4077,7 +3799,7 @@ export class GhanaWorldEngine {
         spawnX: a.x,
         spawnZ: a.z,
         heading: 0,
-        speed: idx === 3 ? 0 : 1.35,
+        speed: idx === 3 ? 0 : 0.6,
         walkCycle: idx * 1.1,
         waypointIdx: 0,
         route: a.route,
@@ -5041,34 +4763,6 @@ export class GhanaWorldEngine {
     this.audio.playPersonShout('angry');
   }
 
-  private buildParticles() {
-    const maxParticles = 140;
-    for (let i = 0; i < maxParticles; i++) {
-      this.particlePool.push({
-        active: false,
-        x: 0,
-        y: -50,
-        z: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        life: 0,
-        maxLife: 1,
-        scale: 0.1,
-        color: new THREE.Color(0xffffff),
-      });
-    }
-    const geo = new THREE.DodecahedronGeometry(0.32, 0);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.7,
-      transparent: true,
-      opacity: 0.85,
-    });
-    this.particleInstanced = new THREE.InstancedMesh(geo, mat, maxParticles);
-    this.particleInstanced.frustumCulled = false;
-    this.scene.add(this.particleInstanced);
-  }
 
   private buildProjectiles() {
     const maxProj = 96;
@@ -5118,30 +4812,161 @@ export class GhanaWorldEngine {
     slot.life = life;
   }
 
-  private spawnParticle(
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number,
-    colorHex: number,
-    scale = 0.5,
-    maxLife = 0.7,
-  ) {
-    const slot = this.particlePool[this.particleCursor];
-    this.particleCursor = (this.particleCursor + 1) % this.particlePool.length;
-    slot.active = true;
-    slot.x = x;
-    slot.y = y;
-    slot.z = z;
-    slot.vx = vx;
-    slot.vy = vy;
-    slot.vz = vz;
-    slot.life = maxLife;
-    slot.maxLife = maxLife;
-    slot.scale = scale;
-    slot.color.setHex(colorHex);
+  /** One puff, drop or spark. What it is made of is read from its colour. */
+  private spawnParticle(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, size = 0.5, life = 0.7) {
+    const fx = this.fx;
+    switch (color) {
+      case 0xe0f2fe:
+      case 0x38bdf8:
+      case 0xbae6fd:
+        fx.emit('spray', x, y, z, vx, vy, vz, { size: size * 0.28, grow: size * 0.5, life: life * 1.5, color: 0xeaf4fa, alpha: 0.7 });
+        if (Math.random() < 0.4) fx.emit('steam', x, y + 0.1, z, vx * 0.5, vy * 0.35, vz * 0.5, { size: size * 0.7, grow: size * 1.6, life: life * 1.7, color: 0xf2f8fb, alpha: 0.28, heat: 0.05 });
+        return;
+      case 0xfbbf24:
+      case 0xfef08a:
+      case 0xfde047:
+        if (size < 0.9) {
+          if (life < 0.2) fx.emit('fire', x, y, z, vx, vy, vz, { size: 0.16, grow: 2.2, life: 0.09, alpha: 1 });
+          for (let i = 0; i < 4; i++) fx.emit('spark', x, y, z, vx + (Math.random() - 0.5) * 5, vy + Math.random() * 2.5, vz + (Math.random() - 0.5) * 5, { size: 0.028, grow: 0, life: 0.25 + Math.random() * 0.35, color: 0xffc860, alpha: 1 });
+          return;
+        }
+        break;
+      case 0xef4444:
+      case 0x991b1b:
+        for (let i = 0; i < 5; i++) fx.emit('blood', x, y, z, vx + (Math.random() - 0.5) * 2, vy + Math.random(), vz + (Math.random() - 0.5) * 2, { size: 0.045 + Math.random() * 0.05, grow: 0.12, life: 0.5 + Math.random() * 0.3, color: 0x6d0a0a, alpha: 0.85 });
+        return;
+      case 0xff5533:
+        fx.emit('fire', x, y, z, vx, vy, vz, { size: 0.16, grow: 2.2, life: 0.09, alpha: 1 });
+        return;
+      case 0x22d3ee:
+        fx.emit('spark', x, y, z, vx, vy, vz, { size: 0.12, grow: 0, life, color: 0x4be8ff, alpha: 0.9 });
+        return;
+      case 0x94a3b8:
+        fx.emit('dust', x, y, z, vx, vy, vz, { size: 0.14, grow: 0.55, life: 0.9, color: 0xa89a84, alpha: 0.22 });
+        return;
+    }
+    fx.emit('fire', x, y, z, vx, vy, vz, { size: size * 0.6, grow: size * 2, life: life * 1.2 });
+  }
+
+  /** Colour of the dust a wheel throws up here; null on paved ground. */
+  private dustColorAt(x: number, z: number): number | null {
+    if (this.realm === 'moon') return 0x9a9a98;
+    if (this.realm !== 'earth' || distanceToNearestRoadEdge(x, z) < 0.8 || this.activeInWater(x, z)) return null;
+    const { lat, lon } = worldToGeo(x, z);
+    const b = biomeAt(lat, lon);
+    return b === 'desert' ? 0xd8bd8c : b === 'redDesert' ? 0xb8683c : b === 'savanna' || b === 'steppe' ? 0xb99a6a : b === 'ice' || b === 'tundra' ? 0xe8edf2 : 0x8a7a62;
+  }
+
+  /** Exhaust, tyre smoke, dust, wash and the smoke of damaged engines. */
+  private emitVehicleFx(v: VehicleState, dt: number, near: number) {
+    const fx = this.fx;
+    const sin = Math.sin(v.heading);
+    const cos = Math.cos(v.heading);
+    const sp = Math.abs(v.speed);
+    const hl = v.spec.length * 0.48;
+    const hw = v.spec.width * 0.4;
+    const chance = (rate: number) => Math.random() < rate * dt * near;
+    const moon = this.realm === 'moon';
+    if (v.destroyed) {
+      if (chance(14)) fx.emit('fire', v.x + (Math.random() - 0.5) * 1.6, v.y + 0.7, v.z + (Math.random() - 0.5) * 1.6, 0, 1.6, 0, { size: 0.45, grow: 0.9, life: 0.9 });
+      if (chance(13)) fx.emit('smoke', v.x + (Math.random() - 0.5), v.y + 1.5, v.z + (Math.random() - 0.5), 0, 2.6, 0, { size: 0.7, grow: 1.3, life: 6.5, color: 0x1d1a18, alpha: 0.8, heat: 0.9 });
+      return;
+    }
+    const ex = v.x - sin * hl;
+    const ez = v.z - cos * hl;
+    if (v.health < 60 && chance(v.health < 25 ? 18 : 9)) {
+      const bad = v.health < 25;
+      fx.emit('smoke', v.x + sin * hl * 0.75, v.y + 1, v.z + cos * hl * 0.75, sin * v.speed * 0.4, 1.4, cos * v.speed * 0.4, { size: 0.3, grow: 0.9, life: bad ? 4 : 2.6, color: bad ? 0x1c1a19 : 0xb9bcc0, alpha: bad ? 0.75 : 0.4, heat: 0.7 });
+      if (bad && Math.random() < 0.6) fx.emit('fire', v.x + sin * hl * 0.7, v.y + 0.9, v.z + cos * hl * 0.7, sin * v.speed * 0.6, 1, cos * v.speed * 0.6, { size: 0.25, grow: 0.6, life: 0.5 });
+    }
+    if (v.spec.isWatercraft) {
+      const plane = Math.min(1, sp / 14);
+      if (sp > 1.5) {
+        // stern wash, and a sheet of spray off each bow
+        if (chance(26 * plane + 5)) fx.emit('steam', ex + (Math.random() - 0.5) * hw, SEA_LEVEL + 0.12, ez + (Math.random() - 0.5) * hw, 0, 0.5, 0, { size: 0.5, grow: 1.1, life: 2.4, color: 0xf0f7fa, alpha: 0.5 * plane, heat: 0 });
+        for (const side of [-1, 1]) {
+          if (!chance(30 * plane)) continue;
+          fx.emit('spray', v.x + sin * hl * 0.5 + cos * hw * side, SEA_LEVEL + 0.25, v.z + cos * hl * 0.5 - sin * hw * side, sin * v.speed * 0.5 + cos * side * (2 + 3 * plane), 1.4 + 2.4 * plane * Math.random(), cos * v.speed * 0.5 - sin * side * (2 + 3 * plane), { size: 0.1, grow: 0.7, life: 0.9, color: 0xf0f7fb, alpha: 0.6 });
+        }
+      }
+      return;
+    }
+    if (v.spec.isAircraft) {
+      const ground = this.activeGroundY(v.x, v.z);
+      if (v.spec.spacecraftRole !== 'ufo' && !moon) {
+        // vapour trails off the wing tips in tight turns, contrails high up
+        const pull = Math.abs(v.rollAngle) > 0.5 && sp > 30;
+        const high = v.y > 230 && v.spec.kind === 'jetliner';
+        if ((pull || high) && chance(36)) {
+          const w = v.spec.width * (high ? 0.22 : 0.47);
+          for (const side of [-1, 1]) fx.emit('steam', v.x + cos * w * side - sin * 2, v.y + 1.2, v.z - sin * w * side - cos * 2, 0, 0, 0, { size: high ? 0.4 : 0.12, grow: high ? 0.7 : 0.3, life: high ? 5 : 1.1, alpha: high ? 0.5 : 0.35, heat: 0 });
+        }
+        if (this.weather !== 'clear' && v.y < ground + 1 && sp > 12 && chance(20)) fx.emit('steam', ex, ground + 0.3, ez, sin * -3, 1, cos * -3, { size: 0.6, grow: 1.6, life: 1.4, alpha: 0.3, heat: 0 });
+      }
+      return;
+    }
+    if (v.airborne || v.spec.spacecraftRole === 'rocket') return;
+    const dust = sp > 3 || v.drifting ? this.dustColorAt(v.x, v.z) : null;
+    if (dust !== null) {
+      if (chance(Math.min(34, sp * 1.7))) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        fx.emit('dust', ex + cos * hw * side, v.y + 0.15, ez - sin * hw * side, sin * v.speed * 0.25, moon ? 1.4 + Math.random() * 2 : 0.7, cos * v.speed * 0.25, { size: moon ? 0.14 : 0.35, grow: moon ? 0.2 : 1.5, life: moon ? 2.4 : 2.6, color: dust, alpha: 0.42 });
+      }
+    } else if (v.drifting && chance(38)) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const wet = this.wetRoadFactor > 0.4;
+      fx.emit(wet ? 'steam' : 'smoke', v.x - sin * hl * 0.65 + cos * hw * side, v.y + 0.12, v.z - cos * hl * 0.65 - sin * hw * side, sin * v.speed * 0.2, 0.4, cos * v.speed * 0.2, { size: 0.3, grow: 1.5, life: 2.6, color: 0xe4e6e8, alpha: 0.45, heat: 0.16 });
+    }
+    if (this.wetRoadFactor > 0.4 && dust === null && sp > 7 && chance(sp)) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      fx.emit('steam', ex + cos * hw * side, v.y + 0.25, ez - sin * hw * side, sin * v.speed * 0.45, 0.9, cos * v.speed * 0.45, { size: 0.25, grow: 1.6, life: 0.9, color: 0xdbe4ea, alpha: 0.24, heat: 0 });
+    }
+    // exhaust: a faint warm haze, visible when pulling away
+    if (!moon && (v.isPlayerDriven || (v.hasDriver && !v.driverEliminated)) && chance(v.isPlayerDriven && sp < 14 ? 7 : 2.2)) {
+      fx.emit('smoke', ex + cos * hw * 0.6, v.y + 0.32, ez - sin * hw * 0.6, sin * (v.speed - 1.4), 0.15, cos * (v.speed - 1.4), { size: 0.1, grow: 0.55, life: 1.1, color: v.spec.kind === 'trotro' ? 0x54504c : 0xb8bcc0, alpha: v.spec.kind === 'trotro' ? 0.4 : 0.16, heat: 0.2 });
+    }
+  }
+
+  /** Launch or landing plume: flame, then a wall of steam and dust rolling out from the pad. */
+  private emitRocketPlume(v: VehicleState, padY: number, dt: number) {
+    const fx = this.fx;
+    const moon = this.realm === 'moon';
+    const agl = v.y - padY;
+    const n = Math.min(6, Math.ceil(dt * 90));
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283;
+      const r = Math.random() * 0.9;
+      fx.emit('fire', v.x + Math.cos(a) * r, v.y - 0.5, v.z + Math.sin(a) * r, Math.cos(a) * 1.5, -30 - Math.random() * 14, Math.sin(a) * 1.5, { size: 0.9, grow: 3, life: 0.35, alpha: 0.9 });
+      if (!moon) fx.emit('smoke', v.x + Math.cos(a) * r, v.y - 9, v.z + Math.sin(a) * r, Math.cos(a) * 4, -14, Math.sin(a) * 4, { size: 1.8, grow: 3.6, life: 5 + Math.random() * 3, color: 0xe9ebee, alpha: 0.7, heat: 0.25 });
+      if (agl < 60) {
+        const k = 1 - agl / 60;
+        const s = (moon ? 26 : 19) * (0.5 + Math.random() * 0.6) * k;
+        fx.emit(moon ? 'dust' : 'steam', v.x + Math.cos(a) * 3, padY + 0.7, v.z + Math.sin(a) * 3, Math.cos(a) * s, moon ? 0.6 + Math.random() * 3 : 1.5, Math.sin(a) * s, { size: moon ? 0.3 : 1.7, grow: moon ? 0.3 : 4.4, life: moon ? 3 : 4.5 + Math.random() * 3, color: moon ? 0xa7a6a3 : 0xf3f1ec, alpha: 0.75 * k, heat: 0.45 });
+      }
+    }
+  }
+
+  /** Archimedes with a hull: bow, stern and beam each ride the water where they are; speed lifts the bow. */
+  private floatOnWater(v: VehicleState, steer: number, dt: number) {
+    const hl = v.spec.length * 0.42;
+    const hw = v.spec.width * 0.45;
+    const s = Math.sin(v.heading);
+    const c = Math.cos(v.heading);
+    const w = this.water;
+    const bow = w.heightAt(v.x + s * hl, v.z + c * hl);
+    const stern = w.heightAt(v.x - s * hl, v.z - c * hl);
+    const a = w.heightAt(v.x + c * hw, v.z - s * hw);
+    const b = w.heightAt(v.x - c * hw, v.z + s * hw);
+    const heavy = v.spec.mass > 3000 ? 0.55 : 1;
+    const speed = Math.min(1, Math.abs(v.speed) / 18);
+    const target = (bow + stern + a + b) / 4 + speed * 0.12 * heavy;
+    v.vy += ((target - v.y) * 26 * heavy - v.vy * 5) * dt;
+    // leaving a crest at speed, only gravity brings it back down
+    if (v.y > target + 0.25) v.vy = Math.max(v.vy - GRAVITY * dt, -9);
+    v.y = THREE.MathUtils.clamp(v.y + v.vy * dt, target - 0.7, target + 2.5);
+    const hump = Math.min(1, Math.abs(v.speed) / 7) * (1 - speed * 0.55) * 0.13;
+    v.pitchAngle = THREE.MathUtils.damp(v.pitchAngle, Math.atan2(stern - bow, hl * 2) * heavy - hump * Math.sign(v.speed || 1), 5, dt);
+    v.rollAngle = THREE.MathUtils.damp(v.rollAngle, Math.atan2(a - b, hw * 2) * heavy - steer * speed * 0.3 * heavy, 4, dt);
   }
 
   private spawnCombatDrop(x: number, z: number, kind: 'medkit' | 'armor' | 'ammo') {
@@ -5226,11 +5051,112 @@ export class GhanaWorldEngine {
     const snapZ = Math.round(this.player.z / texelSize) * texelSize;
     this.sunLight.target.position.set(snapX, 0, snapZ);
     this.sunLight.target.updateMatrixWorld();
+    if (this.realm === 'iss') {
+      this.sunLight.position.set(snapX + _issSun.x * 130, _issSun.y * 130, snapZ + _issSun.z * 130);
+      return;
+    }
     this.sunLight.position.set(
       snapX + _sunDir.x * 130,
       Math.max(18, _sunDir.y * 130),
       snapZ + _sunDir.z * 130,
     );
+  }
+
+  /** Floating: you push off, keep your momentum, and stop yourself on the handrails (or with the jet pack outside). */
+  private stepZeroG(dt: number) {
+    const held = (...k: string[]) => k.some((q) => this.keysHeld.has(q));
+    const f = THREE.MathUtils.clamp((held('KeyW', 'ArrowUp') ? 1 : 0) - (held('KeyS', 'ArrowDown') ? 1 : 0) + this.touchInput.moveY + this.mergedGamepad.leftY, -1, 1);
+    const s = THREE.MathUtils.clamp((held('KeyD', 'ArrowRight') ? 1 : 0) - (held('KeyA', 'ArrowLeft') ? 1 : 0) + this.touchInput.moveX + this.mergedGamepad.leftX, -1, 1);
+    const up = held('Space') || this.touchInput.jump || this.mergedGamepad.buttons.a ? 1 : 0;
+    const fast = held('ShiftLeft', 'ShiftRight') || this.touchInput.sprint || this.mergedGamepad.buttons.l3;
+    const p = this.player;
+    const top = this.eva ? (fast ? 7 : 3.4) : fast ? 3.6 : 1.9;
+    const push = Math.min(1, Math.hypot(f, s));
+    if (push > 0.05) {
+      const a = computeCameraRelativeMoveAngle(this.camState.yaw, f, s);
+      const k = this.eva ? 1.3 : 3.2;
+      this.drift.x = THREE.MathUtils.damp(this.drift.x, Math.sin(a) * top * push, k, dt);
+      this.drift.z = THREE.MathUtils.damp(this.drift.z, Math.cos(a) * top * push, k, dt);
+      p.heading = dampAngle(p.heading, a, 5, dt);
+    } else {
+      const k = this.eva ? 0.25 : 0.9;
+      this.drift.x = THREE.MathUtils.damp(this.drift.x, 0, k, dt);
+      this.drift.z = THREE.MathUtils.damp(this.drift.z, 0, k, dt);
+    }
+    // looking down or up steers the way you fly; jump rises
+    const dive = -this.camState.pitchOffset * Math.max(0, f) * top * 0.9 - (held('KeyZ') ? top * 0.8 : 0);
+    this.drift.y = THREE.MathUtils.damp(this.drift.y, up * top * 0.8 + dive, this.eva ? 1.5 : 3, dt);
+    const nx = p.x + this.drift.x * dt;
+    const nz = p.z + this.drift.z * dt;
+    if (this.eva) {
+      const q = { x: nx, y: p.y + ISS_AXIS * 0.7 + this.drift.y * dt, z: nz };
+      if (pushOutOfIss(q)) this.drift.multiplyScalar(1 - Math.min(1, 2 * dt));
+      p.x = THREE.MathUtils.clamp(q.x, -75, 75);
+      p.y = THREE.MathUtils.clamp(q.y, -32, 34) - ISS_AXIS * 0.7;
+      p.z = THREE.MathUtils.clamp(q.z, -75, 45);
+      if ((push > 0.05 || up) && Math.random() < dt * 14) {
+        const c = Math.cos(p.heading);
+        const n = Math.sin(p.heading);
+        for (const w of [-0.2, 0.2]) this.fx.emit('steam', p.x - n * 0.32 + c * w, p.y + 1.35, p.z - c * 0.32 - n * w, -n * 2.4, 0, -c * 2.4, { size: 0.05, grow: 0.5, life: 0.35, alpha: 0.5 });
+      }
+    } else {
+      const q = clampToIss(nx, nz);
+      if (Math.abs(q.x - nx) > 1e-4) this.drift.x *= -0.15;
+      if (Math.abs(q.z - nz) > 1e-4) this.drift.z *= -0.15;
+      p.x = q.x;
+      p.z = q.z;
+      const y = p.y + this.drift.y * dt;
+      // hatchways are lower than the modules
+      const hatch = !insideIss(p.x, p.z, 0.7);
+      p.y = THREE.MathUtils.damp(THREE.MathUtils.clamp(y, 0, 0.72), hatch ? THREE.MathUtils.clamp(y, 0.12, 0.42) : THREE.MathUtils.clamp(y, 0, 0.72), 5, dt);
+    }
+    p.speed = Math.hypot(this.drift.x, this.drift.z);
+    p.walkCycle += dt * (0.8 + p.speed * 0.6);
+    p.vy = 0;
+    p.grounded = true;
+    p.stamina = Math.min(100, p.stamina + dt * 19);
+  }
+
+  private atIssAirlock(): boolean {
+    if (this.realm !== 'iss') return false;
+    return this.eva ? Math.hypot(this.player.x + 9.8, this.player.y - 0.4, this.player.z + 10.5) < 3.2 : this.player.x < -5.4 && Math.abs(this.player.z + 10.5) < 1.5;
+  }
+
+  /** Through Quest's crew lock, out into open space or back into the cabin. */
+  private toggleSpacewalk() {
+    this.eva = !this.eva;
+    const p = this.player;
+    p.z = -10.5;
+    p.x = this.eva ? -10.2 : -6.4;
+    p.y = this.eva ? 0.4 : 0.35;
+    p.heading = this.eva ? -Math.PI / 2 : Math.PI / 2;
+    this.drift.set(this.eva ? -0.7 : 0.5, 0, 0);
+    this.camState.yaw = p.heading;
+    this.camState.pitchOffset = 0;
+    this.snapCameraBehindPlayer();
+    this.stuntBanner = this.eva ? 'SPACEWALK · LOOK UP OR DOWN TO STEER' : 'BACK INSIDE THE STATION';
+    this.stuntBannerTimer = 3;
+    this.emitHud();
+  }
+
+  /** Suit up for a spacewalk (and back out of it). */
+  private syncEvaSuit() {
+    const on = this.realm === 'iss' && this.eva;
+    if (on && !this.evaSuit) this.evaSuit = buildEvaSuit();
+    if (!this.evaSuit) return;
+    const { helmet, pack } = this.evaSuit;
+    if (on && helmet.parent !== this.playerRig.headGroup) {
+      this.playerRig.headGroup.add(helmet);
+      this.playerRig.torso.add(pack);
+      helmet.position.set(0, 0.14, 0.01);
+      pack.position.set(0, 0.3, -0.24);
+      const base = CHARACTER_PROFILES[this.characterId];
+      this.playerRig.applyProfile({ ...base, skinColor: 0xe6e6e2, shirtColor: 0xf1f1ee, pantsColor: 0xf1f1ee, accentColor: 0xd0392b });
+    } else if (!on && helmet.parent) {
+      helmet.removeFromParent();
+      pack.removeFromParent();
+      this.playerRig.applyProfile(CHARACTER_PROFILES[this.characterId]);
+    }
   }
 
   public cycleCameraMode() {
@@ -6101,7 +6027,11 @@ export class GhanaWorldEngine {
       return;
     }
 
-    if (this.realm === 'iss' && Math.hypot(this.player.x, this.player.z - 6.8) < 3.6 && Math.abs(this.player.x) < 2.2) {
+    if (this.atIssAirlock()) {
+      this.toggleSpacewalk();
+      return;
+    }
+    if (this.realm === 'iss' && !this.eva && Math.hypot(this.player.x, this.player.z - 6.8) < 2.4 && Math.abs(this.player.x) < 2.2) {
       // The transfer hatch goes wherever the story needs you next (the Moon in Act VI)
       const st = this.currentStep();
       const nextSpace = this.missionState.current.steps?.slice(this.step.idx).find((x) => x.kind === 'space');
@@ -6142,6 +6072,36 @@ export class GhanaWorldEngine {
       civ.socialCooldown = 8;
       this.player.heading = Math.atan2(civ.x - this.player.x, civ.z - this.player.z);
     }
+  }
+
+  private openParachute() {
+    const g = new THREE.Group();
+    const cloth = new THREE.SphereGeometry(3.6, 28, 8, 0, Math.PI * 2, 0, Math.PI * 0.36);
+    const col = new Float32Array(cloth.attributes.position.count * 3);
+    for (let i = 0; i < cloth.attributes.position.count; i++) {
+      const c = Math.floor((i % 29) / 3.5) % 2 ? [0.9, 0.9, 0.88] : [0.72, 0.1, 0.09];
+      col.set(c, i * 3);
+    }
+    cloth.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const canopy = new THREE.Mesh(cloth, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 }));
+    canopy.position.y = 3.6;
+    canopy.scale.set(1.15, 0.8, 0.8);
+    g.add(canopy);
+    const pts: number[] = [];
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2;
+      pts.push(Math.cos(a) * 3.75, 4.85, Math.sin(a) * 2.6, k % 2 ? 0.18 : -0.18, 1.5, 0);
+    }
+    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), new THREE.LineBasicMaterial({ color: 0xdddddd })));
+    this.worldGroup.add(g);
+    this.parachute = g;
+    this.audio.playDoorSlam();
+  }
+
+  private closeParachute() {
+    if (!this.parachute) return;
+    this.parachute.removeFromParent();
+    this.parachute = null;
   }
 
   public respawnAtBeach() {
@@ -6531,6 +6491,15 @@ export class GhanaWorldEngine {
         this.player.z = col.z;
         const exitInWater = this.activeInWater(col.x, col.z);
         this.player.y = exitInWater ? -0.74 : this.activeGroundY(col.x, col.z);
+        this.player.vy = 0;
+        if (v.spec.isAircraft && v.y > this.player.y + 6) {
+          // bailing out: you keep the height, and the parachute opens
+          this.player.y = v.y - 1.5;
+          this.player.grounded = false;
+          this.wasInWater = false;
+          v.vy = 0;
+        }
+        this.prevGroundY = null;
         this.player.heading = v.heading;
         this.camState.yaw = v.heading;
       }
@@ -6844,19 +6813,7 @@ export class GhanaWorldEngine {
           this.rocketLaunchState.timer -= dt;
           activeDriven.y += 28 * dt;
           this.camState.trauma = Math.min(1, this.camState.trauma + dt * 1.4);
-          for (let ex = 0; ex < 3; ex++) {
-            this.spawnParticle(
-              activeDriven.x + (Math.random() - 0.5) * 1.4,
-              activeDriven.y + 0.4,
-              activeDriven.z + (Math.random() - 0.5) * 1.4,
-              (Math.random() - 0.5) * 4.5,
-              -8 - Math.random() * 6,
-              (Math.random() - 0.5) * 4.5,
-              ex === 0 ? 0xfef08a : ex === 1 ? 0xf97316 : 0xe2e8f0,
-              1.1,
-              0.55,
-            );
-          }
+          this.emitRocketPlume(activeDriven, this.activeGroundY(activeDriven.x, activeDriven.z), dt);
           if (this.rocketLaunchState.timer <= 0) {
             const dest = this.rocketLaunchState.dest;
             activeDriven.y = this.activeGroundY(activeDriven.x, activeDriven.z);
@@ -6898,7 +6855,7 @@ export class GhanaWorldEngine {
             activeDriven.x += Math.sin(activeDriven.heading) * activeDriven.speed * dt;
             activeDriven.z += Math.cos(activeDriven.heading) * activeDriven.speed * dt;
             const groundHere = Math.max(this.activeGroundY(activeDriven.x, activeDriven.z), 0);
-            activeDriven.y = THREE.MathUtils.damp(activeDriven.y, Math.min(158, groundHere + 140), 0.6, dt);
+            activeDriven.y = THREE.MathUtils.damp(activeDriven.y, Math.min(420, groundHere + 150), 0.6, dt);
             activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 2, dt);
             activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, 0, 2, dt);
             void agl;
@@ -6933,11 +6890,13 @@ export class GhanaWorldEngine {
           }
 
           if (this.flightLandingMode) {
-            activeDriven.speed = Math.max(0, THREE.MathUtils.damp(activeDriven.speed, distGround > 1.5 ? 16 : 0, 1.4, dt));
-            const sinkRate = distGround > 15 ? -7.5 : distGround > 4 ? -4.2 : -2.2;
-            const nextY = THREE.MathUtils.clamp(activeDriven.y + sinkRate * dt, minFlightY, 160);
+            const vRef = activeDriven.spec.spacecraftRole === 'ufo' ? 14 : stallSpeed(activeDriven.spec) * 1.2;
+            activeDriven.speed = Math.max(0, THREE.MathUtils.damp(activeDriven.speed, distGround > 1.5 ? vRef : 0, distGround > 1.5 ? 0.5 : 0.8, dt));
+            // flare: the sink rate eases off as the ground comes up
+            const sinkRate = -THREE.MathUtils.clamp(distGround * 0.42, 1.1, 11);
+            const nextY = THREE.MathUtils.clamp(activeDriven.y + sinkRate * dt, minFlightY, 420);
             activeDriven.y = nextY;
-            activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, nextY <= minFlightY + 0.35 ? 0 : 0.08, 6, dt);
+            activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, nextY <= minFlightY + 0.35 ? 0 : distGround < 12 ? -0.09 : 0.05, 3, dt);
             activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 6, dt);
             if (nextY <= minFlightY + 0.35) {
               activeDriven.y = minFlightY;
@@ -6948,12 +6907,13 @@ export class GhanaWorldEngine {
               this.stuntBannerTimer = 2.4;
             }
           } else if (activeDriven.spec.spacecraftRole === 'ufo' || Math.abs(activeDriven.speed) > 3.5 || distGround > 0.8) {
-            if (climbInput > 0 && activeDriven.spec.spacecraftRole !== 'ufo' && activeDriven.speed < 22) {
-              activeDriven.speed = Math.min(22, activeDriven.speed + 24 * dt);
-            }
+            const plane = activeDriven.spec.spacecraftRole !== 'ufo';
+            const vs = stallSpeed(activeDriven.spec);
+            // on the runway, asking to climb opens the throttle
+            if (climbInput > 0 && plane && distGround <= 0.8 && throttle <= 0) activeDriven.speed += activeDriven.spec.accel * 0.8 * dt;
             let autoClimb = 0;
             if (climbInput === 0) {
-              if (distGround <= 0.8 && throttle > 0.2 && Math.abs(activeDriven.speed) > 14) {
+              if (distGround <= 0.8 && throttle > 0.2 && Math.abs(activeDriven.speed) > (plane ? vs * 1.25 : 14)) {
                 autoClimb = 6.4;
               } else if (this.flightAutoHold && distGround > 0.8) {
                 const lookDist = 32;
@@ -6993,38 +6953,38 @@ export class GhanaWorldEngine {
                 autoClimb = -2.4;
               }
             }
-            const climbRate = climbInput !== 0 ? climbInput * 24 : autoClimb;
-            const nextY = THREE.MathUtils.clamp(
-              activeDriven.y + climbRate * dt,
-              minFlightY,
-              160,
-            );
-            activeDriven.y = nextY;
-            const targetPitch = nextY <= minFlightY + 0.2 ? 0 : THREE.MathUtils.clamp(-climbRate * 0.015, -0.32, 0.26);
-            activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, targetPitch, 6, dt);
-            const targetBank =
-              nextY > minFlightY + 0.9 ? -steer * Math.min(1, Math.abs(activeDriven.speed) / 34) * 0.44 : 0;
-            activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, targetBank, 5.5, dt);
-            if (Math.abs(activeDriven.speed) > 28 && nextY > minFlightY + 4 && Math.random() < 0.55) {
-              const halfW = activeDriven.spec.width * 0.42;
-              const perpX = Math.cos(activeDriven.heading);
-              const perpZ = -Math.sin(activeDriven.heading);
-              const aftX = activeDriven.x - Math.sin(activeDriven.heading) * 3.8;
-              const aftZ = activeDriven.z - Math.cos(activeDriven.heading) * 3.8;
-              for (const side of [-1, 1]) {
-                this.spawnParticle(
-                  aftX + perpX * halfW * side,
-                  activeDriven.y + 1.45,
-                  aftZ + perpZ * halfW * side,
-                  (Math.random() - 0.5) * 0.6,
-                  0.2,
-                  (Math.random() - 0.5) * 0.6,
-                  activeDriven.spec.spacecraftRole === 'ufo' ? 0x22d3ee : 0xf8fafc,
-                  0.35,
-                  0.7,
-                );
+            let climbRate = climbInput !== 0 ? climbInput * 24 : autoClimb;
+            if (plane) {
+              const va = Math.max(activeDriven.speed, 8);
+              const airborne = distGround > 0.55;
+              // The stick sets a flight path; the wing can only hold it with enough speed.
+              const steepest = climbInput < 0 ? 0.5 : 0.36;
+              const wanted = climbInput !== 0 ? climbInput * steepest : THREE.MathUtils.clamp(autoClimb / va, -0.3, 0.32);
+              const lift = Math.min(1, (va / vs) ** 2) * Math.cos(activeDriven.rollAngle * 0.55);
+              activeDriven.stalled = airborne && lift < 0.92 && va < vs;
+              this.flightPath = THREE.MathUtils.damp(this.flightPath, activeDriven.stalled ? -0.42 : airborne || va > vs * 1.08 ? wanted : Math.min(0, wanted), 1.9, dt);
+              // climbing costs speed, diving gives it back
+              if (airborne) activeDriven.speed -= GRAVITY * Math.sin(this.flightPath) * 0.55 * dt;
+              climbRate = Math.sin(this.flightPath) * va - (activeDriven.stalled ? (1 - lift) * 7 : 0);
+              if (distGround < 0.2 && climbRate < 0) this.flightPath = climbRate = 0;
+              if (activeDriven.stalled && this.stuntBannerTimer <= 0) {
+                this.stuntBanner = 'STALL — ADD THROTTLE, NOSE DOWN';
+                this.stuntBannerTimer = 0.6;
               }
             }
+            const nextY = THREE.MathUtils.clamp(activeDriven.y + climbRate * dt, minFlightY, 420);
+            if (plane && nextY <= minFlightY && distGround > 0.3 && climbRate < -9) {
+              // hit hard: the gear takes the blow, and past that the airframe does
+              const hit = -climbRate - 9;
+              activeDriven.health = Math.max(0, activeDriven.health - Math.round(hit * 9));
+              this.camState.trauma = Math.min(1, this.camState.trauma + 0.2 + hit * 0.05);
+              this.audio.playCrash();
+            }
+            activeDriven.y = nextY;
+            const alpha = plane && nextY > minFlightY + 0.4 ? THREE.MathUtils.clamp(0.2 * (vs / Math.max(activeDriven.speed, 12)) ** 2, 0, 0.2) : 0;
+            const targetPitch = nextY <= minFlightY + 0.2 ? 0 : plane ? -this.flightPath - alpha : THREE.MathUtils.clamp(-climbRate * 0.015, -0.32, 0.26);
+            activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, targetPitch, 4, dt);
+            if (nextY <= minFlightY + 0.4) activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, 0, 5, dt);
             if (nextY > minFlightY + 0.5) {
               this.player.airtime += dt;
             } else {
@@ -7037,28 +6997,9 @@ export class GhanaWorldEngine {
           }
           this.wasInWater = this.activeInWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.4;
         } else if (activeDriven.spec.isWatercraft) {
-          const waveY = -0.36 + Math.sin(this.elapsedSec * 3.4 + activeDriven.z * 0.08) * 0.06;
-          activeDriven.y = THREE.MathUtils.damp(activeDriven.y, waveY, 8, dt);
-          const bowLift = -THREE.MathUtils.clamp(activeDriven.speed / 30, -0.04, 0.12);
-          activeDriven.pitchAngle = THREE.MathUtils.damp(activeDriven.pitchAngle, bowLift, 6, dt);
-          const waveRoll = -steer * Math.min(1, Math.abs(activeDriven.speed) / 22) * 0.16 + Math.sin(this.elapsedSec * 2.4) * 0.03;
-          activeDriven.rollAngle = THREE.MathUtils.damp(activeDriven.rollAngle, waveRoll, 6, dt);
+          this.floatOnWater(activeDriven, steer, dt);
           this.player.airtime = 0;
           this.wasInWater = true;
-          if (Math.abs(activeDriven.speed) > 2.4 && Math.random() < 0.85) {
-            const halfL = activeDriven.spec.length * 0.46;
-            this.spawnParticle(
-              activeDriven.x - Math.sin(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
-              -0.2,
-              activeDriven.z - Math.cos(activeDriven.heading) * halfL + (Math.random() - 0.5) * 1.4,
-              (Math.random() - 0.5) * 3.0,
-              1.8 + Math.random() * 1.8,
-              (Math.random() - 0.5) * 3.0,
-              0xe0f2fe,
-              0.55,
-              0.65,
-            );
-          }
         } else {
           const targetGround = this.activeGroundY(activeDriven.x, activeDriven.z);
           const vehInWater = this.activeInWater(activeDriven.x, activeDriven.z) && activeDriven.y <= 0.45;
@@ -7081,7 +7022,7 @@ export class GhanaWorldEngine {
               }
             }
             activeDriven.speed *= Math.max(0, 1 - 1.65 * dt);
-            activeDriven.y = Math.max(-0.55, targetGround) + Math.sin(this.elapsedSec * 4.5) * 0.04;
+            activeDriven.y = Math.max(this.water.heightAt(activeDriven.x, activeDriven.z) - 0.35, targetGround);
             if (Math.abs(activeDriven.speed) > 2.2 && Math.random() < 0.72) {
               this.spawnParticle(
                 activeDriven.x - Math.sin(activeDriven.heading) * 1.4 + (Math.random() - 0.5) * 1.2,
@@ -7095,23 +7036,50 @@ export class GhanaWorldEngine {
                 0.52,
               );
             }
-          } else if (activeDriven.y > targetGround + 0.15) {
-            activeDriven.vy -= (this.realm === 'moon' ? 6.2 : 19) * dt;
-            activeDriven.y = Math.max(targetGround, activeDriven.y + activeDriven.vy * dt);
-            this.player.airtime += dt;
+            activeDriven.vy = 0;
+            activeDriven.airborne = false;
           } else {
-            if (this.player.airtime > 0.65) {
-              const bonus = Math.round(this.player.airtime * 380);
-              this.player.cash += bonus;
-              this.stuntBanner = `AIR STUNT +₵${bonus}`;
-              this.stuntBannerTimer = 2.6;
-              this.camState.trauma = Math.min(1, this.camState.trauma + 0.35);
-              this.audio.playPickup();
+            // Wheels follow the ground until it drops away faster than gravity can pull the car after it
+            const grav = this.realm === 'moon' ? MOON_GRAVITY : GRAVITY;
+            const prev = this.prevGroundY ?? targetGround;
+            const rise = THREE.MathUtils.clamp((targetGround - prev) / Math.max(dt, 0.004), -40, 22);
+            const wasAir = Boolean(activeDriven.airborne);
+            activeDriven.vy -= grav * dt;
+            const nextY = activeDriven.y + activeDriven.vy * dt;
+            if (nextY <= targetGround + (wasAir ? 0 : 0.12)) {
+              const impact = wasAir ? rise - activeDriven.vy : 0;
+              activeDriven.y = targetGround;
+              activeDriven.vy = wasAir ? Math.max(0, rise) : THREE.MathUtils.damp(activeDriven.vy + grav * dt, rise, 14, dt);
+              activeDriven.airborne = false;
+              if (wasAir) {
+                activeDriven.suspV = (activeDriven.suspV ?? 0) - Math.min(3.2, impact * 0.32);
+                this.camState.trauma = Math.min(1, this.camState.trauma + Math.min(0.5, impact * 0.035));
+                if (impact > 4) {
+                  this.audio.playCrash();
+                  for (let i = 0; i < 10; i++) {
+                    const an = (i / 10) * 6.283;
+                    this.fx.emit('dust', activeDriven.x, targetGround + 0.2, activeDriven.z, Math.cos(an) * 5, 0.5, Math.sin(an) * 5, { size: 0.4, grow: 1.4, life: 1.6, color: this.dustColorAt(activeDriven.x, activeDriven.z) ?? 0xb5b0a8, alpha: 0.4 });
+                  }
+                }
+                // a hard landing bends things
+                if (impact > 11) activeDriven.health = Math.max(0, activeDriven.health - Math.round((impact - 11) * 6));
+                if (this.player.airtime > 0.8) {
+                  const bonus = Math.round(this.player.airtime * 380);
+                  this.player.cash += bonus;
+                  this.stuntBanner = `AIR STUNT +₵${bonus}`;
+                  this.stuntBannerTimer = 2.6;
+                  this.audio.playPickup();
+                }
+              }
+              this.player.airtime = 0;
+            } else {
+              activeDriven.y = nextY;
+              activeDriven.airborne = true;
+              this.player.airtime += dt;
             }
-            this.player.airtime = 0;
-            activeDriven.y = targetGround;
-            activeDriven.vy = Math.max(0, activeDriven.speed * 0.12);
+            this.prevGroundY = targetGround;
           }
+          if (vehInWater) this.prevGroundY = null;
           this.wasInWater = vehInWater;
         }
         if (res?.crashed) {
@@ -7133,20 +7101,6 @@ export class GhanaWorldEngine {
 
       // crash feedback handled inside non-rocket branch
 
-      if (activeDriven.drifting && Math.random() < 0.45) {
-        this.spawnParticle(
-          activeDriven.x - Math.sin(activeDriven.heading) * 1.4,
-          activeDriven.y + 0.25,
-          activeDriven.z - Math.cos(activeDriven.heading) * 1.4,
-          (Math.random() - 0.5) * 1.8,
-          1.2,
-          (Math.random() - 0.5) * 1.8,
-          0xe2e8f0,
-          0.55,
-          0.6,
-        );
-      }
-
       this.player.x = activeDriven.x;
       this.player.y = activeDriven.y;
       this.player.z = activeDriven.z;
@@ -7156,7 +7110,9 @@ export class GhanaWorldEngine {
     } else {
       this.playerBraking = false;
       // On-Foot Movement (Works both Outdoors AND Inside 3D Building Interiors!)
-      if (this.player.dodgeTimer > 0) {
+      if (this.realm === 'iss' && !this.activeInterior) {
+        this.stepZeroG(dt);
+      } else if (this.player.dodgeTimer > 0) {
         this.player.dodgeTimer -= dt;
         const dodgeSpeed = 13.8 * charProfile.speedMult;
         const col = this.resolveActorWorldAndVehicles(
@@ -7207,7 +7163,13 @@ export class GhanaWorldEngine {
 
           const moveAngle = computeCameraRelativeMoveAngle(this.camState.yaw, forwardInput, strafeInput);
           const inputStrength = Math.min(1, Math.hypot(forwardInput, strafeInput));
-          const activeSpeed = moveSpeed * inputStrength;
+          // uphill is slow going, and very steep ground is a scramble
+          let grade = 0;
+          if (!this.activeInterior && this.realm !== 'iss') {
+            const here = this.activeGroundY(this.player.x, this.player.z);
+            grade = (this.activeGroundY(this.player.x + Math.sin(moveAngle) * 1.2, this.player.z + Math.cos(moveAngle) * 1.2) - here) / 1.2;
+          }
+          const activeSpeed = moveSpeed * inputStrength * (grade > 0 ? Math.max(0.28, 1 - grade * 0.62) : 1 + Math.max(-0.25, grade * 0.2));
           const vx = Math.sin(moveAngle) * activeSpeed;
           const vz = Math.cos(moveAngle) * activeSpeed;
 
@@ -7273,15 +7235,15 @@ export class GhanaWorldEngine {
           if (a.speed > 6) this.countryside.wildlife.damageRadius(a.x + Math.sin(a.heading) * 1.2, a.z + Math.cos(a.heading) * 1.2, 0.6, 30);
         }
       }
-      if ((this.keysHeld.has('Space') || this.touchInput.jump || this.mergedGamepad.buttons.a) && this.player.grounded) {
-        this.player.vy = this.realm === 'moon' ? 6.4 : this.realm === 'iss' ? 5.2 : 7.5;
+      if ((this.keysHeld.has('Space') || this.touchInput.jump || this.mergedGamepad.buttons.a) && this.player.grounded && this.realm !== 'iss') {
+        this.player.vy = this.realm === 'moon' ? 2.7 : 4.7;
         this.player.grounded = false;
         this.player.squashY = 1.18;
       }
 
       const rawGroundY = this.activeInterior ? 0 : this.activeGroundY(this.player.x, this.player.z);
       const inWater = !this.activeInterior && this.activeInWater(this.player.x, this.player.z);
-      const groundY = inWater ? Math.max(rawGroundY, -0.74 + Math.sin(this.elapsedSec * 3.5) * 0.04) : rawGroundY;
+      const groundY = inWater ? Math.max(rawGroundY, this.water.heightAt(this.player.x, this.player.z) - 0.38) : rawGroundY;
       if (inWater && !this.wasInWater) {
         this.audio.playWaterSplash();
         for (let s = 0; s < 12; s++) {
@@ -7314,11 +7276,27 @@ export class GhanaWorldEngine {
       }
       this.wasInWater = inWater;
 
-      const footGrav = this.realm === 'moon' ? 5.8 : this.realm === 'iss' ? 7.2 : 19.5;
-      if (!this.player.grounded || this.player.y > groundY) {
+      const footGrav = this.realm === 'moon' ? MOON_GRAVITY : GRAVITY;
+      if (this.realm === 'iss' && !this.activeInterior) {
+        // weightless: stepZeroG has already moved the player
+      } else if (!this.player.grounded || this.player.y > groundY) {
         this.player.vy -= footGrav * dt;
-        this.player.y += this.player.vy * dt;
+        const drop = this.player.y - groundY;
+        if (this.realm === 'earth' && !this.activeInterior && !this.parachute && drop > 22 && this.player.vy < -13) this.openParachute();
+        if (this.parachute) this.player.vy = THREE.MathUtils.damp(this.player.vy, -5.2, 2.6, dt);
+        else this.player.vy = Math.max(-54, this.player.vy); // terminal velocity
+        // stepping down a slope is not falling
+        if (this.player.grounded && drop < 0.45 && this.player.vy <= 0) this.player.y = groundY;
+        else this.player.y += this.player.vy * dt;
         if (this.player.y <= groundY) {
+          const impact = -this.player.vy;
+          this.closeParachute();
+          if (impact > 10.5 && !inWater && this.realm === 'earth') {
+            // more than about 5.5 m: it hurts, and from high enough it kills
+            this.player.health = Math.max(0, this.player.health - Math.round((impact - 10) ** 1.7 * 2.2));
+            this.camState.trauma = Math.min(1, this.camState.trauma + 0.4);
+            this.audio.playMeleeHit(true);
+          }
           this.player.y = groundY;
           this.player.vy = 0;
           this.player.grounded = true;
@@ -7410,6 +7388,10 @@ export class GhanaWorldEngine {
     // Step All Vehicles (AI Traffic across 6 cities, Chasers, Smoke/Explosions)
     let policeClose = false;
     for (const v of this.vehicles) {
+      {
+        const d = Math.hypot(v.x - this.player.x, v.y - this.player.y, v.z - this.player.z);
+        if (d < 160 && !this.activeInterior) this.emitVehicleFx(v, dt, v.isPlayerDriven ? 1 : d < 60 ? 0.8 : 0.4);
+      }
       if (v.destroyed) {
         v.respawnTimer -= dt;
         if (v.respawnTimer <= 0) {
@@ -7421,20 +7403,6 @@ export class GhanaWorldEngine {
           if (rig) rig.paintMat.color.setHex(v.spec.bodyColor);
         }
         continue;
-      }
-
-      if (v.health < 50 && Math.random() < 0.25) {
-        this.spawnParticle(
-          v.x + Math.sin(v.heading) * 1.4,
-          v.y + 1.0,
-          v.z + Math.cos(v.heading) * 1.4,
-          (Math.random() - 0.5) * 1.2,
-          2.2,
-          (Math.random() - 0.5) * 1.2,
-          v.health < 25 ? 0x111827 : 0x64748b,
-          0.6,
-          0.9,
-        );
       }
 
       if (!v.isPlayerDriven) {
@@ -7503,21 +7471,7 @@ export class GhanaWorldEngine {
             v.speed = THREE.MathUtils.damp(v.speed, v.spec.kind === 'ship' ? 9.5 : 14.5, 2.5, dt);
             v.x += Math.sin(v.heading) * v.speed * dt;
             v.z += Math.cos(v.heading) * v.speed * dt;
-            v.y = -0.36 + Math.sin(this.elapsedSec * 3.2 + v.z * 0.07) * 0.06;
-            v.rollAngle = Math.sin(this.elapsedSec * 2.2 + v.x) * 0.04;
-            if (Math.random() < 0.35) {
-              this.spawnParticle(
-                v.x - Math.sin(v.heading) * (v.spec.length * 0.45),
-                -0.22,
-                v.z - Math.cos(v.heading) * (v.spec.length * 0.45),
-                (Math.random() - 0.5) * 1.5,
-                1.1,
-                (Math.random() - 0.5) * 1.5,
-                0xe0f2fe,
-                0.42,
-                0.55,
-              );
-            }
+            this.floatOnWater(v, 0, dt);
           } else {
             const route = this.trafficRouteOf(v.npcTargetIdx ?? 0);
             const wpKey = `_wp_${v.id}`;
@@ -7588,8 +7542,21 @@ export class GhanaWorldEngine {
                 this.spatialIndex,
               );
             }
-            v.y = -0.36 + Math.sin(this.elapsedSec * 3.0 + v.z * 0.08) * 0.05;
-            v.rollAngle = Math.sin(this.elapsedSec * 2.1 + v.x) * 0.035;
+            if (Math.abs(v.x - this.player.x) + Math.abs(v.z - this.player.z) < 400) this.floatOnWater(v, 0, dt);
+          } else if (v.spec.isAircraft && v.y > this.activeGroundY(v.x, v.z) + 1.2) {
+            // nobody at the controls: it noses over and comes down
+            v.vy = Math.max(-55, v.vy - GRAVITY * 0.7 * dt);
+            v.x += Math.sin(v.heading) * v.speed * dt;
+            v.z += Math.cos(v.heading) * v.speed * dt;
+            v.y += v.vy * dt;
+            v.pitchAngle = Math.min(1.1, v.pitchAngle + dt * 0.35);
+            v.rollAngle += dt * 0.5;
+            const gy = this.activeGroundY(v.x, v.z);
+            if (v.y <= gy + 0.5) {
+              v.y = gy;
+              v.vy = v.pitchAngle = v.rollAngle = 0;
+              this.explodeVehicle(v);
+            }
           } else if (Math.abs(v.speed) > 0.1 || Math.abs(v.lateralVel) > 0.1) {
             const coastHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
             stepVehiclePhysics(
@@ -8067,23 +8034,7 @@ export class GhanaWorldEngine {
       this.stuntBannerTimer = 2.4;
     }
 
-    for (let i = 0; i < 38; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 4 + Math.random() * 14;
-      const color = i % 3 === 0 ? 0xef4444 : i % 3 === 1 ? 0xf97316 : i % 4 === 0 ? 0x1e293b : 0xfde047;
-      const scale = 1.0 + Math.random() * 0.75;
-      this.spawnParticle(
-        v.x + (Math.random() - 0.5) * 1.6,
-        v.y + 0.8 + Math.random() * 0.8,
-        v.z + (Math.random() - 0.5) * 1.6,
-        Math.cos(ang) * spd,
-        5 + Math.random() * 11,
-        Math.sin(ang) * spd,
-        color,
-        scale,
-        0.95 + Math.random() * 0.65,
-      );
-    }
+    this.fx.explosion(v.x, v.y + 0.6, v.z, v.spec.mass > 3000 ? 2.6 : 1);
 
     for (const ped of this.peds) {
       if (!ped.alive) continue;
@@ -8248,11 +8199,14 @@ export class GhanaWorldEngine {
       this.stuntBanner = hitWater ? 'DEPTH CHARGE DETONATED!' : 'C4 BOMB DETONATED — CROWD CLEARED!';
       this.stuntBannerTimer = 2.4;
 
-      for (let i = 0; i < 48; i++) {
-        const ang = (i / 48) * Math.PI * 2;
-        const spd = 6 + Math.random() * 18;
-        const pColor = hitWater && i % 2 === 0 ? 0xbae6fd : i % 3 === 0 ? 0xfbbf24 : 0xef4444;
-        this.spawnParticle(bx, by + 0.5, bz, Math.cos(ang) * spd, 8 + Math.random() * 12, Math.sin(ang) * spd, pColor, 1.4, 0.7);
+      if (hitWater) {
+        for (let i = 0; i < 70; i++) {
+          const ang = Math.random() * 6.283;
+          const out = Math.random() * 6;
+          this.spawnParticle(bx, by + 0.4, bz, Math.cos(ang) * out, 9 + Math.random() * 15, Math.sin(ang) * out, 0xe0f2fe, 1.5, 1.2);
+        }
+      } else {
+        this.fx.explosion(bx, by, bz, 1.6);
       }
 
       for (const ped of this.peds) {
@@ -8790,6 +8744,13 @@ export class GhanaWorldEngine {
 
   private stepPedsAndCombat(dt: number, activeDriven: VehicleState | null) {
     this.socialTick++;
+    if (this.realm === 'iss') {
+      for (const ped of this.peds) {
+        const q = clampToIss(ped.x, ped.z);
+        ped.x = q.x;
+        ped.z = q.z;
+      }
+    }
     for (const ped of this.peds) {
       if (!ped.alive) {
         if (ped.linkedVehicleId) continue;
@@ -9248,6 +9209,27 @@ export class GhanaWorldEngine {
   ) {
     const unarmed = !rig.weaponGroup.visible || rig.heldWeapon === 'fists';
     rig.fistClench = THREE.MathUtils.damp(rig.fistClench ?? 0, unarmed && (guard > 0.3 || punchT >= 0 || (aiming && isMelee)) ? 1 : 0, 18, dt);
+    if (isSwimming && this.realm === 'iss') {
+      // weightless neutral posture: knees and elbows bent, arms floating up in front, legs trailing when under way
+      const go = THREE.MathUtils.clamp(speed / 2.2, 0, 1);
+      const w = Math.sin(walkCycle * 0.7);
+      const d = (cur: number, to: number, k = 4) => THREE.MathUtils.damp(cur, to, k, dt);
+      rig.hips.position.y = d(rig.hips.position.y, 0.9 + Math.sin(this.elapsedSec * 0.8 + rig.group.id) * 0.03);
+      rig.hips.rotation.x = d(rig.hips.rotation.x, 0.1 + go * 0.95);
+      rig.torso.rotation.x = d(rig.torso.rotation.x, 0.08);
+      rig.torso.rotation.y = d(rig.torso.rotation.y, w * 0.07);
+      rig.headGroup.rotation.x = d(rig.headGroup.rotation.x, -go * 0.75);
+      rig.headGroup.rotation.y = d(rig.headGroup.rotation.y, 0);
+      rig.leftLeg.rotation.x = d(rig.leftLeg.rotation.x, -0.42 + go * 0.5 + w * 0.08);
+      rig.rightLeg.rotation.x = d(rig.rightLeg.rotation.x, -0.3 + go * 0.55 - w * 0.08);
+      rig.leftShin.rotation.x = d(rig.leftShin.rotation.x, 0.85 - go * 0.3);
+      rig.rightShin.rotation.x = d(rig.rightShin.rotation.x, 0.7 - go * 0.45);
+      rig.leftArm.rotation.x = d(rig.leftArm.rotation.x, -0.75 - go * 1.1 + w * 0.18);
+      rig.rightArm.rotation.x = d(rig.rightArm.rotation.x, -0.65 - go * 0.6 - w * 0.18);
+      rig.leftForearm.rotation.x = d(rig.leftForearm.rotation.x, -0.95 + go * 0.55);
+      rig.rightForearm.rotation.x = d(rig.rightForearm.rotation.x, -0.9 + go * 0.2);
+      return;
+    }
     if (isSwimming) {
       const moving = speed > 0.2;
       const stroke = Math.sin(walkCycle);
@@ -9695,14 +9677,32 @@ export class GhanaWorldEngine {
     this.gameTimeSeconds %= 86400;
 
     if (this.realm === 'earth') {
-      this.riverShaderUniforms.uTime.value = this.elapsedSec;
-      if (this.textures?.waterNormalMap) {
-        this.textures.waterNormalMap.offset.x = (this.textures.waterNormalMap.offset.x + dt * 0.015) % 1;
-        this.textures.waterNormalMap.offset.y = (this.textures.waterNormalMap.offset.y - dt * 0.048) % 1;
-      }
-      if (this.oceanNormalTex) {
-        this.oceanNormalTex.offset.x = (this.oceanNormalTex.offset.x + dt * 0.02) % 1;
-        this.oceanNormalTex.offset.y = (this.oceanNormalTex.offset.y + dt * 0.035) % 1;
+      foliageUniforms.uTime.value = this.elapsedSec;
+      const high = this.player.y - this.activeGroundY(this.player.x, this.player.z) > 40;
+      this.groundCover.group.visible = !high;
+      if (!high) this.groundCover.update(this.player.x, this.player.z, (x, z) => resolveCircleRectCollisions(x, z, 0.5, this.buildings, this.props, this.spatialIndex).hit);
+      foliageUniforms.uWind.value = this.weather === 'storm' ? 2.6 : this.weather === 'rain' ? 1.6 : 1;
+      {
+        const p = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog.color : this.sunLight.color;
+        const power = this.timeOfDay === 'night' ? 0.35 : TIME_PRESETS[this.timeOfDay].sunIntensity * (this.weather === 'clear' ? 1 : this.weather === 'rain' ? 0.62 : 0.42);
+        const stormy = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.55 : 0;
+        this.water.update(this.elapsedSec, dt, this.camera.position, 0.85 + stormy * 1.9, _sunDir, this.sunLight.color, power, p);
+        p.getRGB(this.sky.material.uniforms.uHaze.value, THREE.SRGBColorSpace);
+        this.sky.material.uniforms.uGain.value = this.timeOfDay === 'night' ? 0.05 : (this.timeOfDay === 'noon' ? 0.42 : 0.5) * (1 - stormy * 0.45);
+        this.sky.material.uniforms.time.value = this.elapsedSec;
+        this.sky.material.uniforms.cloudCoverage.value = 0.32 + stormy * 0.35;
+        this.clouds.update(this.elapsedSec, dt, 0.5 + stormy * 0.5, _sunDir, this.sunLight.color, power, p, stormy);
+        this.fx.wind.set(1.6 + stormy * 3.4, 0, 0.6 + stormy * 1.3);
+        roadSurface.wet = this.wetRoadFactor;
+        // smoke from volcanoes in view
+        for (const v of PEAK_SITES) {
+          if (!v.active || !v.volcano) continue;
+          const d = Math.hypot(v.x - this.camera.position.x, v.z - this.camera.position.z);
+          if (d > 2600 || Math.random() > dt * 7) continue;
+          const y = groundHeightAt(v.x, v.z) + 6;
+          this.fx.emit('smoke', v.x + (Math.random() - 0.5) * v.r * 0.08, y, v.z + (Math.random() - 0.5) * v.r * 0.08, 0, 14 + Math.random() * 8, 0, { size: 9, grow: 9, life: 16, color: Math.random() < 0.5 ? 0x4d4845 : 0x8d8883, alpha: 0.75, heat: 1.6 });
+          if (d < 900 && Math.random() < 0.3) for (let i = 0; i < 6; i++) this.fx.emit('spark', v.x, y, v.z, (Math.random() - 0.5) * 14, 16 + Math.random() * 14, (Math.random() - 0.5) * 14, { size: 0.5, grow: 0, life: 3, color: 0xff7a28, alpha: 1 });
+        }
       }
       if (this.sky) {
         this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
@@ -9734,49 +9734,14 @@ export class GhanaWorldEngine {
       const targetWet = this.weather === 'clear' ? 0 : this.weather === 'rain' ? 0.72 : 1.0;
       this.wetRoadFactor = THREE.MathUtils.damp(this.wetRoadFactor, targetWet, 0.85, dt);
       if (this.roadMatEW && this.roadMatNS && this.runwayMat) {
-        const roadRough = THREE.MathUtils.lerp(0.78, 0.16, this.wetRoadFactor);
-        const roadMetal = THREE.MathUtils.lerp(0.04, 0.24, this.wetRoadFactor);
+        const roadRough = THREE.MathUtils.lerp(0.78, 0.34, this.wetRoadFactor);
+        const roadMetal = THREE.MathUtils.lerp(0.04, 0.1, this.wetRoadFactor);
         this.roadMatEW.roughness = roadRough;
         this.roadMatNS.roughness = roadRough;
         this.roadMatEW.metalness = roadMetal;
         this.roadMatNS.metalness = roadMetal;
         this.runwayMat.roughness = THREE.MathUtils.lerp(0.72, 0.18, this.wetRoadFactor);
         this.runwayMat.metalness = roadMetal;
-      }
-
-      if (this.cloudInst && this.cloudData.length > 0) {
-        const cloudMat = this.cloudInst.material as THREE.MeshStandardMaterial;
-        const targetCloudHex =
-          this.weather === 'storm'
-            ? 0x475569
-            : this.weather === 'rain'
-              ? 0x94a3b8
-              : this.timeOfDay === 'golden'
-                ? 0xfed7aa
-                : this.timeOfDay === 'dawn'
-                  ? 0xfbcfe8
-                  : this.timeOfDay === 'night'
-                    ? 0x1e293b
-                    : 0xf8fafc;
-        cloudMat.color.lerp(new THREE.Color(targetCloudHex), Math.min(1, dt * 1.5));
-        cloudMat.opacity = this.weather === 'clear' ? 0.74 : 0.9;
-
-        const camX = this.camera.position.x;
-        const camZ = this.camera.position.z;
-        for (let i = 0; i < this.cloudData.length; i++) {
-          const c = this.cloudData[i];
-          c.x += c.speed * dt;
-          if (c.x - camX > 900) c.x -= 1800;
-          if (c.x - camX < -900) c.x += 1800;
-          if (c.z - camZ > 900) c.z -= 1800;
-          if (c.z - camZ < -900) c.z += 1800;
-          _scale.set(c.sx, c.sy, c.sz);
-          _quat.identity();
-          _v3A.set(c.x, c.y, c.z);
-          _mat4.compose(_v3A, _quat, _scale);
-          this.cloudInst.setMatrixAt(i, _mat4);
-        }
-        this.cloudInst.instanceMatrix.needsUpdate = true;
       }
 
       if (this.rainLines) {
@@ -9826,9 +9791,7 @@ export class GhanaWorldEngine {
         }
       }
     } else if (this.realm === 'iss') {
-      if (this.issStage?.earthSphere) {
-        this.issStage.earthSphere.rotation.y += dt * 0.014;
-      }
+      this.issStage?.update(this.elapsedSec, dt);
       if (this.spaceStars) {
         this.spaceStars.position.copy(this.camera.position);
       }
@@ -9936,7 +9899,7 @@ export class GhanaWorldEngine {
           continue;
         }
         ped.rig.group.rotation.x = 0;
-        ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z), ped.z);
+        ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + (this.realm === 'iss' ? 0.32 + Math.sin(this.elapsedSec * 0.5 + ped.id) * 0.08 : 0), ped.z);
         ped.rig.group.rotation.y = ped.heading;
 
         const isMissionTarget = ped.missionLevel === this.missionState.levelNumber;
@@ -9969,7 +9932,7 @@ export class GhanaWorldEngine {
             ped.staggerTimer > 0,
             true,
             dt,
-            false,
+            this.realm === 'iss' && !ped.hostile && !ped.social,
             ped.punchTimer !== undefined && ped.punchTimer > 0 ? THREE.MathUtils.clamp(1 - ped.punchTimer / 0.36, 0, 0.999) : -1,
             ped.meleeTimer > 0 || (ped.hostile && ped.rig.heldWeapon === 'fists' && !ped.fleeing) ? 1 : 0,
           );
@@ -10028,7 +9991,9 @@ export class GhanaWorldEngine {
         }
 
         const bodyRoll =
-          v.spec.isAircraft || v.spec.isWatercraft ? 0 : -v.steerAngle * Math.min(1, Math.abs(v.speed) / 22) * 0.11;
+          v.spec.isAircraft || v.spec.isWatercraft ? 0 : v.spec.isMotorcycle
+              ? -THREE.MathUtils.clamp(Math.atan((v.speed * v.speed * Math.tan(v.steerAngle)) / (1.4 * 9.81)), -0.75, 0.75) * Math.min(1, v.speed / 5)
+              : THREE.MathUtils.clamp((v.speed * v.speed * Math.tan(v.steerAngle)) / (v.spec.length * 0.56), -10, 10) * 0.0062;
         rig.chassisGroup.rotation.z = THREE.MathUtils.damp(
           rig.chassisGroup.rotation.z,
           bodyRoll + v.rollAngle,
@@ -10042,6 +10007,12 @@ export class GhanaWorldEngine {
           dt,
         );
 
+        if (v.suspY || v.suspV) {
+          v.suspV = ((v.suspV ?? 0) - (v.suspY ?? 0) * 190 * dt) * Math.max(0, 1 - 9 * dt);
+          v.suspY = THREE.MathUtils.clamp((v.suspY ?? 0) + v.suspV * dt, -0.22, 0.14);
+          if (Math.abs(v.suspY) + Math.abs(v.suspV) < 0.002) v.suspY = v.suspV = 0;
+        }
+        rig.chassisGroup.position.y = v.suspY ?? 0;
         for (const pivot of rig.frontSteerPivots) {
           pivot.rotation.y = v.steerAngle;
         }
@@ -10051,6 +10022,18 @@ export class GhanaWorldEngine {
         if (rig.propeller) {
           const rpm = v.destroyed ? 0 : v.isPlayerDriven ? Math.max(14, Math.abs(v.speed) * 1.45) : Math.abs(v.speed) * 1.2;
           rig.propeller.rotation.z += rpm * dt;
+        }
+        if (rig.gear) {
+          const up = v.y - this.activeGroundY(v.x, v.z) > 14 ? 1 : 0;
+          const k = THREE.MathUtils.damp((rig.gear.userData.k as number) ?? 0, up, 1.6, dt);
+          rig.gear.userData.k = k;
+          rig.gear.visible = k < 0.96;
+          rig.gear.position.y = k * 0.95;
+          rig.gear.scale.y = 1 - k * 0.6;
+        }
+        if (rig.legs) {
+          const flying = (this.spaceTrip?.rocketId === v.id && this.spaceTrip.stage !== 'local-landing') || this.rocketLaunchState?.vehicleId === v.id;
+          for (const h of rig.legs) h.rotation.x = THREE.MathUtils.damp(h.rotation.x, flying ? 0 : 2.03, 2.2, dt);
         }
         if (rig.flameCone) {
           const burning = Boolean(
@@ -10088,6 +10071,7 @@ export class GhanaWorldEngine {
     // Sync Player Rig
     const playerSwimming =
       !this.activeInterior && !this.player.drivenVehicleId && this.activeInWater(this.player.x, this.player.z);
+    this.syncEvaSuit();
     // The old box-shaped vest doesn't fit the realistic body; armour is shown in the HUD instead
     this.playerRig.armorVest.visible = false;
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
@@ -10105,44 +10089,28 @@ export class GhanaWorldEngine {
       this.player.staggerTimer > 0,
       this.player.grounded,
       dt,
-      playerSwimming,
+      playerSwimming || (this.realm === 'iss' && !this.activeInterior && this.aimAnimTimer <= 0 && this.meleeStep < 5),
       (this.currentWeapon === 'fists' || this.meleeStep >= 5) && this.aimAnimTimer > 0
         ? THREE.MathUtils.clamp(1 - this.aimAnimTimer / this.meleeAnimLen, 0, 0.999)
         : -1,
       this.currentWeapon === 'fists' && this.fightGuardTimer > 0 ? 1 : 0,
     );
+    if (this.realm === 'iss' || playerSwimming) this.playerRig.weaponGroup.visible = this.aimAnimTimer > 0 && this.playerRig.heldWeapon !== 'fists';
+    else if (this.playerRig.heldWeapon) this.playerRig.weaponGroup.visible = this.playerRig.heldWeapon !== 'fists';
     if (this.mount) this.poseRider();
-
-    // Pooled Particles
-    for (let i = 0; i < this.particlePool.length; i++) {
-      const p = this.particlePool[i];
-      if (!p.active) {
-        _mat4.makeScale(0, 0, 0);
-        this.particleInstanced.setMatrixAt(i, _mat4);
-        continue;
-      }
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.active = false;
-        _mat4.makeScale(0, 0, 0);
-        this.particleInstanced.setMatrixAt(i, _mat4);
-        continue;
-      }
-      p.vy -= 6.5 * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      const ratio = p.life / p.maxLife;
-      const s = p.scale * ratio;
-      _v3B.set(p.x, p.y, p.z);
-      _quat.identity();
-      _scale.set(s, s, s);
-      _mat4.compose(_v3B, _quat, _scale);
-      this.particleInstanced.setMatrixAt(i, _mat4);
-      this.particleInstanced.setColorAt(i, p.color);
+    if (this.parachute) {
+      this.parachute.position.set(this.player.x, this.player.y, this.player.z);
+      this.parachute.rotation.set(Math.sin(this.elapsedSec * 0.9) * 0.07, this.player.heading, Math.sin(this.elapsedSec * 0.7) * 0.09);
+      if (this.player.drivenVehicleId || this.player.grounded || this.realm !== 'earth') this.closeParachute();
     }
-    this.particleInstanced.instanceMatrix.needsUpdate = true;
-    if (this.particleInstanced.instanceColor) this.particleInstanced.instanceColor.needsUpdate = true;
+
+    // Smoke, dust, fire and spray
+    this.fx.air = this.realm === 'moon' ? 0 : 1;
+    this.fx.gravity = this.realm === 'moon' ? MOON_GRAVITY : this.realm === 'iss' ? 0 : GRAVITY;
+    this.fx.update(dt, this.activeInterior ? () => 0 : (x, z) => Math.max(this.activeGroundY(x, z), this.realm === 'earth' && this.activeInWater(x, z) ? SEA_LEVEL : -99));
+    const fogNow = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
+    this.fx.light(_sunDir, this.sunLight.color, this.activeInterior ? 1.2 : this.timeOfDay === 'night' ? 0.35 : this.sunLight.intensity, fogNow?.color ?? new THREE.Color(0), fogNow?.density ?? 0);
+    this.fx.sync(this.camera);
 
     // Pooled Projectiles
     for (let i = 0; i < this.projectilePool.length; i++) {
@@ -10258,6 +10226,26 @@ export class GhanaWorldEngine {
       desiredX = THREE.MathUtils.clamp(desiredX, -s.halfW + 0.25, s.halfW - 0.25);
       desiredZ = THREE.MathUtils.clamp(desiredZ, -s.halfD + 0.25, s.halfD - 0.25);
       desiredY = THREE.MathUtils.clamp(desiredY, 1.3, s.wallH ? s.wallH - 0.35 : 5.2);
+    } else if (this.realm === 'iss') {
+      if (this.eva) {
+        dist = isShortLandscape ? 4.6 : 5.6;
+        const pitch = THREE.MathUtils.clamp(this.camState.pitchOffset, -1, 1) * 0.9;
+        desiredX = focus.x - Math.sin(targetYaw) * dist * Math.cos(pitch);
+        desiredZ = focus.z - Math.cos(targetYaw) * dist * Math.cos(pitch);
+        desiredY = focus.y + 0.6 + Math.sin(pitch) * dist;
+        const q = { x: desiredX, y: desiredY, z: desiredZ };
+        pushOutOfIss(q, 0.5);
+        desiredX = q.x;
+        desiredY = q.y;
+        desiredZ = q.z;
+      } else {
+        // stay inside the cabin: pull in until the camera clears the walls
+        let d = 0.3;
+        while (d < 2.9 && insideIss(focus.x - Math.sin(targetYaw) * (d + 0.12), focus.z - Math.cos(targetYaw) * (d + 0.12), 0.2)) d += 0.1;
+        desiredX = focus.x - Math.sin(targetYaw) * d;
+        desiredZ = focus.z - Math.cos(targetYaw) * d;
+        desiredY = THREE.MathUtils.clamp(focus.y + 0.35 + this.camState.pitchOffset * 1.4, 0.45, 2.42);
+      }
     } else if (dist > 0.5) {
       const col = resolveCircleRectCollisions(desiredX, desiredZ, 0.85, this.buildings, [], this.spatialIndex);
       if (col.hit) {
@@ -10489,15 +10477,16 @@ export class GhanaWorldEngine {
     const timeString = `${String(h12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${ampm}`;
 
     const loc = getRealmLocationDetails(this.realm, worldPlayerX, worldPlayerZ);
+    if (this.realm === 'iss' && this.eva) loc.district = 'Spacewalk';
     const nearbySpaceDestPrompt =
       this.realm === 'iss' &&
       !activeDriven &&
       !this.activeInterior &&
-      Math.hypot(this.player.x, this.player.z - 6.8) < 3.6;
+      ((!this.eva && Math.hypot(this.player.x, this.player.z - 6.8) < 2.4) || this.atIssAirlock());
 
     const spaceObjective =
       this.realm === 'iss'
-        ? 'Explore the Orbital ISS Station — use Airlock [E] or Orbital Transit to visit the Moon or return to Earth'
+        ? this.eva ? 'Spacewalk: fly round the station, then come back to the Quest airlock [E]' : 'Float through the station. Quest airlock [E] for a spacewalk, forward hatch [E] to leave'
         : this.realm === 'moon'
           ? 'Explore the Lunar Colony, talk to Xenon Aliens [E], drive Rovers/UFOs or board a Rocket back to Earth'
           : mission.objective;

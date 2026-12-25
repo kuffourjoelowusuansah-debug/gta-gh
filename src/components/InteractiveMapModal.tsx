@@ -6,9 +6,9 @@ import { allAirports } from '../game/airline';
 import { GameEmblem } from './GameLogo';
 import type { HudSnapshot, WorldRealm } from '../game/types';
 import { MOON_BOUNDS, MOON_CITIES, MOON_ROADS, createWorldBuildings, roadsWithin, WORLD_BOUNDS, WORLD_CITIES } from '../game/worldLogic';
-import { EARTH_LANDMASSES, HOME_REGION_BOX, relocateCorePoint } from '../game/earthGeo';
+import { EARTH_LANDMASSES, RIVER_COURSES, HOME_REGION_BOX, relocateCorePoint } from '../game/earthGeo';
 import { countryOutlinesWorld } from '../game/borders';
-import { biomeAt } from '../game/biomes';
+import { LAKES, PEAKS, biomeAt } from '../game/biomes';
 
 const COUNTRY_OUTLINES = countryOutlinesWorld();
 /** One name per country, in the middle of its largest piece. */
@@ -247,6 +247,38 @@ export const InteractiveMapModal: React.FC<InteractiveMapModalProps> = ({
       ctx.drawImage(relief, gx, gy, 360 * 2000 * zoom, 160 * 2000 * zoom);
       ctx.restore();
       ctx.stroke(coast);
+      // Lakes, rivers and summits
+      ctx.fillStyle = '#123a5c';
+      for (const k of LAKES) {
+        ctx.beginPath();
+        ctx.ellipse(toMapX((k.lon + 0.197) * 2000), toMapY(-(k.lat - 5.556) * 2000), k.rLon * 2000 * zoom, k.rLat * 2000 * zoom, k.rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#2f78ad';
+      ctx.lineJoin = 'round';
+      for (const r of RIVER_COURSES) {
+        ctx.lineWidth = Math.max(zoom > 0.0012 ? 1.2 : 0.7, r.half * 2 * zoom);
+        ctx.beginPath();
+        r.pts.forEach(([x, z], k) => (k ? ctx.lineTo(toMapX(x), toMapY(z)) : ctx.moveTo(toMapX(x), toMapY(z))));
+        ctx.stroke();
+      }
+      if (zoom > 0.004) {
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        for (const k of PEAKS) {
+          const px = toMapX((k.lon + 0.197) * 2000);
+          const py = toMapY(-(k.lat - 5.556) * 2000);
+          if (px < -60 || py < -20 || px > width + 60 || py > height + 20) continue;
+          ctx.fillStyle = k.volcano ? '#e2703a' : '#e8ecef';
+          ctx.beginPath();
+          ctx.moveTo(px, py - 7);
+          ctx.lineTo(px + 6, py + 4);
+          ctx.lineTo(px - 6, py + 4);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(240,244,248,0.9)';
+          ctx.fillText(k.name, px, py + 17);
+        }
+      }
       // Country borders
       ctx.strokeStyle = zoom > 0.002 ? 'rgba(251, 191, 36, 0.55)' : 'rgba(251, 191, 36, 0.3)';
       ctx.lineWidth = zoom > 0.002 ? 1.4 : 0.8;
