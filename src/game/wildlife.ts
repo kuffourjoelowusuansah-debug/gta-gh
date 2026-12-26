@@ -339,6 +339,7 @@ interface SeaCreature {
   mesh: THREE.Object3D;
   spout?: THREE.Mesh;
   life: number;
+  up?: boolean;
 }
 
 const BIRD_DEFS: Record<Flock['kind'], { colors: { body: number; wing: number; beak: number; head?: number }; span: number; flap: number; glide: number }> = {
@@ -457,6 +458,26 @@ export class WildlifeSystem {
   }
 
   /** Per-frame: animal AI, flocks of birds and sea life near the player. */
+  /** Animals close enough to hear that have something to say, and birds passing over. */
+  near(x: number, z: number, reach: number): Animal[] {
+    return this.animals.filter((a) => !a.dead && !a.hidden && Math.abs(a.x - x) < reach && Math.abs(a.z - z) < reach);
+  }
+
+  flocksNear(x: number, z: number, reach: number): Array<{ kind: string; x: number; y: number; z: number }> {
+    return this.flocks.filter((f) => Math.hypot(f.cx - x, f.cz - z) < reach).map((f) => ({ kind: f.kind, x: f.cx, y: f.alt, z: f.cz }));
+  }
+
+  /** Called when a dolphin splashes back in or a whale blows. */
+  onSurface: ((at: { x: number; y: number; z: number }, big: boolean) => void) | null = null;
+
+  private surface(s: SeaCreature, now: boolean, y: number, big: boolean) {
+    if (now && !s.up) this.onSurface?.({ x: s.x, y, z: s.z }, big);
+    s.up = now;
+  }
+
+  /** Called when an animal is hit. */
+  onHurt: ((a: Animal) => void) | null = null;
+
   /** Called when an angry animal bites, gores or tramples the player. */
   onAttack: ((damage: number, a: Animal) => void) | null = null;
 
@@ -522,6 +543,7 @@ export class WildlifeSystem {
     const info = SPECIES[a.species];
     if (a.hp === undefined) a.hp = ANIMAL_HP[a.species] ?? Math.max(25, Math.round(info.height * 70));
     a.hp -= damage;
+    this.onHurt?.(a);
     if (a.hp <= 0) {
       a.dead = true;
       a.deadTimer = 0;
@@ -1000,6 +1022,7 @@ export class WildlifeSystem {
         const t = (s.phase % s.period) / s.period;
         const arc = t < 0.42 ? Math.sin((t / 0.42) * Math.PI) : -0.4 * Math.sin(((t - 0.42) / 0.58) * Math.PI);
         y = SEA_Y - 0.35 + arc * 1.8;
+        this.surface(s, t > 0.4 && t < 0.6, y, false);
         pitch = t < 0.42 ? -Math.cos((t / 0.42) * Math.PI) * 0.7 : 0.15;
       } else if (s.kind === 'whale') {
         const t = (s.phase % s.period) / s.period;
@@ -1007,6 +1030,7 @@ export class WildlifeSystem {
         pitch = Math.cos(t * Math.PI * 2) * 0.08;
         if (s.spout) {
           const on = t > 0.2 && t < 0.3;
+          this.surface(s, on, y, true);
           s.spout.visible = on;
           if (on) s.spout.scale.setScalar(0.4 + ((t - 0.2) / 0.1) * 0.8);
         }

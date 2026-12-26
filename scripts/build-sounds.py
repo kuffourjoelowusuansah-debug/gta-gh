@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds public/sounds and src/game/soundManifest.ts.
 
-  python3 scripts/build-sounds.py <FreeFirearmsSFXLibrary checkout> <game-sound-effects package> <folder with the car pack>
+  python3 scripts/build-sounds.py <FreeFirearmsSFXLibrary checkout> <game-sound-effects package> <folder with the car pack> <folder with the places and animals> <unzipped australwaves pack>
 
 Guns, footsteps, skids, crashes, planes and explosions are cut from public-domain (CC0) recordings, listed
 in public/sounds/CREDITS.md. Car, bike and boat engines are worked out here from the engine itself: when
@@ -200,8 +200,65 @@ ENGINES = {
 }
 
 
+def bed(name, path, start, seconds, curve=None, even=0.45):
+    """A stretch of a place as a loop: evened out, so no one car or bird gives away where it repeats."""
+    x = read(path)[int(start * SR):int((start + seconds) * SR)]
+    x = spectrum(x, curve or high(60))
+    env = np.sqrt(np.convolve(x[:, 0] ** 2, np.ones(SR) / SR, 'same')) + 1e-6
+    x = x * ((env / env.mean()) ** -even)[:, None]
+    x = seamless(x, 2.0)
+    x = x / np.sqrt((x ** 2).mean()) * 0.11
+    save_loop(name, np.tanh(x * 1.4) / 1.4, 80)
+
+
+def voice(name, path, start=0.0, longest=3.5, rate=1.0, curve=None, kbps=64):
+    """One animal, starting when it does and stopping soon after."""
+    x = read(path, rate=rate)[int(start * SR):]
+    x = spectrum(x, curve or high(90))
+    x = x[max(0, onset(x, 0.08) - int(0.01 * SR)):][:int(longest * SR)].copy()
+    env = np.abs(x).max(axis=1)
+    last = np.nonzero(env > env.max() * 0.04)[0][-1]
+    x = x[:last + int(0.05 * SR)]
+    n = min(len(x) // 3, int(0.25 * SR))
+    x[-n:] *= np.linspace(1, 0, n)[:, None]
+    save(name, punch(x, 1.4) * 0.8, kbps)
+
+
+def surroundings(snd, places, nature):
+    at = lambda p: os.path.join(places, p)
+    wild = lambda p: next(os.path.join(d, f) for d, _, fs in os.walk(nature) for f in sorted(fs) if p in f.lower() and f.lower().endswith(('.mp3', '.ogg', '.wav', '.flac')))
+    bed('bed-traffic', at('gatve_Varniu_2.ogg'), 5, 26)
+    bed('bed-people', snd('opengameart/crowd-1'), 0, 14.8, lambda f: high(150)(f) * low(5000)(f))
+    bed('bed-birds', wild(BEDS['birds']), 20, 24, high(300))
+    bed('bed-jungle', wild(BEDS['jungle']), 20, 24, high(120))
+    bed('bed-night', wild(BEDS['night']), 20, 24, high(150))
+    bed('bed-surf', wild(BEDS['surf']), 20, 28)
+    bed('bed-river', wild(BEDS['river']), 20, 18)
+    bed('bed-wind', snd('opengameart/wind-4'), 0, 14.8)
+    bed('bed-rain', snd('opengameart/rain-1'), 0, 14.8, high(220))
+
+    sfx, own = 'opengameart/', 'freesound/'
+    for name, takes in {
+        'cow': [sfx + 'cow-1'], 'sheep': [sfx + 'sheep-1', sfx + 'sheep-2', sfx + 'sheep-3'], 'horse': [sfx + 'horse-1'],
+        'pig': [own + 'pig-1', own + 'pig-2', own + 'pig-3', own + 'pig-4'], 'chicken': [own + 'chicken-1', own + 'chicken-2', own + 'chicken-3'],
+        'dog': [sfx + f'dog-{i}' for i in range(1, 6)], 'cat': [sfx + f'cat-{i}' for i in range(1, 4)], 'monkey': [own + 'monkey-1'],
+        'lion': [sfx + 'roar-1', sfx + 'roar-3'], 'wolf': [own + 'wolf_howl-1', own + 'wolf_howl-2'], 'owl': [own + 'owl-1', own + 'owl-3'],
+        'rooster': [own + 'rooster-1', own + 'rooster-3', own + 'rooster-5'], 'gull': [sfx + 'seagull-2', sfx + 'seagull-4', sfx + 'seagull-5'],
+        'crow': [sfx + 'crow-1'], 'duck': [own + 'duck-1'], 'horn': [sfx + 'car_horn-1'], 'splash': [sfx + 'ocean_wave-1', sfx + 'ocean_wave-4'],
+    }.items():
+        for i, p in enumerate(takes):
+            voice(f'{name}-{i + 1}', snd(p), longest=5 if name == 'wolf' else 3.5)
+    for i in (1, 2):
+        voice(f'bear-{i}', at(f'bear_0{i}.ogg'))
+        voice(f'camel-{i}', at(f'camel_0{i}.ogg'))
+
+
+# which recording in the australwaves pack makes each bed
+BEDS = {'birds': 'autumn_forest', 'jungle': 'guatemala', 'night': 'crickets_frogs', 'surf': 'ocean_surf', 'river': 'river_high'}
+
+
 def main():
-    guns, pack, cars = sys.argv[1:4]
+    guns, pack, cars, places, nature = sys.argv[1:6]
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
         if f.endswith('.mp3'):
@@ -298,6 +355,8 @@ def main():
     t = np.arange(n) / SR
     hum = sum(a * np.sin(2 * np.pi * h * t) for h, a in [(110, 1), (220, 0.5), (440, 0.25), (1320, 0.16), (2640, 0.05)])
     save_loop('engine-electric-1', (hum / np.abs(hum).max() * 0.4)[:, None])
+
+    surroundings(snd, places, nature)
 
     table = {}
     recorded = seamless(read(os.path.join(cars, 'car_engine_loop_2_0.ogg'))[int(0.1 * SR):-int(0.1 * SR)], 0.4)[:, 0]

@@ -498,6 +498,7 @@ export interface HudSnapshot {
   cameraFov: number;
   cameraSensitivity: number;
   masterVolume: number;
+  musicVolume: number;
   speedMph: number;
   gear: string;
   vehicleName: string | null;

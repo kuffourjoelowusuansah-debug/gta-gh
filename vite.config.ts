@@ -54,6 +54,8 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff2,bin,mp3}'],
+          // music is kept as it is heard (src/game/music.ts), not forced on every phone at install
+          globIgnores: ['**/node_modules/**/*', 'music/**'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
             {

@@ -1,4 +1,6 @@
 import { EngineVoice, SoundBank, type EngineKind, type SoundPlace } from './soundBank';
+import { Ambience, type Caller, type Surroundings } from './ambience';
+import { MusicPlayer, RADIO_STATIONS, type MusicMood } from './music';
 import { LOOP_START, SOUND_FILES } from './soundManifest';
 import type { WeaponId } from './types';
 
@@ -14,47 +16,6 @@ export interface NearbyEngine {
   speed: number;
 }
 
-interface RadioStationSpec {
-  name: string;
-  tempoMs: number;
-  bass: number[];
-  lead: number[];
-  percAccent: number;
-}
-
-const GHANA_STATIONS: RadioStationSpec[] = [
-  {
-    name: 'Joy 99.7 Accra FM',
-    tempoMs: 215,
-    bass: [110, 110, 146.83, 130.81, 98, 110, 164.81, 146.83],
-    lead: [440, 523.25, 659.25, 587.33, 523.25, 440, 587.33, 659.25],
-    percAccent: 240,
-  },
-  {
-    name: 'YFM 107.9 Afrobeats',
-    tempoMs: 185,
-    bass: [98, 98, 130.81, 110, 146.83, 130.81, 98, 123.47],
-    lead: [587.33, 659.25, 783.99, 659.25, 523.25, 587.33, 659.25, 493.88],
-    percAccent: 320,
-  },
-  {
-    name: 'Luv 99.5 Highlife',
-    tempoMs: 245,
-    bass: [130.81, 164.81, 196, 164.81, 146.83, 174.61, 196, 146.83],
-    lead: [523.25, 659.25, 783.99, 880, 783.99, 659.25, 587.33, 523.25],
-    percAccent: 195,
-  },
-  {
-    name: 'Savanna 94.3 Tamale',
-    tempoMs: 205,
-    bass: [110, 130.81, 110, 146.83, 164.81, 146.83, 130.81, 98],
-    lead: [440, 493.88, 587.33, 659.25, 739.99, 659.25, 587.33, 493.88],
-    percAccent: 275,
-  },
-];
-
-export const GHANA_STATION_NAMES = GHANA_STATIONS.map((s) => s.name);
-
 export class GhanaAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -69,11 +30,6 @@ export class GhanaAudioEngine {
   private ambientGain: GainNode | null = null;
   private ambientFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
-  private nextAmbientEventAt = 0;
-  /** 0 = silent / space, 1 = busy city street. Set by the engine every frame. */
-  public ambientLevel = 0;
-  /** 'city' | 'nature' | 'space' | 'air' : what the background bed sounds like. */
-  public ambientKind: 'city' | 'nature' | 'space' | 'air' = 'city';
   private bank: SoundBank | null = null;
   private engine: EngineVoice | null = null;
   private others: EngineVoice[] = [];
@@ -85,14 +41,34 @@ export class GhanaAudioEngine {
   public indoors = false;
   /** With no air, only what comes through the ground and the suit is heard. */
   public airless = false;
-  private radioTimer: number | null = null;
-  private radioStep = 0;
   public stationIdx = 0;
 
   public muted = false;
   public masterVolume = 0.72;
-  public radioOn = false;
-  public radioStation = GHANA_STATIONS[0].name;
+  public radioOn = true;
+  public musicVolume = 0.7;
+  public get radioStation() {
+    return RADIO_STATIONS[this.stationIdx].name;
+  }
+  private music: MusicPlayer | null = null;
+  private ambience: Ambience | null = null;
+  private ambienceAt = 0;
+  /** Where the player is and what is around, set by the game. */
+  public around: Surroundings = { city: 1, night: false, dawn: false, rain: 0, biome: 'temperate', shore: 0, river: 0, indoors: false, airless: false, height: 0, inCar: false, rush: 0 };
+  public callers: Caller[] = [];
+  /** A song started: its title, who made it, and the station if it is on the radio. */
+  public onSong: ((title: string, artist: string, station: string | null) => void) | null = null;
+
+  constructor() {
+    try {
+      const kept = JSON.parse(localStorage.getItem('ow.music') ?? '{}');
+      if (typeof kept.volume === 'number') this.musicVolume = Math.max(0, Math.min(1, kept.volume));
+      if (typeof kept.radio === 'boolean') this.radioOn = kept.radio;
+      if (RADIO_STATIONS[kept.station]) this.stationIdx = kept.station;
+    } catch {
+      // nothing saved
+    }
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -116,6 +92,10 @@ export class GhanaAudioEngine {
       this.bank = new SoundBank(this.ctx, this.masterGain);
       this.engine = new EngineVoice(this.bank);
       void this.bank.loadShots();
+      this.ambience = new Ambience(this.bank, this.masterGain, (at) => this.from(at));
+      this.music = new MusicPlayer(this.ctx, this.masterGain);
+      this.music.volume = this.musicVolume;
+      this.music.onSong = (title, artist, station) => this.onSong?.(title, artist, station);
       this.initContinuousNodes();
     }
     if (this.ctx.state === 'suspended') {
@@ -253,6 +233,7 @@ export class GhanaAudioEngine {
 
   public unlock() {
     this.ensureContext();
+    this.music?.bless();
   }
 
   public setMuted(m: boolean) {
@@ -270,12 +251,7 @@ export class GhanaAudioEngine {
   }
 
   public selectStation(idx: number) {
-    this.stationIdx = ((idx % GHANA_STATIONS.length) + GHANA_STATIONS.length) % GHANA_STATIONS.length;
-    this.radioStation = GHANA_STATIONS[this.stationIdx].name;
-    this.radioStep = 0;
-    if (this.radioOn) {
-      this.setRadio(false);
-    }
+    this.stationIdx = ((idx % RADIO_STATIONS.length) + RADIO_STATIONS.length) % RADIO_STATIONS.length;
     this.setRadio(true);
   }
 
@@ -285,70 +261,36 @@ export class GhanaAudioEngine {
 
   public setRadio(on: boolean) {
     this.radioOn = on;
-    if (this.radioTimer !== null) {
-      window.clearInterval(this.radioTimer);
-      this.radioTimer = null;
+    this.keepMusicSettings();
+  }
+
+  public setMusicVolume(vol: number) {
+    this.musicVolume = Math.max(0, Math.min(1, vol));
+    if (this.music) this.music.volume = this.musicVolume;
+    this.keepMusicSettings();
+  }
+
+  private keepMusicSettings() {
+    try {
+      localStorage.setItem('ow.music', JSON.stringify({ volume: this.musicVolume, radio: this.radioOn, station: this.stationIdx }));
+    } catch {
+      // private browsing: the choice lasts until the page closes
     }
-    if (on) {
-      this.ensureContext();
-      const station = GHANA_STATIONS[this.stationIdx];
-      this.radioStation = station.name;
-      this.radioTimer = window.setInterval(() => {
-        if (!this.radioOn || this.muted || !this.ctx || !this.masterGain) return;
-        if (this.ctx.state !== 'running') return;
-        const now = this.ctx.currentTime;
-        const idx = this.radioStep % station.bass.length;
+  }
 
-        // Warm Afrobeats / Highlife bassline
-        const bOsc = this.ctx.createOscillator();
-        const bGain = this.ctx.createGain();
-        const bFilter = this.ctx.createBiquadFilter();
-        bFilter.type = 'lowpass';
-        bFilter.frequency.value = 520;
-        bOsc.type = 'sawtooth';
-        bOsc.frequency.setValueAtTime(station.bass[idx], now);
-        bGain.gain.setValueAtTime(0.085, now);
-        bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
-        bOsc.connect(bFilter);
-        bFilter.connect(bGain);
-        bGain.connect(this.masterGain);
-        bOsc.start(now);
-        bOsc.stop(now + 0.21);
+  /** Pick the music for the moment. Called several times a second, in menus too. */
+  public updateMusic(mood: MusicMood, talking: boolean, behind: boolean) {
+    if (!this.music) return;
+    this.music.radioOn = this.radioOn;
+    this.music.station = this.stationIdx;
+    this.music.update(mood, talking, behind, this.muted || this.musicVolume === 0);
+  }
 
-        // Syncopated Highlife guitar/synth pluck on off-beats
-        if (this.radioStep % 2 === 0 || this.radioStep % 8 === 3) {
-          const lOsc = this.ctx.createOscillator();
-          const lGain = this.ctx.createGain();
-          lOsc.type = 'triangle';
-          lOsc.frequency.setValueAtTime(station.lead[idx], now);
-          lGain.gain.setValueAtTime(0.052, now);
-          lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-          lOsc.connect(lGain);
-          lGain.connect(this.masterGain);
-          lOsc.start(now);
-          lOsc.stop(now + 0.3);
-        }
-
-        // Talking-drum / shaker percussive hit on steps 0, 3, 6
-        const stepMod = this.radioStep % 8;
-        if (stepMod === 0 || stepMod === 3 || stepMod === 6) {
-          const dOsc = this.ctx.createOscillator();
-          const dGain = this.ctx.createGain();
-          dOsc.type = 'sine';
-          const pitch = stepMod === 0 ? 115 : station.percAccent;
-          dOsc.frequency.setValueAtTime(pitch, now);
-          dOsc.frequency.exponentialRampToValueAtTime(52, now + 0.08);
-          dGain.gain.setValueAtTime(stepMod === 0 ? 0.12 : 0.06, now);
-          dGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-          dOsc.connect(dGain);
-          dGain.connect(this.masterGain);
-          dOsc.start(now);
-          dOsc.stop(now + 0.1);
-        }
-
-        this.radioStep++;
-      }, station.tempoMs);
-    }
+  /** The game went out of sight (or came back). */
+  public setHidden(hidden: boolean) {
+    this.music?.setHidden(hidden);
+    if (hidden) this.ctx?.suspend().catch(() => {});
+    else this.ctx?.resume().catch(() => {});
   }
 
   public updateContinuous(
@@ -378,6 +320,7 @@ export class GhanaAudioEngine {
     if (paused || this.muted) {
       this.engine?.hush();
       for (const v of this.others) v.hush();
+      this.ambience?.hush();
       this.skid?.gain.gain.setTargetAtTime(0, now, 0.06);
       this.engineGain.gain.setTargetAtTime(0, now, 0.06);
       this.screechGain.gain.setTargetAtTime(0, now, 0.06);
@@ -486,86 +429,35 @@ export class GhanaAudioEngine {
 
   private updateAmbient(now: number, speedRatio: number) {
     if (!this.ctx || !this.ambientGain || !this.ambientFilter || !this.windGain) return;
-    const lvl = Math.max(0, Math.min(1, this.ambientLevel));
-    const kind = this.ambientKind;
-    const bedVol = kind === 'space' ? 0 : kind === 'air' ? 0.05 : kind === 'nature' ? 0.05 + lvl * 0.04 : 0.04 + lvl * 0.09;
-    this.ambientGain.gain.setTargetAtTime(bedVol, now, 0.6);
-    this.ambientFilter.frequency.setTargetAtTime(kind === 'nature' ? 900 : kind === 'air' ? 1400 : 420, now, 0.5);
-    const wind = kind === 'space' ? 0 : kind === 'air' ? 0.05 + speedRatio * 0.07 : speedRatio * speedRatio * 0.05;
+    const flying = !this.around.airless && this.around.height > 60;
+    this.ambientGain.gain.setTargetAtTime(flying ? 0.05 : 0, now, 0.6);
+    this.ambientFilter.frequency.setTargetAtTime(1400, now, 0.5);
+    const wind = this.around.airless ? 0 : flying ? 0.05 + speedRatio * 0.07 : speedRatio * speedRatio * 0.05;
     this.windGain.gain.setTargetAtTime(wind, now, 0.3);
-
-    // Occasional one-shots: distant horns and voices in town, birds in the countryside
-    if (now < this.nextAmbientEventAt || kind === 'space' || kind === 'air') return;
-    this.nextAmbientEventAt = now + 2.5 + Math.random() * (kind === 'city' ? 5 - lvl * 3 : 6);
-    if (kind === 'city' && lvl > 0.25) {
-      if (Math.random() < 0.6) this.playDistantHorn();
-      else this.playBirdChirp(0.4);
-    } else {
-      this.playBirdChirp(1);
-    }
+    if (now < this.ambienceAt) return;
+    this.ambienceAt = now + 0.2;
+    this.ambience?.update(this.around, this.callers);
   }
 
-  private playDistantHorn() {
-    const ctx = this.ctx;
-    if (!ctx || !this.masterGain) return;
-    const now = ctx.currentTime;
-    const f = 330 + Math.random() * 160;
-    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (pan) pan.pan.value = Math.random() * 1.6 - 0.8;
-    const g = ctx.createGain();
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 1100;
-    const beeps = Math.random() < 0.5 ? 1 : 2;
-    for (let b = 0; b < beeps; b++) {
-      const t = now + b * 0.22;
-      for (const mul of [1, 1.26]) {
-        const o = ctx.createOscillator();
-        o.type = 'square';
-        o.frequency.value = f * mul;
-        o.connect(lp);
-        o.start(t);
-        o.stop(t + 0.16);
-      }
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.018, t + 0.02);
-      g.gain.setTargetAtTime(0, t + 0.13, 0.03);
-    }
-    lp.connect(g);
-    if (pan) {
-      g.connect(pan);
-      pan.connect(this.masterGain);
-    } else g.connect(this.masterGain);
+  /** An animal that is hurt or angry. */
+  public playAnimal(c: Caller) {
+    if (!this.airless && !this.muted) this.ambience?.call(c, 1.4);
   }
 
-  private playBirdChirp(vol: number) {
-    const ctx = this.ctx;
-    if (!ctx || !this.masterGain) return;
-    const now = ctx.currentTime;
-    const notes = 2 + Math.floor(Math.random() * 4);
-    const base = 2200 + Math.random() * 1600;
-    const g = ctx.createGain();
-    g.gain.value = 0;
-    g.connect(this.masterGain);
-    for (let i = 0; i < notes; i++) {
-      const t = now + i * (0.09 + Math.random() * 0.06);
-      const o = ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(base, t);
-      o.frequency.exponentialRampToValueAtTime(base * (1.3 + Math.random() * 0.4), t + 0.06);
-      o.connect(g);
-      o.start(t);
-      o.stop(t + 0.08);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.02 * vol, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
-    }
+  public playBird(kind: string, at: SoundPlace) {
+    if (!this.airless && !this.indoors && !this.muted) this.ambience?.bird(kind, at);
+  }
+
+  /** A whale or dolphin breaking the surface. */
+  public playSplashAt(at: SoundPlace, big: boolean) {
+    if (!this.airless && !this.muted) this.playNearFar('splash', 2, 40, big ? 0.7 : 0.35, at, big ? 0.75 : 1.2);
   }
 
   /** Short brass fanfare for MISSION PASSED. */
   public playMissionPassed() {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
+    if (this.musicVolume > 0) this.music?.sting('passed');
     const now = ctx.currentTime;
     const seq: [number, number, number][] = [
       [392, 0, 0.16],
@@ -1079,6 +971,13 @@ export class GhanaAudioEngine {
     if (!this.ensureContext() || this.muted || this.airless) return;
     if (!this.bank?.play('door-open', { gain: 0.5 })) return this.playDoorSlam();
     this.bank.play('door-close', { gain: 0.75, delay: 0.24 });
+  }
+
+  /** A parachute catching the air. */
+  public playCanopy() {
+    if (!this.ensureContext() || this.muted) return;
+    this.bank?.play('step-grass-1', { gain: 1.2, rate: 0.45 });
+    this.bank?.play('step-sand-2', { gain: 1, rate: 0.4, delay: 0.12 });
   }
 
   public playDoorSlam() {

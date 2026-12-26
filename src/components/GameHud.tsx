@@ -617,6 +617,11 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </HudButton>
               </>
             )}
+            {touch && hud.radioOn && hud.mode === 'driving' && (
+              <HudButton label={`Next station (now ${hud.radioStation})`} onClick={onCycleRadioStation}>
+                <Radio className="w-5 h-5" />
+              </HudButton>
+            )}
             <HudButton label="Change camera (C)" onClick={onCycleCamera}>
               <Camera className="w-5 h-5" />
             </HudButton>

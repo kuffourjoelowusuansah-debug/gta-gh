@@ -54,7 +54,7 @@ export class SoundBank {
 
   /** Everything that must play the instant something happens. */
   async loadShots() {
-    const names = Object.keys(SOUND_FILES).filter((n) => !n.startsWith('engine-'));
+    const names = Object.keys(SOUND_FILES).filter((n) => !/^(engine|bed)-/.test(n));
     for (let i = 0; i < names.length; i += 6) await Promise.all(names.slice(i, i + 6).map((n) => this.load(n)));
   }
 

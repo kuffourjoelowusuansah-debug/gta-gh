@@ -9,7 +9,7 @@ import type { TouchModePref } from './GameHud';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { Choice, Meter, money, placeName, SignArrow, Switch, WeaponIcon, Medal } from './ui';
 import { SearchInput } from './SearchInput';
-import { GHANA_STATION_NAMES } from '../game/audio';
+import { RADIO_STATIONS, SONG_COUNT, saveAllSongs, songsSaved } from '../game/music';
 import { CHARACTER_ORDER, CHARACTER_PROFILES, TOTAL_POLICE_CAMPAIGN_LEVELS } from '../game/storyData';
 import { getCampaignMission } from '../game/campaign';
 import { loadProgress } from '../game/progress';
@@ -62,6 +62,7 @@ interface GameMenuHubProps {
   onSetCameraSensitivity: (sens: number) => void;
   onCycleTime: (tod?: TimeOfDay) => void;
   onSetMasterVolume: (vol: number) => void;
+  onSetMusicVolume: (vol: number) => void;
   onToggleMute: () => void;
   onToggleRadio: () => void;
   onSelectRadioStation: (idx: number) => void;
@@ -209,6 +210,32 @@ const Setting: React.FC<{ title: string; note?: string; children: React.ReactNod
   </section>
 );
 
+/** Songs are kept as you hear them; this fetches the rest so they all play with no connection. */
+const SaveMusic: React.FC = () => {
+  const [saved, setSaved] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    void songsSaved().then(setSaved);
+  }, []);
+  const done = saved !== null && saved >= SONG_COUNT;
+  const save = async () => {
+    setBusy(true);
+    setFailed(false);
+    const n = await saveAllSongs(setSaved);
+    setBusy(false);
+    setFailed(n < SONG_COUNT);
+  };
+  return (
+    <Setting title="Music without internet" note={done ? 'Every song is saved on this device.' : 'Songs are saved as you hear them. Saving them all uses 37 MB of data.'}>
+      <button type="button" className="opt" disabled={busy || done} onClick={save}>
+        {done ? 'All saved' : busy ? `Saving ${saved ?? 0} of ${SONG_COUNT}` : 'Save all music'}
+      </button>
+      {failed && <p className="text-sm text-coral mt-1.5">Some songs did not download. Check your connection and save again.</p>}
+    </Setting>
+  );
+};
+
 const Slider: React.FC<{ label: string; value: number; min: number; max: number; step: number; unit: string; onChange: (v: number) => void }> = ({
   label,
   value,
@@ -265,6 +292,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onSetCameraFov,
   onSetCameraSensitivity,
   onSetMasterVolume,
+  onSetMusicVolume,
   onToggleMute,
   onToggleRadio,
   onSelectRadioStation,
@@ -981,6 +1009,9 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     <Setting title="Volume">
                       <Slider label="Volume" value={Math.round(hud.masterVolume * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => onSetMasterVolume(v / 100)} />
                     </Setting>
+                    <Setting title="Music">
+                      <Slider label="Music" value={Math.round(hud.musicVolume * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => onSetMusicVolume(v / 100)} />
+                    </Setting>
                     <Setting title="Sound">
                       <Switch on={!hud.muted} onChange={onToggleMute} label="Sound" />
                     </Setting>
@@ -989,13 +1020,15 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     </Setting>
                     <Setting title="Station">
                       <div className="grid grid-cols-2 gap-1.5">
-                        {GHANA_STATION_NAMES.map((name, i) => (
+                        {RADIO_STATIONS.map(({ name, about }, i) => (
                           <button key={name} type="button" className="opt" data-on={hud.radioStationIdx === i} onClick={() => onSelectRadioStation(i)}>
                             {name}
+                            <span className="block text-sm font-medium opacity-75">{about}</span>
                           </button>
                         ))}
                       </div>
                     </Setting>
+                    <SaveMusic />
                   </>
                 )}
                 {settingsTab === 'career' && (

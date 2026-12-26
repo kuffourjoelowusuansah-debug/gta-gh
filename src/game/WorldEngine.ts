@@ -7,6 +7,8 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GhanaAudioEngine, type NearbyEngine, type StepGround } from './audio';
 import { ENGINE_OF } from './soundBank';
+import type { MusicMood } from './music';
+import { canCall } from './ambience';
 import { setKenteRegion } from './bodyShader';
 import { TerrainRings } from './terrainRings';
 import { TouchWheel } from './touchWheel';
@@ -143,7 +145,7 @@ import {
   WORLD_BOUNDS,
   WORLD_CITIES,
 } from './worldLogic';
-import { CITY_FOOTPRINT_HALF, CORE_WORLD_BOXES, EARTH_LANDMASSES, GEO_CITIES, HOME_REGION_BOX, landFactorAt, relocateCorePoint, toCoreSource, worldToGeo } from './earthGeo';
+import { CITY_FOOTPRINT_HALF, CORE_WORLD_BOXES, EARTH_LANDMASSES, continentFactorAt, riverFactorAt, GEO_CITIES, HOME_REGION_BOX, landFactorAt, relocateCorePoint, toCoreSource, worldToGeo } from './earthGeo';
 import {
   createSpaceScene,
   EARTH_LANDING_LATLON,
@@ -611,6 +613,7 @@ const _issSun = new THREE.Vector3(0.55, 0.62, -0.56);
 const _railMat = new THREE.MeshStandardMaterial({ color: 0xc3c9cf, metalness: 0.6, roughness: 0.4 });
 const _pierMat = new THREE.MeshStandardMaterial({ color: 0x9b9a94, roughness: 0.9 });
 
+const FIGHTS = new Set(['fight', 'defend', 'survive', 'destroy', 'eliminate', 'chase', 'race']);
 const hasDoors = (v?: VehicleState | null) => Boolean(v && !v.spec.isMotorcycle && !v.spec.isWatercraft && v.spec.spacecraftRole !== 'rover');
 
 export class GhanaWorldEngine {
@@ -1337,7 +1340,17 @@ export class GhanaWorldEngine {
     this.worldGroup.add(this.borderScenery.group);
     this.airportScenery = new AirportScenery();
     this.worldGroup.add(this.airportScenery.group);
+    this.audio.onSong = (title, artist, station) => {
+      const free = this.stuntBannerTimer < 0.4 || !this.stuntBanner || this.stuntBanner === this.songBanner;
+      if (!station || !free) return;
+      this.songBanner = `${station}: ${title} by ${artist}`;
+      this.stuntBanner = this.songBanner;
+      this.stuntBannerTimer = 3;
+    };
+    this.countryside.wildlife.onHurt = (a) => this.audio.playAnimal(a);
+    this.countryside.wildlife.onSurface = (at, big) => this.audio.playSplashAt(at, big);
     this.countryside.wildlife.onAttack = (dmg, a) => {
+      this.audio.playAnimal(a);
       if (this.realm !== 'earth' || this.phase !== 'playing') return;
       if (this.mount) return this.applyMountDamage(dmg);
       if (this.player.drivenVehicleId) return;
@@ -5236,6 +5249,95 @@ export class GhanaWorldEngine {
   }
 
   /** Put the player's ears where they are standing, facing the way the camera looks. */
+  private listenTimer = 0;
+  private birdTimer = 0;
+
+  /** What there is to hear here: street or countryside, time, weather, sea, and the animals close by. */
+  private listenAround(dt: number, car: VehicleState | null) {
+    const s = this.audio.around;
+    const onEarth = this.realm === 'earth';
+    s.airless = !onEarth;
+    s.indoors = Boolean(this.activeInterior);
+    s.inCar = Boolean(car && !car.spec.isMotorcycle && !car.spec.isWatercraft);
+    s.rush = car ? Math.min(1, Math.abs(car.speed) / car.spec.maxSpeed) : 0;
+    this.listenTimer -= dt;
+    if (!onEarth || this.listenTimer > 0) return;
+    this.listenTimer = 0.5;
+    const { x, y, z } = this.player;
+    s.city = THREE.MathUtils.clamp(1.15 - this.ambientCityDist / 900, 0, 1);
+    s.night = this.timeOfDay === 'night';
+    s.dawn = this.timeOfDay === 'dawn';
+    s.rain = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.6 : 0;
+    const g = worldToGeo(x, z);
+    s.biome = biomeAt(g.lat, g.lon);
+    s.height = Math.max(0, (car ? car.y : y) - Math.max(0, this.activeGroundY(x, z)));
+    let wet = 0;
+    let bank = 1;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = i % 2 ? 45 : 110;
+      if (continentFactorAt(x + Math.sin(a) * r, z + Math.cos(a) * r) < 0.45) wet += i % 2 ? 0.2 : 0.1;
+      if (i % 2) bank = Math.min(bank, riverFactorAt(x + Math.sin(a) * 25, z + Math.cos(a) * 25));
+    }
+    s.shore = Math.min(1, wet);
+    s.river = 1 - Math.min(bank, riverFactorAt(x, z));
+    const life = this.countryside?.wildlife;
+    this.audio.callers = life && !s.indoors ? life.near(x, z, 65).filter((a) => canCall(a.species)) : [];
+    this.birdTimer -= 0.5;
+    if (life && this.birdTimer <= 0) {
+      this.birdTimer = 2 + Math.random() * 5;
+      const f = life.flocksNear(x, z, 130);
+      if (f.length) this.audio.playBird(f[0].kind, f[Math.floor(Math.random() * f.length)]);
+    }
+  }
+
+  private songBanner = '';
+  private musicTimer = 0;
+  private chaseUntil = 0;
+  private strollSec = 0;
+
+  /** The right music for this moment. Runs in menus too. */
+  private scoreTheMoment(dt: number) {
+    this.musicTimer -= dt;
+    if (this.musicTimer > 0) return;
+    this.musicTimer = 0.2;
+    const behind = this.phase !== 'playing' && this.phase !== 'title';
+    this.audio.updateMusic(this.musicMood(), this.phase === 'playing' && Boolean(this.missionDialogue), behind || this.mapOpen);
+  }
+
+  private musicMood(): MusicMood {
+    if (this.phase === 'title') return 'theme';
+    if (this.phase === 'gameover') return 'none';
+    if (this.spaceTrip || this.realm !== 'earth') return 'space';
+    if (this.airTrip) return 'sky';
+    if (this.player.wantedLevel >= 2) this.chaseUntil = this.elapsedSec + 6;
+    if (this.elapsedSec < this.chaseUntil && this.player.wantedLevel > 0) return 'chase';
+    const step = this.currentStep();
+    if (step && FIGHTS.has(step.kind) && !this.activeInterior) {
+      const t = this.currentStepTarget();
+      if (t && Math.hypot(t.x - this.player.x, t.z - this.player.z) < 260) return 'battle';
+    }
+    const car = this.player.drivenVehicleId ? this.vehicles.find((v) => v.id === this.player.drivenVehicleId) : null;
+    if (car?.spec.isAircraft) return this.audio.around.height > 25 ? 'sky' : 'none';
+    if (car) return this.audio.radioOn ? 'radio' : 'none';
+    // out in the country on foot: a piece of music now and then, and nature the rest of the time
+    if (this.audio.around.city > 0.1 || this.activeInterior) {
+      this.strollSec = 0;
+      return 'none';
+    }
+    this.strollSec += 0.2;
+    const t = this.strollSec % 330;
+    return t > 20 && t < 168 ? 'wild' : 'none';
+  }
+
+  private readonly handleHidden = () => this.audio.setHidden(document.hidden);
+  /** The first touch or key press anywhere is what lets a browser play the menu music. */
+  private readonly wakeAudio = () => {
+    this.audio.unlock();
+    window.removeEventListener('pointerup', this.wakeAudio);
+    window.removeEventListener('keydown', this.wakeAudio);
+  };
+
   private placeEar() {
     const ear = this.audio.ear;
     ear.x = this.player.x;
@@ -5623,6 +5725,11 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  public setMusicVolume(vol: number) {
+    this.audio.setMusicVolume(vol);
+    this.emitHud();
+  }
+
   public setMasterVolume(vol: number) {
     this.audio.setVolume(vol);
     this.emitHud();
@@ -5630,8 +5737,6 @@ export class GhanaWorldEngine {
 
   public selectRadioStation(idx: number) {
     this.audio.selectStation(idx);
-    this.stuntBanner = `RADIO: ${this.audio.radioStation.toUpperCase()}`;
-    this.stuntBannerTimer = 2.0;
     this.emitHud();
   }
 
@@ -5658,8 +5763,6 @@ export class GhanaWorldEngine {
 
   public cycleRadioStation() {
     this.audio.cycleStation();
-    this.stuntBanner = `RADIO: ${this.audio.radioStation.toUpperCase()}`;
-    this.stuntBannerTimer = 2.0;
     this.emitHud();
   }
 
@@ -6549,7 +6652,8 @@ export class GhanaWorldEngine {
     g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), new THREE.LineBasicMaterial({ color: 0xdddddd })));
     this.worldGroup.add(g);
     this.parachute = g;
-    this.audio.playDoorSlam();
+    this.player.grounded = false; // walked off a cliff: in the air now, or it would fold again at once
+    this.audio.playCanopy();
   }
 
   private closeParachute() {
@@ -6691,6 +6795,9 @@ export class GhanaWorldEngine {
     window.addEventListener('blur', this.handleBlur);
     document.addEventListener('visibilitychange', this.handleBlur);
     window.addEventListener('pagehide', this.saveNow);
+    document.addEventListener('visibilitychange', this.handleHidden);
+    window.addEventListener('pointerup', this.wakeAudio);
+    window.addEventListener('keydown', this.wakeAudio);
     document.addEventListener('visibilitychange', this.saveNow);
 
     const dom = this.renderer.domElement;
@@ -7881,6 +7988,7 @@ export class GhanaWorldEngine {
       this.stepActiveInterior(dt);
       // Keep audio quiet indoors (no street sirens/engine)
       this.placeEar();
+      this.listenAround(dt, null);
       this.audio.updateContinuous(false, 0, false, 0, false, this.elapsedSec);
       return;
     }
@@ -8324,13 +8432,9 @@ export class GhanaWorldEngine {
         setKenteRegion(this.realm === 'earth' && here === 'west-africa');
         setSpeechCulture(here);
       }
-      const nearCity = this.ambientCityDist;
-      const airborne = Boolean(activeDriven?.spec.isAircraft) && this.player.airtime > 0.5;
-      this.audio.ambientKind =
-        this.realm !== 'earth' ? 'space' : airborne ? 'air' : nearCity < 900 ? 'city' : 'nature';
-      this.audio.ambientLevel = THREE.MathUtils.clamp(1 - nearCity / 900, 0, 1);
     }
     this.placeEar();
+    this.listenAround(dt, activeDriven ?? null);
     this.audio.updateContinuous(
       Boolean(activeDriven),
       speedRatio,
@@ -11497,6 +11601,7 @@ export class GhanaWorldEngine {
       radioStation: this.audio.radioStation,
       radioStationIdx: this.audio.stationIdx,
       masterVolume: this.audio.masterVolume,
+      musicVolume: this.audio.musicVolume,
       muted: this.audio.muted,
       stuntBanner: this.stuntBanner,
       gamepad: {
@@ -11699,6 +11804,7 @@ export class GhanaWorldEngine {
     const rawDt = (now - this.lastTimeMs) * 0.001;
     this.lastTimeMs = now;
     this.adaptResolution(rawDt);
+    this.scoreTheMoment(rawDt);
     if (this.phase === 'playing') {
       this.autosaveTimer += rawDt;
       if (this.autosaveTimer > 4) {
@@ -11929,6 +12035,9 @@ export class GhanaWorldEngine {
     document.removeEventListener('visibilitychange', this.handleBlur);
     window.removeEventListener('pagehide', this.saveNow);
     document.removeEventListener('visibilitychange', this.saveNow);
+    document.removeEventListener('visibilitychange', this.handleHidden);
+    window.removeEventListener('pointerup', this.wakeAudio);
+    window.removeEventListener('keydown', this.wakeAudio);
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
     this.renderer.domElement.removeEventListener('wheel', this.handleWheel);

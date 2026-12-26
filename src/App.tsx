@@ -86,10 +86,11 @@ const INITIAL_HUD: HudSnapshot = {
   wantedCooldown: 0,
   postcardsFound: 0,
   postcardsTotal: 12,
-  radioOn: false,
-  radioStation: 'Joy 99.7 Accra FM',
+  radioOn: true,
+  radioStation: 'Coast Road',
   radioStationIdx: 0,
   masterVolume: 0.72,
+  musicVolume: 0.7,
   muted: false,
   stuntBanner: null,
   targetHud: null,
@@ -538,6 +539,7 @@ export default function App() {
           onSetCameraSensitivity={(s) => engineRef.current?.setCameraSensitivity(s)}
           onCycleTime={handleCycleTime}
           onSetMasterVolume={(v) => engineRef.current?.setMasterVolume(v)}
+          onSetMusicVolume={(v) => engineRef.current?.setMusicVolume(v)}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onToggleRadio={() => engineRef.current?.toggleRadio()}
           onSelectRadioStation={(idx) => engineRef.current?.selectRadioStation(idx)}
