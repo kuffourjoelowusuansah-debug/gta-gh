@@ -213,6 +213,8 @@ const _s1 = new THREE.Vector3();
 const _eul = new THREE.Euler();
 const _hsl = { h: 0, s: 0, l: 0 };
 
+const NOTHING = new THREE.BufferGeometry();
+
 function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const existing = (rig as CharacterRig & { realBody?: RealisticBody }).realBody;
   if (existing || opts.skip?.()) return;
@@ -501,6 +503,25 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     else for (const { b, parent } of loose) if (parent) parent.add(b);
   };
   stowBlocks(true);
+  // Only the player can turn into an alien, which still wears the old body. Everyone else's is thrown away for good.
+  if (detail === 'lo') {
+    const joints = new Set<THREE.Object3D>([
+      rig.hips, rig.torso, rig.headGroup, rig.leftLeg, rig.rightLeg, rig.leftShin, rig.rightShin,
+      rig.leftArm, rig.rightArm, rig.leftForearm, rig.rightForearm, rig.weaponGroup,
+    ]);
+    for (const j of [...joints]) for (let o = j.parent; o && o !== rig.group; o = o.parent) joints.add(o);
+    const scrap = blocks.filter((b) => !joints.has(b));
+    for (const j of joints) {
+      if (j === rig.weaponGroup) continue;
+      for (const c of [...j.children]) if (!joints.has(c)) c.removeFromParent();
+    }
+    for (const b of scrap) {
+      b.removeFromParent();
+      (b as THREE.Mesh).geometry = NOTHING;
+    }
+    blocks.length = 0;
+    loose.length = 0;
+  }
   mesh.children.length = 0; // the root bone keeps the mesh as its parent
   const moveBones = () => {
     mesh.updateMatrixWorld(true);

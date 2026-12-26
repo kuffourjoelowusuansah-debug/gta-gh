@@ -616,6 +616,12 @@ const _pierMat = new THREE.MeshStandardMaterial({ color: 0x9b9a94, roughness: 0.
 const FIGHTS = new Set(['fight', 'defend', 'survive', 'destroy', 'eliminate', 'chase', 'race']);
 const hasDoors = (v?: VehicleState | null) => Boolean(v && !v.spec.isMotorcycle && !v.spec.isWatercraft && v.spec.spacecraftRole !== 'rover');
 
+function nearestCityName(x: number, z: number): string {
+  let best = WORLD_CITIES[0];
+  for (const c of WORLD_CITIES) if (Math.hypot(c.x - x, c.z - z) < Math.hypot(best.x - x, best.z - z)) best = c;
+  return best.name;
+}
+
 export class GhanaWorldEngine {
   private container: HTMLElement;
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -713,7 +719,7 @@ export class GhanaWorldEngine {
   private savedEarthPlayer = { x: 8.5, y: 0.14, z: 6.5, heading: -0.4 };
 
   private issGroup = new THREE.Group();
-  private issStage!: IssStage;
+  private issStage: IssStage | null = null;
   /** Outside the station on a spacewalk. */
   private eva = false;
   private drift = new THREE.Vector3();
@@ -1155,6 +1161,7 @@ export class GhanaWorldEngine {
     this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.glLost = true;
+      this.renderer.domElement.style.visibility = 'hidden'; // some phones show a dead picture as plain white
       this.saveNow();
       window.setTimeout(() => {
         if (this.glLost && !this.disposed && !document.hidden) window.location.reload();
@@ -1162,7 +1169,11 @@ export class GhanaWorldEngine {
     });
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.glLost = false;
+      this.renderer.domElement.style.visibility = '';
       this.lightEnvironment();
+      // the countryside only lived on the graphics card, so it is planted again
+      this.countryside?.clear();
+      if (this.realm === 'earth') this.countryside?.fill(this.player.x, this.player.z);
       this.lastTimeMs = performance.now();
       this.renderer.shadowMap.needsUpdate = true;
     });
@@ -3155,6 +3166,11 @@ export class GhanaWorldEngine {
       this.peds = this.earthPeds;
       this.enterableMinimapCache = this.earthEnterableMinimapCache;
     } else if (targetRealm === 'iss') {
+      // built on the first visit: it is a big model, and most of the time nobody is there
+      if (!this.issStage) {
+        this.issStage = createIssStage(this.textures.earthSurfaceMap, _issSun);
+        this.issGroup.add(this.issStage.group);
+      }
       this.buildings = this.issBuildings;
       this.props = [];
       this.spatialIndex = this.issSpatialIndex;
@@ -4135,8 +4151,6 @@ export class GhanaWorldEngine {
   private buildIssWorld() {
     this.issGroup.visible = false;
     this.scene.add(this.issGroup);
-    this.issStage = createIssStage(this.textures.earthSurfaceMap, _issSun);
-    this.issGroup.add(this.issStage.group);
     this.issBuildings = createIssBuildings();
     this.issSpatialIndex = buildSpatialIndex(this.issBuildings, []);
 
@@ -11956,7 +11970,7 @@ export class GhanaWorldEngine {
     }
   };
 
-  private saveNow = () => {
+  private saveNow = (e?: Event) => {
     if (this.phase === 'title') {
       clearResume();
       return;
@@ -11982,6 +11996,10 @@ export class GhanaWorldEngine {
       x: v ? v.x : this.player.x,
       z: v ? v.z : this.player.z,
       heading: v ? v.heading : this.player.heading,
+      away: document.hidden || e?.type === 'pagehide',
+      noPicture: this.glLost,
+      place: this.realm === 'moon' ? 'the Moon' : this.realm === 'iss' ? 'the space station' : nearestCityName(this.player.x, this.player.z),
+      minutes: Math.round(performance.now() / 60000),
     });
   };
 

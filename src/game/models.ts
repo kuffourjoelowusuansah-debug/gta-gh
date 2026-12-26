@@ -1410,41 +1410,47 @@ export function createCharacterMesh(
   weaponGroup.position.set(0, -0.25, 0.02);
   weaponGroup.rotation.x = Math.PI * 0.48;
 
-  const guns = gunTemplates();
-  const pistolMesh = guns.pistol.clone();
-  const smgMesh = guns.smg.clone();
-  const shotgunMesh = guns.shotgun.clone();
-  const rifleMesh = guns.rifle.clone();
+  // made when first drawn from the holster: most people never carry any of them
+  const held: Partial<Record<WeaponId, THREE.Object3D>> = {};
+  const makeBomb = () => {
+    const bombMesh = new THREE.Group();
+    const c4Block = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.16, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 }),
+    );
+    c4Block.position.set(0, 0.04, 0.12);
+    const c4Strap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.13, 0.04, 0.23),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 }),
+    );
+    c4Strap.position.set(0, 0.04, 0.12);
+    const timerLed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.04, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.8 }),
+    );
+    timerLed.position.set(0, 0.13, 0.12);
+    bombMesh.add(c4Block, c4Strap, timerLed);
+    return bombMesh;
+  };
+  const makeHeld = (weapon: WeaponId): THREE.Object3D | null => {
+    if (weapon === 'bomb') return makeBomb();
+    if (weapon === 'pistol' || weapon === 'smg' || weapon === 'shotgun' || weapon === 'rifle') return gunTemplates()[weapon].clone();
+    return null;
+  };
 
-  const bombMesh = new THREE.Group();
-  const c4Block = new THREE.Mesh(
-    new THREE.BoxGeometry(0.12, 0.16, 0.22),
-    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 }),
-  );
-  c4Block.position.set(0, 0.04, 0.12);
-  const c4Strap = new THREE.Mesh(
-    new THREE.BoxGeometry(0.13, 0.04, 0.23),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 }),
-  );
-  c4Strap.position.set(0, 0.04, 0.12);
-  const timerLed = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.04, 0.06),
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.8 }),
-  );
-  timerLed.position.set(0, 0.13, 0.12);
-  bombMesh.add(c4Block, c4Strap, timerLed);
-
-  weaponGroup.add(pistolMesh, smgMesh, shotgunMesh, rifleMesh, bombMesh);
   rightA.forearmPivot.add(weaponGroup);
 
   const rigHolder: { rig: CharacterRig | null } = { rig: null };
   const setWeapon = (weapon: WeaponId) => {
     if (rigHolder.rig) rigHolder.rig.heldWeapon = weapon;
-    pistolMesh.visible = weapon === 'pistol';
-    smgMesh.visible = weapon === 'smg';
-    shotgunMesh.visible = weapon === 'shotgun';
-    rifleMesh.visible = weapon === 'rifle';
-    bombMesh.visible = weapon === 'bomb';
+    if (!held[weapon]) {
+      const m = makeHeld(weapon);
+      if (m) {
+        held[weapon] = m;
+        weaponGroup.add(m);
+      }
+    }
+    for (const k in held) held[k as WeaponId]!.visible = k === weapon;
   };
   setWeapon('fists');
 

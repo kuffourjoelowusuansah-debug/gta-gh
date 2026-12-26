@@ -141,6 +141,41 @@ export interface ResumePoint {
   x: number;
   z: number;
   heading: number;
+  /** The player had already left the game, so being closed after this is nothing out of the ordinary. */
+  away?: boolean;
+  /** The phone had taken the graphics away. */
+  noPicture?: boolean;
+  place?: string;
+  /** Minutes since the game was opened. */
+  minutes?: number;
+}
+
+/** A time the game was cut off in the middle of play. */
+export interface SuddenStop {
+  at: number;
+  place: string;
+  minutes: number;
+  noPicture: boolean;
+}
+
+const STOPS = 'ow.stops.v1';
+
+export function suddenStops(): SuddenStop[] {
+  try {
+    const list = JSON.parse(storage()?.getItem(STOPS) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function noteStop(r: ResumePoint) {
+  try {
+    const stop: SuddenStop = { at: r.at, place: r.place ?? '', minutes: r.minutes ?? 0, noPicture: Boolean(r.noPicture) };
+    storage()?.setItem(STOPS, JSON.stringify([stop, ...suddenStops()].slice(0, 5)));
+  } catch {
+    // private mode or full
+  }
 }
 
 const RESUME = 'ow.resume.v1';
@@ -169,6 +204,7 @@ export function takeResume(now = Date.now()): ResumePoint | null {
     if (!raw) return null;
     clearResume();
     const r = JSON.parse(raw) as ResumePoint;
+    if (!r.away && Number.isFinite(r.at)) noteStop(r);
     return now - r.at < 3 * 60_000 && Number.isFinite(r.x) && Number.isFinite(r.z) && r.level > 0 ? r : null;
   } catch {
     return null;

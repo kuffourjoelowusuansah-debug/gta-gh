@@ -20,12 +20,15 @@ interface PlayOptions {
 
 const BASE = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 
+const LONG = /^(engine|bed)-/;
+
 export class SoundBank {
   private buffers = new Map<string, AudioBuffer>();
   private starts = new Map<string, number>();
   private wanted = new Map<string, Promise<void>>();
   private lastTake = new Map<string, number>();
   private playing = 0;
+  private lastUse = new Map<string, number>();
   private room: ConvolverNode | null = null;
 
   constructor(
@@ -41,6 +44,7 @@ export class SoundBank {
         .then((data) => this.ctx.decodeAudioData(data))
         .then((buf) => {
           this.buffers.set(name, buf);
+          this.makeRoom(name);
           if (!SOUND_FILES[name]) this.starts.set(name, firstSound(buf));
         })
         .catch(() => {
@@ -59,7 +63,23 @@ export class SoundBank {
   }
 
   get(name: string): AudioBuffer | undefined {
-    return this.buffers.get(name);
+    const buf = this.buffers.get(name);
+    if (buf && LONG.test(name)) this.lastUse.set(name, this.ctx.currentTime);
+    return buf;
+  }
+
+  /** Engines and background noise are long: keep the ones heard lately and let the rest go until they are needed. */
+  private makeRoom(fresh: string) {
+    this.lastUse.set(fresh, this.ctx.currentTime);
+    const long = [...this.buffers].filter(([n]) => LONG.test(n));
+    let bytes = long.reduce((t, [, b]) => t + b.length * b.numberOfChannels * 4, 0);
+    long.sort((a, b) => (this.lastUse.get(a[0]) ?? 0) - (this.lastUse.get(b[0]) ?? 0));
+    for (const [n, b] of long) {
+      if (bytes < 14 * 1048576 || this.ctx.currentTime - (this.lastUse.get(n) ?? 0) < 20) break;
+      bytes -= b.length * b.numberOfChannels * 4;
+      this.buffers.delete(n);
+      this.wanted.delete(n);
+    }
   }
 
   /** One of `takes` numbered recordings, never the same twice running. */

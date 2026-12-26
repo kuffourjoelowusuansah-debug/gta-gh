@@ -12,7 +12,7 @@ import { SearchInput } from './SearchInput';
 import { RADIO_STATIONS, SONG_COUNT, saveAllSongs, songsSaved } from '../game/music';
 import { CHARACTER_ORDER, CHARACTER_PROFILES, TOTAL_POLICE_CAMPAIGN_LEVELS } from '../game/storyData';
 import { getCampaignMission } from '../game/campaign';
-import { loadProgress } from '../game/progress';
+import { loadProgress, suddenStops } from '../game/progress';
 import { TUTORIAL_MODES } from '../game/tutorialData';
 import type {
   CameraMode,
@@ -232,6 +232,22 @@ const SaveMusic: React.FC = () => {
         {done ? 'All saved' : busy ? `Saving ${saved ?? 0} of ${SONG_COUNT}` : 'Save all music'}
       </button>
       {failed && <p className="text-sm text-coral mt-1.5">Some songs did not download. Check your connection and save again.</p>}
+    </Setting>
+  );
+};
+
+/** Only shown once the game has been cut off mid-play: what to pass on when asking for help. */
+const StopNote: React.FC = () => {
+  const [stop] = useState(() => suddenStops()[0]);
+  if (!stop) return null;
+  const when = new Date(stop.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const where = stop.place ? ` near ${stop.place}` : '';
+  return (
+    <Setting
+      title="Last sudden stop"
+      note={`${when}${where}, after ${stop.minutes || 1} ${stop.minutes > 1 ? 'minutes' : 'minute'}. ${stop.noPicture ? 'The phone took the graphics away.' : 'The phone closed the game.'}`}
+    >
+      {null}
     </Setting>
   );
 };
@@ -1002,6 +1018,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     <Setting title="Field of view" note="Higher shows more of the street">
                       <Slider label="Field of view" value={hud.cameraFov} min={52} max={78} step={1} unit="°" onChange={onSetCameraFov} />
                     </Setting>
+                    <StopNote />
                   </>
                 )}
                 {settingsTab === 'audio' && (

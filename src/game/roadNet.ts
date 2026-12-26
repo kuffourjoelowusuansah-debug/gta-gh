@@ -55,10 +55,14 @@ function ribbon(pts: Pt[], width: number, name: string, closed = false): RoadSeg
     const k = (width * 0.5) / Math.max(0.5, ux * next[1] - uz * next[0]);
     return [ux * k, uz * k];
   };
+  // both sides of a joint share one mitre: there are 80,000 of these on Earth
+  let at = mitre(0);
   for (let i = 0; i < count; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % n];
-    segs.push({ x1: a[0], z1: a[1], x2: b[0], z2: b[1], width, lanes: 2, name, m1: mitre(i), m2: mitre(closed ? i + 1 : i + 1) });
+    const next = mitre(i + 1);
+    segs.push({ x1: a[0], z1: a[1], x2: b[0], z2: b[1], width, lanes: 2, name, m1: at, m2: next });
+    at = next;
   }
   return segs;
 }

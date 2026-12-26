@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gpuOnly } from './gpuOnly';
 import { biomeAt, type Biome, forestPatch } from './biomes';
 import { CITY_FOOTPRINT_HALF, landFactorAt, toCoreSource, type CityCulture } from './earthGeo';
 import type { BuildingCollider, PropCollider } from './types';
@@ -1304,7 +1305,7 @@ export class Countryside {
     const shadows = !this.lowEnd;
     yield;
     if (!build.empty) {
-      const m = new THREE.Mesh(build.build(), this.buildMat);
+      const m = new THREE.Mesh(gpuOnly(build.build()), this.buildMat);
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1312,7 +1313,7 @@ export class Countryside {
     }
     yield;
     if (!urban.empty) {
-      const m = new THREE.Mesh(urban.build(), this.urbanMat);
+      const m = new THREE.Mesh(gpuOnly(urban.build()), this.urbanMat);
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1320,7 +1321,7 @@ export class Countryside {
     }
     yield;
     if (!plants.empty) {
-      const m = new THREE.Mesh(plants.build(), this.plantMat);
+      const m = new THREE.Mesh(gpuOnly(plants.build()), this.plantMat);
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1328,7 +1329,7 @@ export class Countryside {
     }
     yield;
     if (!leaves.empty) {
-      const m = new THREE.Mesh(leaves.build(), leafMaterial());
+      const m = new THREE.Mesh(gpuOnly(leaves.build()), leafMaterial());
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1336,7 +1337,7 @@ export class Countryside {
     }
     yield;
     if (!ground.empty) {
-      const m = new THREE.Mesh(ground.build(), this.groundMat);
+      const m = new THREE.Mesh(gpuOnly(ground.build()), this.groundMat);
       m.receiveShadow = true;
       this.group.add(m);
       cell.meshes.push(m);
