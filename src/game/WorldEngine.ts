@@ -1459,6 +1459,19 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
+  public setBlood(on: boolean) {
+    this.fx.bloodOn = on;
+    this.audio.bloodOn = on;
+    this.blood.mesh.visible = on;
+    if (!on) this.blood.clear();
+    try {
+      localStorage.setItem('ow.blood', on ? 'on' : 'off');
+    } catch {
+      // private browsing: the choice lasts until the page closes
+    }
+    this.emitHud();
+  }
+
   public setShadowsEnabled(enabled: boolean) {
     this.shadowsEnabled = enabled && !this.isSoftwareGl;
     this.applyGraphicsQuality(this.graphicsQuality);
@@ -1656,6 +1669,11 @@ export class GhanaWorldEngine {
     this.scene.add(this.fx.mesh);
     this.blood = new BloodMarks();
     this.scene.add(this.blood.mesh);
+    try {
+      if (localStorage.getItem('ow.blood') === 'off') this.fx.bloodOn = this.audio.bloodOn = this.blood.mesh.visible = false;
+    } catch {
+      // nothing saved: blood stays on
+    }
     this.fx.onBlood = (x, z, size) => {
       if (Math.random() < 0.5) this.stain(x, z, 0.1 + size * 5 * Math.random(), 'splash');
     };
@@ -10159,7 +10177,7 @@ export class GhanaWorldEngine {
 
   /** Blood on whatever is underfoot there. Water washes it away, and in orbit it has nothing to land on. */
   private stain(x: number, z: number, size: number, shape: 'splash' | 'pool', grow = 0) {
-    if (this.realm === 'iss' || (this.realm === 'earth' && !this.activeInterior && this.activeInWater(x, z))) return;
+    if (!this.fx.bloodOn || this.realm === 'iss' || (this.realm === 'earth' && !this.activeInterior && this.activeInWater(x, z))) return;
     let paved = 0;
     if (this.realm === 'earth' && !this.activeInterior) {
       // across a kerb it lies on the higher side, or half of it would be under the paving
@@ -12699,6 +12717,7 @@ export class GhanaWorldEngine {
       cameraMode: this.cameraMode,
       graphicsQuality: this.graphicsQuality,
       shadowsEnabled: this.shadowsEnabled,
+      bloodOn: this.fx.bloodOn,
       cameraFov: this.cameraFov,
       cameraSensitivity: this.cameraSensitivity,
       speedMph,

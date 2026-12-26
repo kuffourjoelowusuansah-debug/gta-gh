@@ -58,6 +58,7 @@ interface GameMenuHubProps {
   onApplyRespray: (colorHex: number) => void;
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
   onSetShadowsEnabled: (enabled: boolean) => void;
+  onSetBlood: (on: boolean) => void;
   onSetCameraMode: (mode: CameraMode) => void;
   onSetCameraFov: (fov: number) => void;
   onSetCameraSensitivity: (sens: number) => void;
@@ -305,6 +306,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onApplyRespray,
   onSetGraphicsQuality,
   onSetShadowsEnabled,
+  onSetBlood,
   onSetCameraMode,
   onSetCameraFov,
   onSetCameraSensitivity,
@@ -1017,6 +1019,9 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     </Setting>
                     <Setting title="Sun shadows" note="Buildings, people and cars cast shadows">
                       <Switch on={hud.shadowsEnabled} onChange={() => onSetShadowsEnabled(!hud.shadowsEnabled)} label="Sun shadows" />
+                    </Setting>
+                    <Setting title="Blood" note="Off removes blood, and its sound, when someone is hurt">
+                      <Switch on={hud.bloodOn} onChange={() => onSetBlood(!hud.bloodOn)} label="Blood" />
                     </Setting>
                     <Setting title="Camera">
                       <Choice className="grid-cols-4" value={hud.cameraMode} onPick={onSetCameraMode} options={CAMERAS} />

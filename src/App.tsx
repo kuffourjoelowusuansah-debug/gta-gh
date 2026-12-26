@@ -31,6 +31,7 @@ const INITIAL_HUD: HudSnapshot = {
   cameraMode: 'chase-far',
   graphicsQuality: 'balanced',
   shadowsEnabled: true,
+  bloodOn: true,
   cameraFov: 60,
   cameraSensitivity: 1.0,
   speedMph: 0,
@@ -567,6 +568,7 @@ export default function App() {
           onApplyRespray={(hex) => engineRef.current?.applyVehicleRespray(hex)}
           onSetGraphicsQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
           onSetShadowsEnabled={(en) => engineRef.current?.setShadowsEnabled(en)}
+          onSetBlood={(on) => engineRef.current?.setBlood(on)}
           onSetCameraMode={(m) => engineRef.current?.setCameraMode(m)}
           onSetCameraFov={(fov) => engineRef.current?.setCameraFov(fov)}
           onSetCameraSensitivity={(s) => engineRef.current?.setCameraSensitivity(s)}

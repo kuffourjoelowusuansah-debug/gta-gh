@@ -29,6 +29,8 @@ export class Fx {
   /** 1 on Earth; no air on the Moon, so nothing billows there: dust flies in arcs. */
   air = 1;
   gravity = 9.81;
+  /** The player's choice in Settings. */
+  bloodOn = true;
   /** A drop of blood has reached the ground. */
   onBlood: ((x: number, z: number, size: number) => void) | null = null;
 
@@ -105,6 +107,7 @@ export class Fx {
 
   /** size: starting radius (m); grow: radius gained per second at first; heat: 0 cold .. 1 burning. */
   emit(kind: FxKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, o: { size: number; grow?: number; life: number; color?: number; alpha?: number; heat?: number }) {
+    if (kind === 'blood' && !this.bloodOn) return;
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.n;
     const k = i * F;
@@ -131,6 +134,11 @@ export class Fx {
 
   /** A bullet going through someone: a quick haze, and drops thrown on the way the bullet was going. */
   wound(x: number, y: number, z: number, dx: number, dz: number, strength = 1) {
+    if (!this.bloodOn) {
+      // a puff of dust off the clothes, so you can still see that you hit
+      for (let i = 0; i < 2; i++) this.emit('dust', x, y, z, dx * (1 + i), 0.3, dz * (1 + i), { size: 0.06, grow: 0.8, life: 0.3, color: 0xb8afa2, alpha: 0.4 });
+      return;
+    }
     for (let i = 0; i < 3; i++) this.emit('steam', x + dx * 0.1, y, z + dz * 0.1, dx * (1 + i * 1.4), 0.2, dz * (1 + i * 1.4), { size: 0.06, grow: 0.9, life: 0.16 + i * 0.05, color: 0x7a0c0c, alpha: 0.5, heat: 0 });
     const drops = Math.round(13 * strength);
     for (let i = 0; i < drops; i++) {

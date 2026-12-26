@@ -745,10 +745,16 @@ export class GhanaAudioEngine {
   }
 
   private voiceAt = 0;
+  /** The player's choice in Settings: off leaves only the dull thump. */
+  public bloodOn = true;
 
   /** A bullet hitting someone, and the blood it throws on the ground behind them. */
   public playShotBody(at?: SoundPlace, strength = 1) {
     if (!this.ensureContext() || !this.masterGain || this.muted) return;
+    if (!this.bloodOn) {
+      this.playOne('body-fall', 3, 16, 0.6 * strength, at, 1.5 + Math.random() * 0.2);
+      return;
+    }
     if (!this.playOne('shot-body', 6, 16, 0.85 * strength, at)) this.playBulletImpactFlesh();
     this.playOne('blood', 4, 9, 0.3 * strength, at, 0.9 + Math.random() * 0.2, 0.28 + Math.random() * 0.2);
   }

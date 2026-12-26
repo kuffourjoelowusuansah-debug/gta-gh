@@ -518,6 +518,7 @@ export interface HudSnapshot {
   cameraMode: CameraMode;
   graphicsQuality: GraphicsQuality;
   shadowsEnabled: boolean;
+  bloodOn: boolean;
   cameraFov: number;
   cameraSensitivity: number;
   masterVolume: number;
