@@ -2,10 +2,17 @@ import * as THREE from 'three';
 import type { CharacterRig } from './models';
 
 /** What a civilian is doing socially right now (overrides their walk). */
-export type PedGesture = 'wave' | 'talk' | 'listen' | 'handsUp' | 'shove' | 'point' | 'shrug';
+export type PedGesture =
+  | 'wave' | 'talk' | 'listen' | 'handsUp' | 'shove' | 'point' | 'shrug'
+  | 'cower' | 'kneel' | 'film' | 'phoneEar' | 'phoneLook' | 'fist' | 'handsClasped';
+
+/** Gestures with a phone in the right hand. */
+export const holdsPhone = (g: PedGesture | null | undefined) => g === 'film' || g === 'phoneEar' || g === 'phoneLook';
 
 export interface PedSocial {
-  kind: 'chat' | 'greet' | 'cower' | 'shove' | 'talkToPlayer' | 'argue';
+  kind: 'chat' | 'greet' | 'cower' | 'shove' | 'talkToPlayer' | 'argue' | 'idle' | 'film' | 'call' | 'kneel' | 'angry';
+  /** Something to face other than the player. */
+  at?: { x: number; z: number };
   /** Ped id of the other person in a conversation. */
   partnerId?: number;
   timer: number;
@@ -67,6 +74,13 @@ export const SPEECH_LINES = {
   callCops: ['Police? Come quick, there is a killer!', 'Hello, emergency? Hurry!', "I'm calling the police!", 'Officer! Over here!'],
   fightBack: ['You want trouble?', 'Come on then!', "I'll show you!", 'Not in my street!', 'Big mistake, friend.'],
   copShout: ['Police! Freeze!', 'Drop your weapon!', 'Get on the ground!', 'Suspect spotted!', 'Hands where I can see them!'],
+  itsYou: ["It's them again!", 'Stay away from me!', 'You were the one with the gun!', 'Oh no. Not you.'],
+  filming: ['Are you getting this?', 'This is going online.', 'Nobody will believe this.'],
+  nearMiss: ['Are you blind?', 'Learn to drive!', 'You nearly killed me!', 'Slow down!', 'Watch the road!'],
+  helping: ['Can you hear me?', 'Hold on, help is coming.', 'Somebody call a doctor!', 'Stay with me!'],
+  onPhone: ["Yes, I'm nearly there.", 'No, you hang up.', "I'll call you back.", 'He said what?', 'Bring bread when you come.'],
+  talkRain: ["I should have brought an umbrella.", 'This rain will not stop today.', 'My shoes are soaked.'],
+  talkNight: ['Bit late to be walking around.', 'Get home safe.', 'The streets are quieter now.'],
   mourn: ['Noooo!', 'Wake up! Please!', 'Somebody call an ambulance!'],
 } as const;
 
@@ -244,6 +258,70 @@ export function applyGesture(rig: CharacterRig, gesture: PedGesture | null, t: n
       rx = -1.5;
       rfx = -0.05;
       lfx = -0.3;
+      break;
+    case 'cower':
+      // arms over the head, folded small (the legs crouch in the walk code)
+      rx = -2.45;
+      lx = -2.45;
+      rz = -0.35;
+      lz = 0.35;
+      rfx = -1.9;
+      lfx = -1.9;
+      torsoX = 0.75;
+      headX = 0.5;
+      break;
+    case 'kneel':
+      rx = -0.75 + 0.12 * Math.sin(t * 5);
+      lx = -0.75 + 0.12 * Math.sin(t * 5);
+      rfx = -0.35;
+      lfx = -0.35;
+      rz = -0.12;
+      lz = 0.12;
+      torsoX = 0.65;
+      headX = 0.25;
+      break;
+    case 'film':
+      rx = -1.35 + 0.03 * Math.sin(t * 2);
+      rz = -0.2;
+      rfx = -0.55;
+      lx = -0.5;
+      lz = 0.15;
+      lfx = -1.7;
+      break;
+    case 'phoneEar':
+      rx = -0.55;
+      rz = 0.35;
+      rfx = -2.35;
+      lx = -0.05 + 0.1 * Math.sin(t * 1.3);
+      lfx = -0.5 + 0.3 * Math.sin(t * 1.9);
+      headX = 0.04 * Math.sin(t * 2.2);
+      torsoY = 0.12 * Math.sin(t * 0.6);
+      break;
+    case 'phoneLook':
+      rx = -0.5;
+      rz = -0.2;
+      rfx = -1.5;
+      lfx = -0.15;
+      headX = 0.42;
+      torsoX = 0.05;
+      break;
+    case 'fist':
+      rx = -2.2 + 0.35 * Math.sin(t * 13);
+      rfx = -0.9;
+      rz = 0.2;
+      lx = -0.4;
+      lfx = -1.3;
+      lz = -0.35;
+      torsoX = 0.1;
+      break;
+    case 'handsClasped':
+      rx = -0.22;
+      lx = -0.22;
+      rz = -0.34;
+      lz = 0.34;
+      rfx = -0.7;
+      lfx = -0.7;
+      torsoY = 0.05 * Math.sin(t * 0.5);
       break;
     case 'shrug':
       rz = 0.5;

@@ -451,3 +451,11 @@ test('the player\'s car turns as far as the wheel is turned, without sliding', (
   assert.ok(full.slide < 0.1, 'no sliding without the drift button');
   assert.ok(turned(1, true).slide > 2, 'the drift button still slides');
 });
+
+test('a car that brushes a wall slides along it instead of stopping dead', () => {
+  const v = { ...createInitialVehicles().find((c) => c.spec === VEHICLE_SPECS.sedan)!, x: 0, y: 0, z: 0, heading: 0.14, speed: 18 };
+  const wall = { id: 'w', minX: 3, maxX: 20, minZ: -50, maxZ: 400, height: 10 } as Parameters<typeof stepVehiclePhysics>[3][number];
+  for (let i = 0; i < 120; i++) stepVehiclePhysics(v, { throttle: 0.6, steer: 0, handbrake: false, assist: true }, 1 / 60, [wall], [], undefined, () => 0);
+  assert.ok(v.speed > 14, `still ${v.speed.toFixed(1)} m/s`);
+  assert.ok(v.z > 28 && v.x < 3 && Math.abs(v.heading) < 0.1);
+});

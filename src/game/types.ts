@@ -337,6 +337,13 @@ export interface VehicleState {
   npcTargetIdx?: number;
   /** Checks in a row this traffic car has not moved. */
   stuckFor?: number;
+  /** Traffic: seconds held up behind something, and when the driver last hooted. */
+  heldFor?: number;
+  hootAt?: number;
+  /** Pulling round an obstacle until then; frightened and speeding until then. */
+  aroundUntil?: number;
+  backUntil?: number;
+  panicUntil?: number;
   headlightsOn: boolean;
   sirenPhase: number;
   health: number;

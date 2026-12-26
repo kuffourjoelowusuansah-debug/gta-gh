@@ -950,7 +950,7 @@ export class GhanaAudioEngine {
     osc.stop(now + 0.17);
   }
 
-  public playHorn() {
+  public playHorn(level = 1, pitch = 1) {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;
@@ -958,8 +958,8 @@ export class GhanaAudioEngine {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.095, now);
+      osc.frequency.setValueAtTime(freq * pitch, now);
+      gain.gain.setValueAtTime(0.095 * level, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       osc.connect(gain);
       gain.connect(this.masterGain);

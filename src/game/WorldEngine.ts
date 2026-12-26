@@ -1,3 +1,6 @@
+import { carThreat, clearToCross, fleeHeading, pavementWalk, reactionTo, type Mover } from './pedBrain';
+import { DEFAULT_LEG, cyclePerMetre, footPhase, hipDrop, legPose, legScale, solveLeg, type LegPose } from './gait';
+import type { RigMotion } from './models';
 import { CAST, lineSeconds, missionStory, type Line } from './missionStory';
 import { nearby, recentre } from './recentre';
 import { emptyScratch } from './scratch';
@@ -170,7 +173,7 @@ import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './sp
 import type { CityCulture } from './earthGeo';
 import { mulberry32, randomPerson } from './people';
 import { changeBody } from './humanModels';
-import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, setSpeechCulture, tickBubble } from './pedSocial';
+import { SPEECH_LINES, holdsPhone, applyGesture, createSpeechBubble, pickLine, setBubbleText, setSpeechCulture, tickBubble } from './pedSocial';
 import { clearProgress, isLevelUnlocked, loadProgress, medalFor, recordLevelPass, clearResume, saveProgress, saveResume, type ResumePoint, type SavedProgress } from './progress';
 import { getCampaignMission, parTime, stepTarget } from './campaign';
 import { MissionDirector, missionTag } from './missionDirector';
@@ -254,6 +257,34 @@ interface PedActor {
   /** Seconds before this person greets or reacts again. */
   socialCooldown?: number;
   bubble?: SpeechBubble | null;
+  /** Speed they are really moving at, and the speed they want. */
+  move?: number;
+  moveWant?: number;
+  /** Seconds spent pushing against something. */
+  blockedFor?: number;
+  /** What they are running from; `player` keeps it on you while they can see you. */
+  danger?: { x: number; z: number; player: boolean } | null;
+  fleeYaw?: number;
+  fleePickAt?: number;
+  fleeUntil?: number;
+  /** A doorway they are running for. */
+  shelter?: { x: number; z: number } | null;
+  /** Gone indoors until then. */
+  insideUntil?: number;
+  /** Violence they have noticed but not reacted to yet. */
+  reactAt?: number;
+  reactKill?: boolean;
+  sawCrimeAt?: number;
+  /** Jumping clear of a car. */
+  dodge?: { dx: number; dz: number; until: number; byPlayer: boolean } | null;
+  /** Leaning left or right around whoever is in the way. */
+  steer?: number;
+  kerbWait?: number;
+  crossing?: boolean;
+  /** Someone lying hurt that they are going to help. */
+  helping?: PedActor | null;
+  /** Fell on their face, not their back. */
+  fellForward?: boolean;
 }
 
 interface CombatDrop {
@@ -619,6 +650,52 @@ const _railMat = new THREE.MeshStandardMaterial({ color: 0xc3c9cf, metalness: 0.
 const _pierMat = new THREE.MeshStandardMaterial({ color: 0x9b9a94, roughness: 0.9 });
 
 const FIGHTS = new Set(['fight', 'defend', 'survive', 'destroy', 'eliminate', 'chase', 'race']);
+/** A walk whose long sides run down the middle of some other road. */
+function inTraffic(route: Array<[number, number]>): boolean {
+  for (const [a, b] of [[0, 3], [1, 2]]) {
+    let wet = 0;
+    for (let k = 1; k < 10; k++) {
+      const t = k / 10;
+      if (distanceToNearestRoadEdge(route[a][0] + (route[b][0] - route[a][0]) * t, route[a][1] + (route[b][1] - route[a][1]) * t) < 0) wet++;
+    }
+    if (wet > 3) return true;
+  }
+  return false;
+}
+
+const _phoneTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
+const _legL: LegPose = { hip: 0, knee: 0, foot: 0 };
+const _legR: LegPose = { hip: 0, knee: 0, foot: 0 };
+
+/** This person's own way of moving, made up once and kept. */
+function motionOf(rig: CharacterRig): RigMotion {
+  if (rig.anim) return rig.anim;
+  const r = mulberry32(rig.group.id * 7919 + 17);
+  return (rig.anim = {
+    heading: rig.group.rotation.y,
+    speed: 0,
+    lean: 0,
+    bank: 0,
+    strafe: 0,
+    legs: 0,
+    crouch: 0,
+    arm: 0.7 + r() * 0.55,
+    sway: 0.75 + r() * 0.8,
+    stoop: r() < 0.25 ? 0.04 + r() * 0.07 : -0.015,
+    idle: r() * 20,
+    look: null,
+    crouchTo: 0,
+    busyArms: false,
+    strafeTo: 0,
+  });
+}
+
+/** How far the walk cycle turns over for this much ground, for this body's legs. */
+const strideOf = (rig: CharacterRig, speed: number) => cyclePerMetre(speed, legScale(rig.legShape ?? DEFAULT_LEG));
+
+/** Move towards a speed, no faster than this much up or down. */
+const ramp = (from: number, to: number, up: number, down: number) => (to > from ? Math.min(to, from + up) : Math.max(to, from - down));
+
 const hasDoors = (v?: VehicleState | null) => Boolean(v && !v.spec.isMotorcycle && !v.spec.isWatercraft && v.spec.spacecraftRole !== 'rover');
 
 function nearestCityName(x: number, z: number): string {
@@ -2764,8 +2841,8 @@ export class GhanaWorldEngine {
     }
     for (const p of this.peds) {
       if (p.alive && !p.hostile && p.personality === 'civilian' && Math.abs(p.x - x) < 45 && Math.abs(p.z - z) < 45) {
-        p.fleeing = true;
-        p.social = null;
+        this.frighten(p, x, z, false, 9);
+        p.sawCrimeAt = undefined;
       }
     }
   }
@@ -4896,6 +4973,41 @@ export class GhanaWorldEngine {
     this.moonLocalTerrainMesh.position.set(snapX, 0, snapZ);
   }
 
+  private crowdRoads: { x: number; z: number; list: RoadSegment[] } = { x: Infinity, z: 0, list: [] };
+  /** Somewhere on a pavement for one more passer-by; once you are playing, only where you cannot see them appear. */
+  private pavementSpot(fx: number, fz: number, force: boolean) {
+    const c = this.crowdRoads;
+    if (Math.hypot(c.x - fx, c.z - fz) > 25) {
+      c.x = fx;
+      c.z = fz;
+      c.list = roadsWithin(fx, fz, 110).filter((s) => !isPavedArea(s) && Math.hypot(s.x2 - s.x1, s.z2 - s.z1) > 14);
+    }
+    if (!c.list.length) return null;
+    for (let k = 0; k < 8; k++) {
+      const seg = c.list[Math.floor(Math.random() * c.list.length)];
+      const lx = seg.x2 - seg.x1;
+      const lz = seg.z2 - seg.z1;
+      const mid = THREE.MathUtils.clamp(((fx - seg.x1) * lx + (fz - seg.z1) * lz) / (lx * lx + lz * lz), 0, 1);
+      const t = THREE.MathUtils.clamp(mid + ((Math.random() - 0.5) * 200) / Math.hypot(lx, lz), 0.04, 0.96);
+      const side = Math.random() < 0.5 ? 1 : -1;
+      const w = pavementWalk(seg, seg.x1 + lx * t + lz * side * 0.01, seg.z1 + lz * t - lx * side * 0.01, Math.random());
+      const [x, z] = w.start;
+      const dx = x - fx;
+      const dz = z - fz;
+      const d = Math.hypot(dx, dz);
+      if (d > 125 || d < 5) continue;
+      if (!force) {
+        const off = Math.atan2(dx, dz) - this.camState.yaw;
+        const inView = Math.cos(off) > 0.25;
+        if (inView ? d < 80 : d < 22) continue;
+      }
+      if (distanceToNearestRoadEdge(x, z) < 0.3 || this.activeInWater(x, z) || this.resolveActorWorldAndVehicles(x, z, 0.5).hit) continue;
+      if (inTraffic(w.route)) continue;
+      return { x, z, route: w.route };
+    }
+    return null;
+  }
+
   private recycleAmbientCrowdAround(focusX: number, focusZ: number, force = false) {
     // Out in the countryside people only appear where people live: village streets and doorsteps
     const inTown =
@@ -4909,6 +5021,7 @@ export class GhanaWorldEngine {
       if (!p.isAmbient || p.hostile || p.linkedVehicleId) continue;
       const distSq = (p.x - focusX) ** 2 + (p.z - focusZ) ** 2;
       if (!force && distSq <= 145 * 145) continue;
+      if (!force && this.elapsedSec < (p.insideUntil ?? 0)) continue;
 
       if (!inTown) {
         if (!spots) spots = this.countryside ? this.countryside.spotsNear(focusX, focusZ, 135) : [];
@@ -4942,6 +5055,20 @@ export class GhanaWorldEngine {
         continue;
       }
 
+      const street = this.realm === 'earth' ? this.pavementSpot(focusX, focusZ, force) : null;
+      if (street) {
+        p.alive = true;
+        p.hp = p.maxHp;
+        this.restyleAmbientPed(p, focusX, focusZ);
+        this.settlePed(p);
+        p.x = p.spawnX = street.x;
+        p.z = p.spawnZ = street.z;
+        p.route = street.route;
+        p.waypointIdx = 0;
+        p.heading = Math.atan2(street.route[0][0] - p.x, street.route[0][1] - p.z);
+        p.rig.group.rotation.x = 0;
+        continue;
+      }
       const ang = ((p.id * 1.7 + this.elapsedSec) % (Math.PI * 2));
       const r = 18 + (p.id % 7) * 10;
       const col = resolveCircleRectCollisions(
@@ -5569,7 +5696,91 @@ export class GhanaWorldEngine {
   }
 
 
+  /** Phones in people's hands, all drawn in one go. */
+  private phoneMesh!: THREE.InstancedMesh;
+
+  /** What catches this person's eye, as a yaw from straight ahead; null for nothing in particular. */
+  private whereToLook(ped: PedActor, dist: number): number | null {
+    let x: number;
+    let z: number;
+    if (ped.fleeing) {
+      // glance back over the shoulder now and then
+      if (!ped.danger || Math.sin(this.elapsedSec * 2.1 + ped.id * 1.3) < 0.55) return null;
+      x = ped.danger.x;
+      z = ped.danger.z;
+    } else if (ped.hostile || ped.social?.kind === 'cower' || ped.social?.gesture === 'phoneLook') return null;
+    else if (ped.reactAt || (dist < 5.5 && !ped.social?.partnerId && (dist < 3 || (ped.id * 7 + Math.floor(this.elapsedSec / 3)) % 3 === 0))) {
+      x = this.player.x;
+      z = this.player.z;
+    } else return null;
+    let a = Math.atan2(x - ped.x, z - ped.z) - ped.heading;
+    a = Math.atan2(Math.sin(a), Math.cos(a));
+    return Math.abs(a) > 2 && !ped.fleeing ? null : a;
+  }
+
+  /** Lying where they fell, limbs loose; or getting back up through a crouch. */
+  private poseFallen(ped: PedActor, down: boolean, dt: number) {
+    const g = ped.rig.group;
+    const rig = ped.rig;
+    const face = ped.fellForward ? 1 : -1;
+    g.rotation.x = THREE.MathUtils.damp(g.rotation.x, down ? (face * Math.PI) / 2 : 0, down ? 9 : 7, dt);
+    g.rotation.y = ped.heading;
+    // a body lies on its back or front, not on the line its feet stood on
+    const flat = Math.abs(Math.sin(g.rotation.x));
+    const thick = ped.fellForward ? 0.12 : 0.11;
+    g.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + this.standOnPaving(ped, ped.x, ped.z) + flat * thick, ped.z);
+    const m = motionOf(rig);
+    const r = mulberry32(ped.id * 31 + 5);
+    const k = down ? 7 : 6;
+    const d = (o: THREE.Object3D, x: number, z: number) => {
+      o.rotation.x = THREE.MathUtils.damp(o.rotation.x, x, k, dt);
+      o.rotation.z = THREE.MathUtils.damp(o.rotation.z, z, k, dt);
+    };
+    m.legs = 0;
+    m.speed = 0;
+    ped.move = 0;
+    rig.footPitch = null;
+    if (down) {
+      const bend = 0.15 + r() * 0.7;
+      const other = r() * 0.25;
+      // on the back a knee can stand up; on the front it slides out sideways
+      d(rig.leftLeg, face < 0 ? -bend * 0.7 : -0.05, -0.1 - (face > 0 ? bend * 0.5 : 0.05));
+      d(rig.leftShin, bend * (face < 0 ? 1.3 : 0.9), 0);
+      d(rig.rightLeg, face < 0 ? -other * 0.4 : 0.02, 0.08 + r() * 0.2);
+      d(rig.rightShin, other, 0);
+      // arms drop to the ground beside them
+      const lay = face < 0 ? 0.1 : -0.06;
+      d(rig.leftArm, lay, -0.45 - r() * 1.1);
+      d(rig.rightArm, lay, 0.35 + r() * 1.2);
+      d(rig.leftForearm, face < 0 ? -0.12 - r() * 0.2 : -0.03, 0);
+      d(rig.rightForearm, face < 0 ? -0.1 - r() * 0.2 : -0.03, 0);
+      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, (r() - 0.5) * 0.35, k, dt);
+      rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, 0, k, dt);
+      rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, (r() - 0.5) * 1.6, k, dt);
+      rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, 0, k, dt);
+      rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.92, k, dt);
+    } else {
+      // up on one knee, hands pushing off
+      d(rig.leftLeg, -1.5, 0);
+      d(rig.leftShin, 1.7, 0);
+      d(rig.rightLeg, -0.35, 0);
+      d(rig.rightShin, 1.6, 0);
+      d(rig.leftArm, -0.6, 0);
+      d(rig.rightArm, -0.9, 0);
+      rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, 0.55, k, dt);
+      rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.52, k, dt);
+    }
+  }
+
   private buildProjectiles() {
+    this.phoneMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.072, 0.15, 0.009),
+      new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.25, metalness: 0.5, emissive: 0x3b5470, emissiveIntensity: 0.25 }),
+      24,
+    );
+    this.phoneMesh.frustumCulled = false;
+    this.phoneMesh.count = 0;
+    this.scene.add(this.phoneMesh);
     const maxProj = 96;
     for (let i = 0; i < maxProj; i++) {
       this.projectilePool.push({
@@ -6281,11 +6492,18 @@ export class GhanaWorldEngine {
     this.audio.playHorn();
     const v = this.vehicles.find((veh) => veh.id === this.player.drivenVehicleId);
     if (v) {
+      // people in your way hop aside; the rest just look round
+      const fx = Math.sin(v.heading);
+      const fz = Math.cos(v.heading);
       for (const p of this.peds) {
         if (!p.alive || p.hostile || p.personality === 'trader') continue;
-        if (Math.hypot(p.x - v.x, p.z - v.z) < 22) {
-          p.fleeing = true;
+        const f = (p.x - v.x) * fx + (p.z - v.z) * fz;
+        const side = (p.x - v.x) * fz - (p.z - v.z) * fx;
+        if (f > -1 && f < 14 && Math.abs(side) < 2.4) {
+          const out = side >= 0 ? 1 : -1;
+          p.dodge = { dx: fz * out, dz: -fx * out, until: this.elapsedSec + 0.8, byPlayer: true };
           p.pauseTimer = 0;
+          p.social = null;
         }
       }
     }
@@ -6589,7 +6807,7 @@ export class GhanaWorldEngine {
   /** Civilians noticing the player and each other: greetings, chats, fear, bumps. */
   private stepPedSocial(ped: PedActor, distP: number, dt: number) {
     if (ped.socialCooldown && ped.socialCooldown > 0) ped.socialCooldown -= dt;
-    if (ped.social || !this.isSocialCivilian(ped) || distP > 45) return;
+    if ((ped.social && ped.social.kind !== 'idle') || !this.isSocialCivilian(ped) || distP > 45 || ped.dodge || ped.helping) return;
     // Spread the checks over frames: each person looks around ~3 times a second.
     if ((this.socialTick + ped.id) % 20 !== 0) return;
 
@@ -6606,6 +6824,12 @@ export class GhanaWorldEngine {
         this.pedSay(ped, 'scared', 1.8);
         return;
       }
+    }
+    // They remember what you did
+    if (this.elapsedSec - (ped.sawCrimeAt ?? -999) < 100 && distP < 15) {
+      this.frighten(ped, this.player.x, this.player.z, true, 6);
+      this.pedSay(ped, 'itsYou', 2);
+      return;
     }
     if ((ped.socialCooldown ?? 0) > 0) return;
 
@@ -6624,7 +6848,7 @@ export class GhanaWorldEngine {
     const roll = mulberry32(ped.id * 131 + Math.floor(this.elapsedSec * 0.5))();
     if (roll > 0.3) return;
     for (const other of this.peds) {
-      if (other === ped || other.social || !this.isSocialCivilian(other) || (other.socialCooldown ?? 0) > 0) continue;
+      if (other === ped || other.social || other.dodge || other.helping || !this.isSocialCivilian(other) || (other.socialCooldown ?? 0) > 0) continue;
       const dx = other.x - ped.x;
       const dz = other.z - ped.z;
       if (Math.abs(dx) > 3.2 || Math.abs(dz) > 3.2) continue;
@@ -6676,14 +6900,33 @@ export class GhanaWorldEngine {
         }
       }
     }
-    ped.heading = dampAngle(ped.heading, Math.atan2(faceX, faceZ), 6, dt);
+    if (s.at) {
+      faceX = s.at.x - ped.x;
+      faceZ = s.at.z - ped.z;
+    }
+    if (s.kind === 'call' && Math.hypot(dxP, dzP) < 9 && this.elapsedSec - (ped.sawCrimeAt ?? -99) < 60) {
+      // you caught them at it: they drop the phone and run
+      ped.social = null;
+      this.frighten(ped, this.player.x, this.player.z, true, 8);
+      this.pedSay(ped, 'scared', 1.5);
+      return false;
+    }
+    if (s.kind !== 'idle') ped.heading = dampAngle(ped.heading, Math.atan2(faceX, faceZ), 6, dt);
     if (s.timer <= 0) {
       const wasCower = s.kind === 'cower';
       ped.social = null;
       if (wasCower) {
-        ped.fleeing = true;
-        if (Math.random() < 0.5) this.pedSay(ped, 'carjackScared', 1.6);
-      }
+        this.frighten(ped, this.player.x, this.player.z, true, 9);
+        if (Math.random() < 0.5) this.pedSay(ped, 'scared', 1.6);
+      } else if (s.kind === 'call') {
+        // the call went through
+        this.lastCallAt = this.elapsedSec;
+        this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (ped.reactKill ? 9 : 5));
+        if (this.player.wantedLevel > 0 && Math.hypot(dxP, dzP) < 60) {
+          this.stuntBanner = 'SOMEONE CALLED THE POLICE';
+          this.stuntBannerTimer = 2;
+        }
+      } else if (s.kind === 'kneel') ped.helping = null;
       return false;
     }
     return true;
@@ -7097,7 +7340,7 @@ export class GhanaWorldEngine {
       const partner = civ.social?.partnerId !== undefined ? this.peds.find((p) => p.id === civ.social?.partnerId) : undefined;
       if (partner?.social) partner.social = null;
       this.startSocial(civ, { kind: 'talkToPlayer', timer: 3.2, gesture: 'talk', lineTimer: 99, speaking: true });
-      this.pedSay(civ, 'talkToPlayer', 3.2);
+      this.pedSay(civ, this.weather === 'rain' && civ.id % 2 ? 'talkRain' : this.timeOfDay === 'night' && civ.id % 3 ? 'talkNight' : 'talkToPlayer', 3.2);
       civ.socialCooldown = 8;
       this.player.heading = Math.atan2(civ.x - this.player.x, civ.z - this.player.z);
     }
@@ -7654,8 +7897,13 @@ export class GhanaWorldEngine {
             const yanked = this.peds.find((p) => p.linkedVehicleId === near.id && p.alive);
             if (yanked) {
               // Thrown onto the road, then either flees or (if armed/police) fights back.
-              yanked.staggerTimer = 1.1;
+              yanked.staggerTimer = yanked.hostile ? 1.1 : 0;
               yanked.rig.group.rotation.x = 0;
+              if (!yanked.hostile) {
+                yanked.knockdownTimer = 1.7;
+                yanked.fellForward = true;
+                yanked.heading = near.heading + Math.PI / 2;
+              }
               this.pedSay(yanked, yanked.hostile ? 'carjackAngry' : 'carjackScared');
             }
             this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (near.spec.isPolice ? 25 : 12));
@@ -8226,6 +8474,7 @@ export class GhanaWorldEngine {
       this.checkAutoResprayGarages(activeDriven);
     } else {
       this.playerBraking = false;
+      if (Math.hypot(this.player.x - this.footX, this.player.z - this.footZ) > 4) this.footSpeed = 0; // moved by something else
       // On-Foot Movement (Works both Outdoors AND Inside 3D Building Interiors!)
       if (this.realm === 'iss' && !this.activeInterior) {
         this.stepZeroG(dt);
@@ -8286,7 +8535,10 @@ export class GhanaWorldEngine {
             const here = this.activeGroundY(this.player.x, this.player.z);
             grade = (this.activeGroundY(this.player.x + Math.sin(moveAngle) * 1.2, this.player.z + Math.cos(moveAngle) * 1.2) - here) / 1.2;
           }
-          const activeSpeed = moveSpeed * inputStrength * (grade > 0 ? Math.max(0.28, 1 - grade * 0.62) : 1 + Math.max(-0.25, grade * 0.2));
+          const wantSpeed = moveSpeed * inputStrength * (grade > 0 ? Math.max(0.28, 1 - grade * 0.62) : 1 + Math.max(-0.25, grade * 0.2));
+          this.footSpeed = ramp(Math.min(this.footSpeed, moveSpeed * 1.3), wantSpeed, (mountInfo ? 9 : 15) * dt, 24 * dt);
+          this.footDir = moveAngle;
+          const activeSpeed = this.footSpeed;
           const vx = Math.sin(moveAngle) * activeSpeed;
           const vz = Math.cos(moveAngle) * activeSpeed;
 
@@ -8314,7 +8566,7 @@ export class GhanaWorldEngine {
           this.player.heading = dampAngle(this.player.heading, moveAngle, mountInfo ? 4 : 14, dt);
 
           const strideBefore = Math.floor(this.player.walkCycle / Math.PI + 0.5);
-          this.player.walkCycle += activeSpeed * dt * (inVoltaNow ? 3.2 : canSprint ? 1.62 : 2.75);
+          this.player.walkCycle += activeSpeed * dt * (inVoltaNow ? 3.2 : strideOf(this.playerRig, activeSpeed));
           // a step is heard as each foot lands
           if (Math.floor(this.player.walkCycle / Math.PI + 0.5) !== strideBefore && this.player.grounded) {
             if (!inVoltaNow) this.audio.playFootstep(this.stepGroundAt(this.player.x, this.player.z), canSprint);
@@ -8333,11 +8585,25 @@ export class GhanaWorldEngine {
             }
           }
         } else {
-          this.player.speed = 0;
+          // a step or so to pull up
+          this.footSpeed = ramp(this.footSpeed, 0, 0, (mountInfo ? 10 : 24) * dt);
+          if (this.footSpeed > 0.3) {
+            const col = this.resolveActorWorldAndVehicles(
+              this.player.x + Math.sin(this.footDir) * this.footSpeed * dt,
+              this.player.z + Math.cos(this.footDir) * this.footSpeed * dt,
+              0.48,
+            );
+            this.player.x = col.x;
+            this.player.z = col.z;
+            this.player.walkCycle += this.footSpeed * dt * (inVoltaNow ? 3.2 : strideOf(this.playerRig, this.footSpeed));
+          } else this.footSpeed = 0;
+          this.player.speed = this.footSpeed;
           this.player.stamina = Math.min(100, this.player.stamina + dt * 19);
         }
       }
 
+      this.footX = this.player.x;
+      this.footZ = this.player.z;
       if (this.mount) {
         const a = this.mount;
         if (a.dead || a.hidden || this.realm !== 'earth' || this.activeInterior) {
@@ -8639,6 +8905,14 @@ export class GhanaWorldEngine {
               ax = to[0] + ((after[0] - to[0]) / al) * Math.min(al, ahead);
               az = to[1] + ((after[1] - to[1]) / al) * Math.min(al, ahead);
             }
+            if (this.elapsedSec < (v.aroundUntil ?? 0)) {
+              // swing out towards the middle of the road and past
+              const nx = lz / len;
+              const nz = -lx / len;
+              const out = distanceToNearestRoadEdge(v.x + nx * 1.5, v.z + nz * 1.5) < distanceToNearestRoadEdge(v.x - nx * 1.5, v.z - nz * 1.5) ? 3 : -3;
+              ax += nx * out;
+              az += nz * out;
+            }
             const dx = ax - v.x;
             const dz = az - v.z;
             const desiredHeading = Math.atan2(dx, dz);
@@ -8663,9 +8937,64 @@ export class GhanaWorldEngine {
               const gap = f - (o.spec.length + v.spec.length) / 2 - 1.6;
               cruise = Math.min(cruise, Math.max(0, gap * 0.9 + Math.max(0, o.speed) * 0.8));
             }
+            const dP = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+            const scared = this.elapsedSec < (v.panicUntil ?? 0);
+            const around = this.elapsedSec < (v.aroundUntil ?? 0);
+            if (scared) cruise *= 1.6;
+            if (dP < 130) {
+              // stop for people in the road, and for anything standing across it
+              let stop = Infinity;
+              let person = false;
+              const inPath = (x: number, z: number, half: number, deep: number) => {
+                const f = (x - v.x) * fx + (z - v.z) * fz;
+                if (f < 0.5 || f > 26) return Infinity;
+                const side = Math.abs((x - v.x) * fz - (z - v.z) * fx);
+                return side < v.spec.width / 2 + half ? f - v.spec.length / 2 - deep : Infinity;
+              };
+              if (!this.player.drivenVehicleId && Math.abs(this.player.y - v.y) < 3) {
+                const g = inPath(this.player.x, this.player.z, 0.55, 1.9);
+                if (g < stop) {
+                  stop = g;
+                  person = true;
+                }
+              }
+              for (const p of this.peds) {
+                if (!p.alive || Math.abs(p.x - v.x) > 27 || Math.abs(p.z - v.z) > 27) continue;
+                const g = inPath(p.x, p.z, 0.5, 1.9);
+                if (g < stop) {
+                  stop = g;
+                  person = true;
+                }
+              }
+              for (const o of this.vehicles) {
+                if (o === v || Math.abs(o.speed) > 1.5 || Math.abs(o.x - v.x) > 27 || Math.abs(o.z - v.z) > 27 || Math.abs(o.y - v.y) > 4) continue;
+                const across = Math.abs(Math.sin(o.heading) * fz - Math.cos(o.heading) * fx);
+                const g = inPath(o.x, o.z, (o.spec.width * (1 - across) + o.spec.length * across) / 2 + 0.1, (o.spec.length * (1 - across) + o.spec.width * across) / 2 + 1.2);
+                if (g < stop) {
+                  stop = g;
+                  person = false;
+                }
+              }
+              if (stop < Infinity && !(around && !person)) cruise = Math.min(cruise, Math.max(0, stop * (person ? 0.75 : 0.9)));
+              // held up: hoot, then find a way past
+              if (stop < 5 && Math.abs(v.speed) < 1) v.heldFor = (v.heldFor ?? 0) + dt;
+              else if (stop > 8 || Math.abs(v.speed) > 2) v.heldFor = 0;
+              if ((v.heldFor ?? 0) > 1.4 && this.elapsedSec - (v.hootAt ?? -99) > 4.5 && dP < 60) {
+                v.hootAt = this.elapsedSec + Math.random() * 2;
+                this.audio.playHorn(THREE.MathUtils.clamp(1 - dP / 60, 0.05, 0.8) * 0.7, 0.85 + ((v.npcTargetIdx ?? 0) % 5) * 0.07);
+              }
+              if ((v.heldFor ?? 0) > 3.6) {
+                // back off a little first, so there is room to swing out
+                v.backUntil = this.elapsedSec + 1.5;
+                v.aroundUntil = this.elapsedSec + 5.4;
+                v.heldFor = 0;
+              }
+              if (around) cruise = stop < 0.4 ? 0 : THREE.MathUtils.clamp(cruise, 2.6, 5);
+            }
+            const backing = this.elapsedSec < (v.backUntil ?? 0);
             stepVehiclePhysics(
               v,
-              { throttle: v.speed < cruise ? 0.7 : v.speed > cruise + 4 ? -0.7 : v.speed > cruise + 1 ? -0.3 : 0, steer, handbrake: false },
+              { throttle: backing ? (v.speed > -2.6 ? -0.6 : 0) : v.speed < cruise ? 0.7 : v.speed > cruise + 4 ? -0.7 : v.speed > cruise + 1 || (cruise < 0.3 && v.speed > 0.2) ? -0.3 : 0, steer: backing ? 0 : steer, handbrake: false },
               dt,
               this.buildings,
               this.props,
@@ -8810,7 +9139,9 @@ export class GhanaWorldEngine {
       this.copLastX = this.player.x;
       this.copLastZ = this.player.z;
     }
-    const wanted = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, policeClose, dt);
+    // once someone has phoned it in, officers are on their way: hang around and they will find you
+    const reported = this.elapsedSec - this.lastCallAt < 15 && Math.hypot(this.player.x - this.copLastX, this.player.z - this.copLastZ) < 70;
+    const wanted = stepWantedSystem(this.player.wantedHeat, this.player.wantedLevel, policeClose || reported, dt);
     this.player.wantedHeat = wanted.wantedHeat;
     this.player.wantedLevel = wanted.wantedLevel;
     this.player.wantedCooldown = wanted.cooldownProgress;
@@ -9834,9 +10165,11 @@ export class GhanaWorldEngine {
     ped.staggerTimer = heavy ? 0.35 : 0.16;
 
     const pushDist = push > 0 ? push : heavy ? 0.95 : 0.42;
+    // hit from behind they go down on their face, from in front on their back
+    ped.fellForward = Math.sin(ped.heading) * dirX + Math.cos(ped.heading) * dirZ > 0.25;
     if (knockdown > 0) {
       ped.knockdownTimer = knockdown + 0.6;
-      ped.heading = Math.atan2(-dirX, -dirZ); // falls on their back, facing the attacker
+      ped.heading = ped.fellForward ? Math.atan2(dirX, dirZ) : Math.atan2(-dirX, -dirZ);
       ped.social = null;
     }
     const col = this.resolveActorWorldAndVehicles(ped.x + dirX * pushDist, ped.z + dirZ * pushDist, 0.44);
@@ -9856,7 +10189,7 @@ export class GhanaWorldEngine {
       ped.alive = false;
       ped.hostile = false;
       ped.fleeing = false;
-      ped.respawnTimer = ped.linkedVehicleId || ped.missionLevel !== undefined ? 99999 : 14;
+      ped.respawnTimer = ped.linkedVehicleId || ped.missionLevel !== undefined ? 99999 : 30;
       this.kills += 1;
       this.comboCount += 1;
       this.comboResetTimer = 5.5;
@@ -9921,13 +10254,46 @@ export class GhanaWorldEngine {
       ped.fireCooldown = Math.min(ped.fireCooldown, 0.38);
       ped.burstLeft = Math.max(ped.burstLeft, 2);
     } else {
-      ped.fleeing = true;
+      this.frighten(ped, this.player.x, this.player.z, true, 12);
+      ped.sawCrimeAt = this.elapsedSec;
     }
 
     this.alertWitnesses(ped.x, ped.z, 36, false, ped.missionLevel !== undefined, ped.id);
   }
 
   private lastCallAt = -99;
+  private lastViolenceAt = -99;
+
+  /** Send someone running, from a place or from you. */
+  private frighten(p: PedActor, x: number, z: number, player: boolean, secs = 9) {
+    if (!p.fleeing) {
+      p.fleePickAt = 0;
+      p.shelter = null;
+    }
+    p.fleeing = true;
+    p.social = null;
+    p.helping = null;
+    p.dodge = null;
+    p.danger = { x, z, player };
+    p.fleeUntil = this.elapsedSec + secs + (p.id % 4);
+  }
+
+  /** The moment it sinks in: run, freeze, reach for a phone. */
+  private reactNow(p: PedActor, distP: number) {
+    p.reactAt = undefined;
+    if (p.hostile || p.linkedVehicleId || !p.alive) return;
+    const what = reactionTo(p.temper, distP, Boolean(p.reactKill), Math.random());
+    if (what === 'film') {
+      this.startSocial(p, { kind: 'film', timer: 5 + Math.random() * 5, gesture: 'film', lineTimer: 99, speaking: false });
+      if (Math.random() < 0.6) this.pedSay(p, 'filming', 2.4);
+    } else if (what === 'freeze') {
+      this.startSocial(p, { kind: 'cower', timer: 2.5 + Math.random() * 3, gesture: 'cower', lineTimer: 99, speaking: false });
+      this.pedSay(p, 'scared', 1.8);
+    } else {
+      // whoever phones the police gets clear first
+      this.frighten(p, this.player.x, this.player.z, true, what === 'call' ? 4 : 9);
+    }
+  }
   /**
    * People near violence react by temperament: most scream and run, some phone the police
    * (raising your wanted level), brave ones square up, and the odd one pulls a gun.
@@ -9968,17 +10334,23 @@ export class GhanaWorldEngine {
         other.rig.setWeapon('fists');
         this.pedSay(other, 'fightBack', 2);
       } else {
-        other.fleeing = true;
-        if (t === 'caller' && this.elapsedSec - this.lastCallAt > 6) {
-          this.lastCallAt = this.elapsedSec;
-          this.pedSay(other, 'callCops', 3);
-          this.player.wantedHeat = Math.min(100, this.player.wantedHeat + (killing ? 8 : 4));
-        } else if (screams < 3 && Math.random() < (killing ? 0.7 : 0.35)) {
+        // nobody moves in the same instant: it takes a moment to notice, longer from further off
+        other.sawCrimeAt = this.elapsedSec;
+        other.reactKill = killing || other.reactKill;
+        if (other.fleeing || other.reactAt) {
+          other.fleeUntil = Math.max(other.fleeUntil ?? 0, this.elapsedSec + 7);
+          continue;
+        }
+        other.reactAt = this.elapsedSec + 0.1 + d * 0.013 + Math.random() * 0.35;
+        if (screams < 3 && Math.random() < (killing ? 0.7 : 0.35)) {
           screams++;
           this.pedSay(other, d < 8 && killing ? 'mourn' : 'witness', 1.8);
         }
       }
     }
+    this.lastViolenceAt = this.elapsedSec;
+    // drivers put their foot down
+    for (const v of this.vehicles) if (v.isNpcTraffic && Math.hypot(v.x - x, v.z - z) < radius) v.panicUntil = this.elapsedSec + 6 + (v.npcTargetIdx ?? 0) % 3;
     if (screams > 0) this.audio.playPersonShout('pain');
   }
 
@@ -10141,8 +10513,305 @@ export class GhanaWorldEngine {
   private nextBurstAt = 0;
   private nextPunchAt = 0;
 
+  /** The player's own legs: current speed, which way, and where they last stood. */
+  private footSpeed = 0;
+  private footDir = 0;
+  private footX = 0;
+  private footZ = 0;
+
+  /** Everything back to an ordinary day. */
+  private settlePed(p: PedActor) {
+    p.fleeing = false;
+    p.danger = null;
+    p.shelter = null;
+    p.dodge = null;
+    p.helping = null;
+    p.reactAt = undefined;
+    p.reactKill = false;
+    p.sawCrimeAt = undefined;
+    p.social = null;
+    p.kerbWait = 0;
+    p.crossing = false;
+    p.blockedFor = 0;
+    p.move = 0;
+    p.pauseTimer = 0;
+  }
+
+  /** Move someone on their own feet. The legs turn over with the ground really covered. */
+  private walkPed(ped: PedActor, yaw: number, want: number, dt: number) {
+    ped.moveWant = want;
+    const v = (ped.move = ramp(ped.move ?? 0, want, 11 * dt, 14 * dt));
+    const col = this.resolveActorWorldAndVehicles(ped.x + Math.sin(yaw) * v * dt, ped.z + Math.cos(yaw) * v * dt, 0.44);
+    const gone = Math.hypot(col.x - ped.x, col.z - ped.z) / Math.max(dt, 1e-3);
+    ped.x = col.x;
+    ped.z = col.z;
+    ped.blockedFor = gone < v * 0.4 ? (ped.blockedFor ?? 0) + dt : Math.max(0, (ped.blockedFor ?? 0) - dt * 2);
+    if (gone < v * 0.4) ped.move = Math.max(0.6, v * 0.9);
+    // sideways or backwards, the hips follow the feet; backwards the steps run in reverse
+    let off = yaw - ped.heading;
+    off = Math.atan2(Math.sin(off), Math.cos(off));
+    const back = Math.abs(off) > 1.75;
+    motionOf(ped.rig).strafeTo = back ? off - Math.sign(off) * Math.PI : off;
+    ped.walkCycle += v * dt * strideOf(ped.rig, v) * (back ? -1 : 1);
+  }
+
+  /** Cars on the move near you, gathered once a frame for everyone who wants to know. */
+  private movers: Array<Mover & { byPlayer: boolean }> = [];
+  private gatherMovers() {
+    this.movers.length = 0;
+    if (this.activeInterior) return;
+    for (const v of this.vehicles) {
+      if (v.destroyed || v.spec.isAircraft || v.spec.isWatercraft || v.spec.isSpacecraft || Math.abs(v.speed) < 1.5) continue;
+      if (Math.abs(v.x - this.player.x) > 170 || Math.abs(v.z - this.player.z) > 170) continue;
+      this.movers.push({ x: v.x, z: v.z, heading: v.heading, speed: v.speed, halfWidth: v.spec.width / 2, halfLength: v.spec.length / 2, byPlayer: v.isPlayerDriven });
+    }
+  }
+
+  /** Leap out of the way, but only of a car that is really going to hit. */
+  private watchForCars(ped: PedActor, distP: number) {
+    if (ped.dodge) {
+      if (this.elapsedSec < ped.dodge.until) return;
+      const mine = ped.dodge.byPlayer;
+      ped.dodge = null;
+      if (mine && !ped.fleeing && ped.personality === 'civilian') {
+        this.startSocial(ped, { kind: 'angry', timer: 1.7, gesture: 'fist', lineTimer: 99, speaking: true });
+        this.pedSay(ped, 'nearMiss', 1.8);
+      }
+      return;
+    }
+    if (distP > 90 || (this.socialTick + ped.id) % 3 !== 0) return;
+    for (const v of this.movers) {
+      if (Math.abs(v.x - ped.x) > 40 || Math.abs(v.z - ped.z) > 40) continue;
+      const hit = carThreat(ped.x, ped.z, v, v.byPlayer ? 1.5 : 1);
+      if (!hit) continue;
+      ped.dodge = { dx: hit.dx, dz: hit.dz, until: this.elapsedSec + 0.55 + Math.min(0.5, v.speed * 0.02), byPlayer: v.byPlayer };
+      ped.social = null;
+      ped.pauseTimer = 0;
+      if (v.byPlayer && Math.random() < 0.35) this.audio.playPersonShout('panic');
+      return;
+    }
+  }
+
+  private stepDodge(ped: PedActor, dt: number) {
+    const d = ped.dodge!;
+    const yaw = Math.atan2(d.dx, d.dz);
+    ped.move = Math.max(ped.move ?? 0, 3.4); // a jump, not a stroll
+    ped.heading = dampAngle(ped.heading, yaw, 12, dt);
+    this.walkPed(ped, yaw, 5.2, dt);
+  }
+
+  /** How open the way is: 1 clear, less the sooner there is a wall. */
+  private openAhead(x: number, z: number, yaw: number): number {
+    for (const d of [1.4, 3.4, 6]) {
+      const px = x + Math.sin(yaw) * d;
+      const pz = z + Math.cos(yaw) * d;
+      if (this.activeInWater(px, pz)) return d < 2 ? 0 : d < 4 ? 0.35 : 0.7;
+      if (this.resolveActorWorldAndVehicles(px, pz, 0.45).hit) return d < 2 ? 0 : d < 4 ? 0.45 : 0.75;
+    }
+    return 1;
+  }
+
+  /** A front door close by that is not towards the danger. */
+  private doorToHideIn(ped: PedActor): { x: number; z: number } | null {
+    if (this.realm !== 'earth' || !ped.danger) return null;
+    const cs = this.spatialIndex.cellSize;
+    const R = 16;
+    let best: { x: number; z: number } | null = null;
+    let bd = R;
+    for (let cx = Math.floor((ped.x - R) / cs); cx <= Math.floor((ped.x + R) / cs); cx++) {
+      for (let cz = Math.floor((ped.z - R) / cs); cz <= Math.floor((ped.z + R) / cs); cz++) {
+        for (const b of buildingsInCell(this.spatialIndex, cx, cz)) {
+          if (!interiorFor(b)) continue;
+          const door = nearestDoor(b, ped.x, ped.z);
+          const d = Math.hypot(door.x - ped.x, door.z - ped.z);
+          if (d >= bd) continue;
+          const toDoor = (door.x - ped.x) * (ped.danger.x - ped.x) + (door.z - ped.z) * (ped.danger.z - ped.z);
+          if (toDoor > 0 && d > 3) continue;
+          bd = d;
+          best = door;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Running for it: away from the danger itself, round corners, and indoors if there is a door. */
+  private stepFlee(ped: PedActor, distP: number, dt: number) {
+    const now = this.elapsedSec;
+    if (!ped.danger) ped.danger = { x: this.player.x, z: this.player.z, player: true };
+    const g = ped.danger;
+    if (g.player && distP < 45) {
+      g.x = this.player.x;
+      g.z = this.player.z;
+    }
+    const far = Math.hypot(ped.x - g.x, ped.z - g.z);
+    if (ped.shelter) {
+      const dx = ped.shelter.x - ped.x;
+      const dz = ped.shelter.z - ped.z;
+      if (Math.hypot(dx, dz) < 1.1) {
+        // in through the door
+        if (distP < 30) this.audio.playDoorSlam();
+        ped.insideUntil = now + 20 + (ped.id % 5) * 4;
+        this.settlePed(ped);
+        ped.x = this.player.x + 5000 + (ped.id % 10) * 5;
+        ped.z = this.player.z + 5000;
+        return;
+      }
+      ped.fleeYaw = Math.atan2(dx, dz);
+      if ((ped.blockedFor ?? 0) > 0.8) ped.shelter = null;
+    } else if (now >= (ped.fleePickAt ?? 0) || (ped.blockedFor ?? 0) > 0.2) {
+      const first = !ped.fleePickAt;
+      ped.fleePickAt = now + 0.45 + Math.random() * 0.3;
+      if (first && ped.isAmbient && ped.id % 5 < 3 && far > 5) ped.shelter = this.doorToHideIn(ped);
+      ped.fleeYaw = fleeHeading(ped.x, ped.z, g.x, g.z, ped.fleeYaw ?? ped.heading, (yaw) => this.openAhead(ped.x, ped.z, yaw), ped.id % 2 ? 1 : -1);
+      ped.blockedFor = 0;
+      if (first && distP < 30 && Math.random() < 0.25) this.pedSay(ped, 'witness', 1.6);
+    }
+    ped.heading = dampAngle(ped.heading, ped.fleeYaw ?? ped.heading, 9, dt);
+    // fear is quickest close up; out of breath further away
+    const legs = 4.3 + (ped.id % 7) * 0.24;
+    this.walkPed(ped, ped.heading, far < 25 ? legs : Math.max(3, legs - 1), dt);
+    if (far > 55 || (far > 22 && now > (ped.fleeUntil ?? 0))) {
+      ped.fleeing = false;
+      ped.danger = null;
+      ped.shelter = null;
+      ped.fleePickAt = 0;
+      if (ped.isAmbient && ped.temper === 'caller' && ped.sawCrimeAt && now - ped.sawCrimeAt < 30 && now - this.lastCallAt > 12) {
+        this.lastCallAt = now;
+        this.startSocial(ped, { kind: 'call', timer: 4.5, gesture: 'phoneEar', lineTimer: 99, speaking: true });
+        this.pedSay(ped, 'callCops', 4);
+      } else if (ped.isAmbient && this.realm === 'earth') this.findWalk(ped, ped.x, ped.z);
+    }
+  }
+
+  /** Give someone a stretch of pavement to walk. False where there is no street. */
+  private findWalk(ped: PedActor, x: number, z: number, roads = roadsWithin(x, z, 60)): boolean {
+    let best: RoadSegment | null = null;
+    let bd = Infinity;
+    for (const seg of roads) {
+      if (isPavedArea(seg) || Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1) < 14) continue;
+      const lx = seg.x2 - seg.x1;
+      const lz = seg.z2 - seg.z1;
+      const t = THREE.MathUtils.clamp(((x - seg.x1) * lx + (z - seg.z1) * lz) / (lx * lx + lz * lz), 0, 1);
+      const d = Math.hypot(seg.x1 + lx * t - x, seg.z1 + lz * t - z);
+      if (d < bd) {
+        bd = d;
+        best = seg;
+      }
+    }
+    if (!best) return false;
+    ped.route = pavementWalk(best, x, z, ((ped.id * 0.618) % 1 + 1) % 1).route;
+    ped.waypointIdx = 0;
+    ped.blockedFor = 0;
+    return true;
+  }
+
+  /** An ordinary walk: keep to the pavement, look before crossing, go round people, stop for things. */
+  private stepStroll(ped: PedActor, distP: number, dt: number) {
+    const now = this.elapsedSec;
+    const street = Boolean(ped.isAmbient) && this.realm === 'earth';
+    const tick = this.socialTick + ped.id;
+    // someone is lying hurt and it has gone quiet: go and help
+    if (street && !ped.helping && tick % 50 === 0 && ped.id % 3 !== 0 && distP < 70 && now - this.lastViolenceAt > 7) {
+      const hurt = this.peds.find(
+        (q) => !q.alive && !q.linkedVehicleId && q.missionLevel === undefined && Math.abs(q.x - ped.x) < 24 && Math.abs(q.z - ped.z) < 24 && !this.peds.some((o) => o.helping === q),
+      );
+      if (hurt) ped.helping = hurt;
+    }
+    let tx: number;
+    let tz: number;
+    if (ped.helping) {
+      const q = ped.helping;
+      if (q.alive || Math.hypot(q.x - ped.x, q.z - ped.z) > 40) {
+        ped.helping = null;
+        return;
+      }
+      q.respawnTimer = Math.max(q.respawnTimer, 3);
+      tx = q.x;
+      tz = q.z;
+      if (Math.hypot(tx - ped.x, tz - ped.z) < 1.25) {
+        this.startSocial(ped, { kind: 'kneel', timer: 9, gesture: 'kneel', lineTimer: 99, speaking: true, at: { x: tx, z: tz } });
+        this.pedSay(ped, 'helping', 3);
+        return;
+      }
+    } else {
+      const target = ped.route[ped.waypointIdx % ped.route.length];
+      tx = target[0];
+      tz = target[1];
+      if (Math.hypot(tx - ped.x, tz - ped.z) < 1.4 || ((ped.blockedFor ?? 0) > 1.6 && ped.route.length > 1)) {
+        if ((ped.blockedFor ?? 0) > 1.6) ped.steer = 0;
+        ped.blockedFor = 0;
+        ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
+        return;
+      }
+      // every so often there is something else to do
+      if (tick % 240 === 0 && !ped.crossing && Math.random() < 0.14 && (!street || distanceToNearestRoadEdge(ped.x, ped.z) > 0.3)) {
+        const g = (['phoneLook', 'phoneEar', 'handsClasped', 'phoneLook'] as const)[Math.floor(Math.random() * 4)];
+        this.startSocial(ped, { kind: 'idle', timer: 4 + Math.random() * 6, gesture: g, lineTimer: 99, speaking: false });
+        if (g === 'phoneEar' && distP < 14) this.pedSay(ped, 'onPhone', 2.6);
+        return;
+      }
+    }
+    let yaw = Math.atan2(tx - ped.x, tz - ped.z);
+    let pace = ped.helping ? 3 : ped.speed;
+
+    // the kerb: wait for a gap in the traffic
+    if (street && tick % 6 === 0) {
+      const here = distanceToNearestRoadEdge(ped.x, ped.z);
+      ped.crossing = here < 0;
+      const ax = ped.x + Math.sin(yaw) * 1.3;
+      const az = ped.z + Math.cos(yaw) * 1.3;
+      if (here >= 0 && distanceToNearestRoadEdge(ax, az) < 0) {
+        const waited = ped.kerbWait ?? 0;
+        const need = waited > 9 ? 1.8 : 4.6;
+        const ok = clearToCross(ped.x + Math.sin(yaw) * 3.2, ped.z + Math.cos(yaw) * 3.2, this.movers, need) && clearToCross(ped.x + Math.sin(yaw) * 7, ped.z + Math.cos(yaw) * 7, this.movers, need);
+        ped.kerbWait = ok ? 0 : waited + 0.001;
+      } else ped.kerbWait = 0;
+    }
+    const m = motionOf(ped.rig);
+    if (ped.kerbWait) {
+      ped.kerbWait += dt;
+      ped.heading = dampAngle(ped.heading, yaw, 6, dt);
+      m.look = Math.sin(now * 1.5 + ped.id) * 1.1; // left, right, left again
+      return;
+    }
+    if (ped.crossing) pace *= 1.3;
+
+    // others in the way: ease to one side; walls and parked cars: find the way round
+    if (tick % 6 === 0 && distP < 70) {
+      let steer = 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const lookAt = (ox: number, oz: number, gap: number) => {
+        const f = (ox - ped.x) * fx + (oz - ped.z) * fz;
+        const side = (ox - ped.x) * fz - (oz - ped.z) * fx;
+        if (f > 0.2 && f < 3.2 && Math.abs(side) < gap) steer += (side > 0.05 ? 1 : -1) * (1 - f / 3.6) * 0.75;
+      };
+      for (const o of this.peds) {
+        if (o === ped || o === ped.helping || Math.abs(o.x - ped.x) > 3.3 || Math.abs(o.z - ped.z) > 3.3) continue;
+        lookAt(o.x, o.z, 0.85);
+      }
+      if (distP < 3.3 && !this.player.drivenVehicleId) lookAt(this.player.x, this.player.z, 0.95);
+      const px = (a: number) => this.resolveActorWorldAndVehicles(ped.x + Math.sin(a) * 1.5, ped.z + Math.cos(a) * 1.5, 0.44).hit;
+      if (px(yaw + steer)) {
+        const s0 = ped.steer && Math.abs(ped.steer) > 0.6 ? Math.sign(ped.steer) : ped.id % 2 ? 1 : -1;
+        for (const a of [0.7, -0.7, 1.25, -1.25, 1.9, -1.9]) {
+          if (!px(yaw + a * s0)) {
+            steer = a * s0;
+            break;
+          }
+        }
+      }
+      ped.steer = THREE.MathUtils.clamp(steer, -2, 2);
+    }
+    yaw += ped.steer ?? 0;
+    ped.heading = dampAngle(ped.heading, yaw, 6, dt);
+    this.walkPed(ped, ped.heading, pace, dt);
+  }
+
   private stepPedsAndCombat(dt: number, activeDriven: VehicleState | null) {
     this.socialTick++;
+    this.gatherMovers();
     if (this.realm === 'iss') {
       for (const ped of this.peds) {
         const q = clampToIss(ped.x, ped.z);
@@ -10165,6 +10834,12 @@ export class GhanaWorldEngine {
           ped.staggerTimer = 0;
           ped.x = ped.spawnX;
           ped.z = ped.spawnZ;
+          if (ped.isAmbient && this.realm === 'earth') {
+            // out of sight; the crowd keeper brings them back round a corner somewhere
+            ped.x = this.player.x + 5000 + (ped.id % 10) * 5;
+            ped.z = this.player.z + 5000;
+          }
+          this.settlePed(ped);
           ped.rig.setWeapon('fists');
           ped.rig.group.rotation.x = 0;
         }
@@ -10174,7 +10849,7 @@ export class GhanaWorldEngine {
       if (ped.knockdownTimer && ped.knockdownTimer > 0) {
         ped.knockdownTimer = Math.max(0, ped.knockdownTimer - dt);
         if (ped.knockdownTimer === 0 && ped.personality !== 'civilian' && ped.personality !== 'trader') ped.hostile = true;
-        else if (ped.knockdownTimer === 0) ped.fleeing = true;
+        else if (ped.knockdownTimer === 0) this.frighten(ped, this.player.x, this.player.z, true, 9);
         continue;
       }
       if (ped.staggerTimer > 0) ped.staggerTimer = Math.max(0, ped.staggerTimer - dt);
@@ -10184,6 +10859,8 @@ export class GhanaWorldEngine {
       const dxP = this.player.x - ped.x;
       const dzP = this.player.z - ped.z;
       const distP = Math.hypot(dxP, dzP);
+      if (!ped.moveWant) ped.move = ramp(ped.move ?? 0, 0, 0, 12 * dt);
+      ped.moveWant = 0;
 
       // A citizen who squared up gives up once you are long gone
       if (ped.hostile && ped.isAmbient && !ped.dispatched && ped.personality === 'civilian' && distP > 110) {
@@ -10194,7 +10871,9 @@ export class GhanaWorldEngine {
       // Skip far-away NPC AI when > 155m from player (saves massive CPU!)
       if (distP > 155 && !ped.hostile) continue;
       if (ped.bubble) tickBubble(ped.bubble, dt, null, ped.rig.group.scale.y);
+      if (ped.reactAt && this.elapsedSec >= ped.reactAt) this.reactNow(ped, distP);
       this.stepPedSocial(ped, distP, dt);
+      if (!ped.hostile && ped.personality !== 'trader') this.watchForCars(ped, distP);
       if (ped.social && (ped.hostile || ped.fleeing || ped.staggerTimer > 0) && ped.social.kind !== 'cower') ped.social = null;
 
       if (
@@ -10223,10 +10902,7 @@ export class GhanaWorldEngine {
         const sd = Math.hypot(sx, sz);
         ped.heading = dampAngle(ped.heading, sd > 2 ? Math.atan2(sx, sz) : ped.heading + Math.sin(this.elapsedSec + ped.id) * 0.5, 4, dt);
         if (sd > 2) {
-          const col = this.resolveActorWorldAndVehicles(ped.x + Math.sin(ped.heading) * 3.2 * dt, ped.z + Math.cos(ped.heading) * 3.2 * dt, 0.44);
-          ped.x = col.x;
-          ped.z = col.z;
-          ped.walkCycle += 3.2 * dt * 2.1;
+          this.walkPed(ped, ped.heading, 3.2, dt);
         }
       } else if (ped.hostile && ped.staggerTimer <= 0) {
         ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 10, dt);
@@ -10234,25 +10910,17 @@ export class GhanaWorldEngine {
         if (distP > 18 && (distP < 75 || ped.dispatched || ped.missionLevel !== undefined)) {
           const moveSpd = (ped.dispatched || ped.missionLevel !== undefined) && distP > 40 ? 5.6 : 4.2;
           if (ped.dispatched && ped.fireCooldown <= 0.05 && distP > 40 && Math.random() < 0.02) this.pedSay(ped, 'copShout', 2);
-          const col = this.resolveActorWorldAndVehicles(
-            ped.x + Math.sin(ped.heading) * moveSpd * dt,
-            ped.z + Math.cos(ped.heading) * moveSpd * dt,
-            0.44,
-          );
-          ped.x = col.x;
-          ped.z = col.z;
-          ped.walkCycle += moveSpd * dt * 2.1;
+          // round the corner rather than into the wall
+          const way = ped.heading + ((ped.blockedFor ?? 0) > 0.25 ? (ped.id % 2 ? 1.2 : -1.2) : 0);
+          this.walkPed(ped, way, moveSpd, dt);
         } else if (distP <= 18 && distP > 2.2) {
-          const dirSign = Math.sin(this.elapsedSec * 0.9 + ped.id) >= 0 ? 1 : -1;
-          const strafeAng = ped.heading + dirSign * Math.PI * 0.5;
-          const col = this.resolveActorWorldAndVehicles(
-            ped.x + Math.sin(strafeAng) * 2.8 * dt,
-            ped.z + Math.cos(strafeAng) * 2.8 * dt,
-            0.44,
-          );
-          ped.x = col.x;
-          ped.z = col.z;
-          ped.walkCycle += 2.8 * dt * 2.7;
+          // circle, close in or back off depending on what they are holding
+          const brawler = ped.weapon === 'fists';
+          let side = Math.sin(this.elapsedSec * 0.9 + ped.id * 1.7) >= 0 ? 1 : -1;
+          if ((ped.blockedFor ?? 0) > 0.3) side = -side;
+          if (brawler) this.walkPed(ped, ped.heading, distP > 5 ? 4.6 : 2.6, dt);
+          else if (distP < 6) this.walkPed(ped, ped.heading + Math.PI + side * 0.5, 2.2, dt);
+          else if (Math.sin(this.elapsedSec * 1.7 + ped.id * 2.3) > -0.35) this.walkPed(ped, ped.heading + side * Math.PI * 0.5, 2.2, dt);
         }
 
         ped.fireCooldown -= dt;
@@ -10296,30 +10964,9 @@ export class GhanaWorldEngine {
           this.audio.playWeaponFire(ped.weapon, { x: mx, y: pedY, z: mz });
         }
       } else if (ped.fleeing && ped.staggerTimer <= 0) {
-        const awayYaw = Math.atan2(-dxP, -dzP);
-        ped.heading = dampAngle(ped.heading, awayYaw, 10, dt);
-        const fleeSpd = 5.2;
-        const col = this.resolveActorWorldAndVehicles(
-          ped.x + Math.sin(ped.heading) * fleeSpd * dt,
-          ped.z + Math.cos(ped.heading) * fleeSpd * dt,
-          0.44,
-        );
-        if (col.hit) {
-          // Smart obstacle sidestep instead of running endlessly into a wall
-          const sideYaw = ped.heading + (ped.id % 2 === 0 ? Math.PI * 0.45 : -Math.PI * 0.45);
-          const slide = this.resolveActorWorldAndVehicles(
-            ped.x + Math.sin(sideYaw) * fleeSpd * dt,
-            ped.z + Math.cos(sideYaw) * fleeSpd * dt,
-            0.44,
-          );
-          ped.x = slide.x;
-          ped.z = slide.z;
-        } else {
-          ped.x = col.x;
-          ped.z = col.z;
-        }
-        ped.walkCycle += fleeSpd * dt * 1.85;
-        if (distP > 55) ped.fleeing = false;
+        this.stepFlee(ped, distP, dt);
+      } else if (ped.dodge && ped.staggerTimer <= 0) {
+        this.stepDodge(ped, dt);
       } else if (ped.social && ped.staggerTimer <= 0 && this.runPedSocial(ped, dxP, dzP, dt)) {
         // talking / waving / hands up: stays put
       } else if (ped.personality === 'trader') {
@@ -10328,67 +10975,7 @@ export class GhanaWorldEngine {
           ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 6, dt);
         }
       } else if (ped.staggerTimer <= 0 && ped.route.length > 0) {
-        // Smart vehicle awareness: step sideways off roads if a fast car/trotro/okada approaches
-        let dodgeX = 0;
-        let dodgeZ = 0;
-        for (const v of this.vehicles) {
-          if (v.destroyed || v.spec.isAircraft || v.spec.isWatercraft || Math.abs(v.speed) < 4) continue;
-          const dvx = ped.x - v.x;
-          const dvz = ped.z - v.z;
-          const distSq = dvx * dvx + dvz * dvz;
-          if (distSq > 225) continue;
-          const distV = Math.sqrt(distSq) || 1;
-          const vFwdX = Math.sin(v.heading);
-          const vFwdZ = Math.cos(v.heading);
-          const dot = (dvx * vFwdX + dvz * vFwdZ) / distV;
-          if (dot > 0.25) {
-            const cross = vFwdX * dvz - vFwdZ * dvx;
-            const sideSign = cross >= 0 ? 1 : -1;
-            dodgeX = -vFwdZ * sideSign;
-            dodgeZ = vFwdX * sideSign;
-            break;
-          }
-        }
-
-        if (dodgeX !== 0 || dodgeZ !== 0) {
-          const dodgeYaw = Math.atan2(dodgeX, dodgeZ);
-          ped.heading = dampAngle(ped.heading, dodgeYaw, 14, dt);
-          const col = this.resolveActorWorldAndVehicles(
-            ped.x + dodgeX * 4.5 * dt,
-            ped.z + dodgeZ * 4.5 * dt,
-            0.44,
-          );
-          ped.x = col.x;
-          ped.z = col.z;
-          ped.walkCycle += 4.5 * dt * 2.3;
-        } else if ((ped.pauseTimer ?? 0) > 0) {
-          ped.pauseTimer = (ped.pauseTimer ?? 0) - dt;
-          if (distP < 6) {
-            ped.heading = dampAngle(ped.heading, Math.atan2(dxP, dzP), 4, dt);
-          }
-        } else {
-          const target = ped.route[ped.waypointIdx % ped.route.length];
-          const dx = target[0] - ped.x;
-          const dz = target[1] - ped.z;
-          if (Math.hypot(dx, dz) < 1.6) {
-            ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
-            if ((ped.id + ped.waypointIdx) % 3 === 0) {
-              ped.pauseTimer = 1.6 + (ped.id % 3) * 0.7;
-            }
-          }
-          ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
-          const col = this.resolveActorWorldAndVehicles(
-            ped.x + Math.sin(ped.heading) * ped.speed * dt,
-            ped.z + Math.cos(ped.heading) * ped.speed * dt,
-            0.44,
-          );
-          ped.x = col.x;
-          ped.z = col.z;
-          if (col.hit && ped.route.length > 1) {
-            ped.waypointIdx = (ped.waypointIdx + 1) % ped.route.length;
-          }
-          ped.walkCycle += ped.speed * dt * 4.3;
-        }
+        this.stepStroll(ped, distP, dt);
       }
 
       if (activeDriven && Math.abs(activeDriven.speed) > 6.5) {
@@ -10628,6 +11215,20 @@ export class GhanaWorldEngine {
     /** Hands up in a fighting guard (0..1). */
     guard = 0,
   ) {
+    const m = motionOf(rig);
+    // speeding up, slowing down and turning, worked out from how the body actually moved
+    const step = Math.max(dt, 1e-3);
+    const yaw = rig.group.rotation.y;
+    let turn = yaw - m.heading;
+    if (turn > Math.PI) turn -= Math.PI * 2;
+    else if (turn < -Math.PI) turn += Math.PI * 2;
+    if (Math.abs(turn) > 1.2) turn = 0;
+    m.lean = THREE.MathUtils.damp(m.lean, THREE.MathUtils.clamp((speed - m.speed) / step, -14, 14) * 0.016, 9, dt);
+    m.bank = THREE.MathUtils.damp(m.bank, THREE.MathUtils.clamp((turn / step) * speed * 0.016, -0.2, 0.2), 7, dt);
+    m.heading = yaw;
+    m.speed = speed;
+    m.crouch = THREE.MathUtils.damp(m.crouch, m.crouchTo, 8, dt);
+    rig.footPitch = null;
     const unarmed = !rig.weaponGroup.visible || rig.heldWeapon === 'fists';
     rig.fistClench = THREE.MathUtils.damp(rig.fistClench ?? 0, unarmed && (guard > 0.3 || punchT >= 0 || (aiming && isMelee)) ? 1 : 0, 18, dt);
     if (isSwimming && this.realm === 'iss') {
@@ -10685,54 +11286,85 @@ export class GhanaWorldEngine {
     rig.hips.rotation.x = THREE.MathUtils.damp(rig.hips.rotation.x, 0, 14, dt);
     const moving = speed > 0.15;
     const stride = moving ? Math.sin(walkCycle) : 0;
-    const strideCos = moving ? Math.cos(walkCycle) : 0;
-    const sprinting = speed > 5.2;
-    const jogging = speed > 2.2;
-    // Gait scales with speed: short relaxed steps when walking, longer driving strides when running.
-    const legAmp = moving ? THREE.MathUtils.clamp(0.24 + speed * 0.1, 0.34, 0.82) : 0;
+    const sprinting = speed > 4.6;
+    // 0 walking, 1 jogging, 2 flat out, with everything in between
+    const pace = THREE.MathUtils.clamp((speed - 1.6) / 1.4, 0, 1) + THREE.MathUtils.clamp((speed - 3.4) / 2.6, 0, 1);
+    const by = (walk: number, jog: number, run: number) => (pace < 1 ? walk + (jog - walk) * pace : jog + (run - jog) * (pace - 1));
     const held = rig.heldWeapon;
     const longGun = rig.weaponGroup.visible && (held === 'rifle' || held === 'shotgun' || held === 'smg');
+    const legs = rig.legShape ?? DEFAULT_LEG;
+    const size = legScale(legs);
+    const calm = !moving && !aiming && !staggered && grounded;
 
-    const kneeAmp = sprinting ? 1.35 : jogging ? 1.0 : 0.62;
-
-    // Two bobs per cycle (one per footfall); lowest just after each foot lands.
-    const bobAmp = sprinting ? 0.06 : jogging ? 0.04 : 0.022;
-    const bobY = moving
-      ? -Math.abs(Math.cos(walkCycle)) * bobAmp + bobAmp * 0.5
-      : Math.sin(this.elapsedSec * 1.6) * 0.006;
-    rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.92 + bobY, 18, dt);
-
-    const lean = sprinting ? 0.2 : jogging ? 0.09 : 0.03;
-    const targetTorsoX = staggered ? -0.32 : aiming ? 0.08 : moving ? lean : 0;
-    rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, targetTorsoX, 10, dt);
+    const lean = by(0.03, 0.1, 0.19);
+    const targetTorsoX = staggered ? -0.32 : aiming ? 0.08 : (moving ? lean : 0) + m.lean + m.stoop + m.crouch * 0.62;
+    if (!m.busyArms) rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, targetTorsoX, 12, dt);
+    const glance = Math.sin(this.elapsedSec * 0.45 + m.idle) * 0.18 * Math.max(0, Math.sin(this.elapsedSec * 0.21 + m.idle * 1.7));
     rig.headGroup.rotation.y = THREE.MathUtils.damp(
       rig.headGroup.rotation.y,
-      moving ? 0 : Math.sin(this.elapsedSec * 0.45) * 0.18 * Math.max(0, Math.sin(this.elapsedSec * 0.21)),
-      4,
+      m.look !== null ? THREE.MathUtils.clamp(m.look, -1.15, 1.15) : moving ? THREE.MathUtils.clamp(m.bank * 2, -0.3, 0.3) : glance,
+      m.look !== null ? 7 : 4,
       dt,
     );
-    rig.headGroup.rotation.x = THREE.MathUtils.damp(
+    if (!m.busyArms) rig.headGroup.rotation.x = THREE.MathUtils.damp(
       rig.headGroup.rotation.x,
-      staggered ? -0.22 : -targetTorsoX * 0.7,
+      staggered ? -0.22 : -targetTorsoX * (m.crouch > 0.3 ? 0.2 : 0.7),
       10,
       dt,
     );
 
-    // Hip flexion: forward is negative x. Knees bend mostly during the swing phase.
-    const lHip = stride * legAmp;
-    const rHip = -stride * legAmp;
-    const targetLLeg = !grounded ? -0.5 : lHip - (moving ? Math.max(0, -strideCos) * 0.12 * kneeAmp : 0);
-    const targetRLeg = !grounded ? 0.3 : rHip - (moving ? Math.max(0, strideCos) * 0.12 * kneeAmp : 0);
-    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, targetLLeg, 20, dt);
-    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, targetRLeg, 20, dt);
+    // Feet going one way while the body faces another: the hips turn to follow the feet
+    m.strafe = THREE.MathUtils.damp(m.strafe, moving ? THREE.MathUtils.clamp(m.strafeTo, -1.1, 1.1) : 0, 9, dt);
 
-    const swingL = Math.max(0, -strideCos);
-    const swingR = Math.max(0, strideCos);
-    const stanceFlex = moving ? 0.08 : 0.03;
-    const targetLShin = !grounded ? 0.75 : stanceFlex + swingL * swingL * kneeAmp;
-    const targetRShin = !grounded ? 0.45 : stanceFlex + swingR * swingR * kneeAmp;
-    rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, targetLShin, 20, dt);
-    rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, targetRShin, 20, dt);
+    const kickingNow = punchT >= 0 && meleeStep >= 5;
+    const stance = unarmed && !moving && (punchT >= 0 || guard > 0.05 || (aiming && isMelee));
+    if (!grounded && !kickingNow) {
+      // in the air: legs gather under you, then reach for the ground on the way down
+      m.legs = 0;
+      const falling = rig === this.playerRig ? THREE.MathUtils.clamp(-this.player.vy / 6, 0, 1) : 0;
+      const d = (o: THREE.Object3D, to: number) => (o.rotation.x = THREE.MathUtils.damp(o.rotation.x, to, 11, dt));
+      d(rig.leftLeg, THREE.MathUtils.lerp(-0.95, -0.42, falling));
+      d(rig.leftShin, THREE.MathUtils.lerp(1.25, 0.4, falling));
+      d(rig.rightLeg, THREE.MathUtils.lerp(-0.15, 0.02, falling));
+      d(rig.rightShin, THREE.MathUtils.lerp(0.95, 0.34, falling));
+      rig.footPitch = { left: 0.3, right: 0.45 };
+      rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, 0.92, 12, dt);
+    } else if (!kickingNow && !stance) {
+      const gait = speed;
+      let drop: number;
+      if (moving) {
+        drop = hipDrop(walkCycle, gait, size) - m.crouch * 0.2;
+        legPose(legs, footPhase(walkCycle, true), gait, drop, _legL);
+        legPose(legs, footPhase(walkCycle, false), gait, drop, _legR);
+      } else {
+        // standing: weight settles on one leg, then the other; crouching folds both
+        const shift = calm ? Math.sin(this.elapsedSec * 0.31 + m.idle) : 0;
+        drop = -0.012 + Math.sin(this.elapsedSec * 1.6 + m.idle) * 0.003 - m.crouch * 0.44 * size;
+        const hip = legs.thigh + legs.shin + legs.ankle + drop;
+        const back = m.crouch * 0.95;
+        solveLeg(legs, 0.02 + Math.max(0, shift) * 0.05 + m.crouch * 0.24, legs.ankle - hip, 0, _legL);
+        solveLeg(
+          legs,
+          0.02 + Math.max(0, -shift) * 0.05 - m.crouch * 0.2,
+          legs.ankle * Math.cos(back) + legs.ball * Math.sin(back) - hip,
+          back,
+          _legR,
+        );
+      }
+      // the legs catch up with the cycle in a moment, then follow it exactly so that feet do not skate
+      m.legs = Math.min(1, m.legs + dt * (moving ? 6 : 1.5));
+      if (!moving) m.legs = Math.min(m.legs, 0.4);
+      const ease = 1 - Math.exp(-THREE.MathUtils.lerp(12, 160, m.legs * m.legs) * dt);
+      const to = (o: THREE.Object3D, x: number) => (o.rotation.x += (x - o.rotation.x) * ease);
+      to(rig.leftLeg, _legL.hip);
+      to(rig.leftShin, _legL.knee);
+      to(rig.rightLeg, _legR.hip);
+      to(rig.rightShin, _legR.knee);
+      rig.footPitch = { left: _legL.foot, right: _legR.foot };
+      rig.hips.position.y += (0.92 + drop - rig.hips.position.y) * ease;
+    } else {
+      m.legs = 0;
+    }
 
     const fighting = (unarmed && (punchT >= 0 || guard > 0.05 || (aiming && isMelee))) || (punchT >= 0 && meleeStep >= 5);
     if (fighting) {
@@ -10764,17 +11396,21 @@ export class GhanaWorldEngine {
       rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, sprinting ? -1.15 : -0.95, 14, dt);
       rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.6, 14, dt);
       rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -1.0, 14, dt);
+    } else if (m.busyArms) {
+      // the hands are doing something else: applyGesture poses the upper body
+      rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, 0, 12, dt);
     } else {
       // Pelvis turns with the forward leg, shoulders counter-rotate; arms swing opposite the legs.
-      const torsoTwist = moving ? -stride * (sprinting ? 0.16 : jogging ? 0.1 : 0.06) : 0;
-      const hipTwist = moving ? stride * (sprinting ? 0.12 : 0.08) : 0;
-      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, torsoTwist, 12, dt);
-      rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, hipTwist, 12, dt);
-      const armAmp = !moving ? 0 : sprinting ? 0.95 : jogging ? 0.55 : 0.32;
+      const torsoTwist = moving ? -stride * by(0.07, 0.11, 0.16) * m.sway : 0;
+      const hipTwist = moving ? stride * by(0.07, 0.08, 0.12) * m.sway : 0;
+      rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, torsoTwist - m.strafe, 16, dt);
+      rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, hipTwist + m.strafe, 16, dt);
+      const armAmp = !moving ? 0 : by(0.34 * Math.min(1, speed / 1.1), 0.58, 0.95) * m.arm;
+      const flung = grounded ? 0 : -0.5;
       const restArm = moving ? 0.04 : 0.02;
-      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -stride * armAmp + restArm, 14, dt);
-      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, stride * armAmp + restArm, 14, dt);
-      const armBend = sprinting ? -1.45 : jogging ? -1.15 : moving ? -0.28 : -0.14;
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -stride * armAmp + restArm + flung, 18, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, stride * armAmp + restArm + flung, 18, dt);
+      const armBend = moving ? by(-0.26, -1.2, -1.5) : -0.14;
       // forearms bend a little more on the forward swing
       const lBend = armBend - (moving ? Math.max(0, stride) * 0.25 : 0);
       const rBend = armBend - (moving ? Math.max(0, -stride) * 0.25 : 0);
@@ -10783,10 +11419,17 @@ export class GhanaWorldEngine {
     }
     if (!fighting) {
       for (const limb of [rig.leftArm, rig.rightArm, rig.leftLeg, rig.rightLeg]) {
+        if (m.busyArms && (limb === rig.leftArm || limb === rig.rightArm)) continue;
         limb.rotation.y = THREE.MathUtils.damp(limb.rotation.y, 0, 14, dt);
-        limb.rotation.z = THREE.MathUtils.damp(limb.rotation.z, 0, 14, dt);
+        // in the air the arms go out for balance
+        limb.rotation.z = THREE.MathUtils.damp(limb.rotation.z, grounded || aiming || longGun ? 0 : limb === rig.leftArm ? -0.6 : limb === rig.rightArm ? 0.6 : 0, 14, dt);
       }
-      rig.torso.rotation.z = THREE.MathUtils.damp(rig.torso.rotation.z, 0, 14, dt);
+      // into the bend when running; the shoulders roll a little over the standing leg when walking
+      rig.torso.rotation.z = THREE.MathUtils.damp(rig.torso.rotation.z, -m.bank + (moving ? stride * 0.025 * m.sway * (1 - Math.min(1, pace)) : 0), 12, dt);
+      if ((aiming || longGun) && Math.abs(m.strafe) > 0.01) {
+        rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, m.strafe, 16, dt);
+        rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, (longGun ? 0.24 : 0.14) - m.strafe, 16, dt);
+      }
     }
   }
 
@@ -11286,6 +11929,7 @@ export class GhanaWorldEngine {
       const refX = this.phase === 'title' ? 0 : this.player.x;
       const refZ = this.phase === 'title' ? 0 : this.player.z;
 
+      let phones = 0;
       for (const ped of this.peds) {
         if (this.phase === 'title' && ped.personality !== 'trader' && ped.route.length > 0) {
           const target = ped.route[ped.waypointIdx % ped.route.length];
@@ -11295,7 +11939,7 @@ export class GhanaWorldEngine {
           ped.heading = dampAngle(ped.heading, Math.atan2(dx, dz), 8, dt);
           ped.x += Math.sin(ped.heading) * ped.speed * dt;
           ped.z += Math.cos(ped.heading) * ped.speed * dt;
-          ped.walkCycle += ped.speed * dt * 4.3;
+          ped.walkCycle += ped.speed * dt * strideOf(ped.rig, ped.speed);
         }
 
         const distSq = (ped.x - refX) ** 2 + (ped.z - refZ) ** 2;
@@ -11308,18 +11952,14 @@ export class GhanaWorldEngine {
         if (!ped.alive) {
           if (ped.rig.targetMarker) ped.rig.targetMarker.visible = false;
           if (ped.rig.lockMarker) ped.rig.lockMarker.visible = false;
-          ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + 0.16, ped.z);
-          ped.rig.group.rotation.y = ped.heading;
-          ped.rig.group.rotation.x = THREE.MathUtils.damp(ped.rig.group.rotation.x, -Math.PI / 2, 12, dt);
+          this.poseFallen(ped, true, dt);
           continue;
         }
 
         if (ped.knockdownTimer && ped.knockdownTimer > 0) {
           // flat on the back, then pushing back up for the last 0.6 s
           const down = ped.knockdownTimer > 0.6;
-          ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + (down ? 0.14 : 0.07), ped.z);
-          ped.rig.group.rotation.y = ped.heading;
-          ped.rig.group.rotation.x = THREE.MathUtils.damp(ped.rig.group.rotation.x, down ? -Math.PI / 2 : 0, down ? 14 : 7, dt);
+          this.poseFallen(ped, down, dt);
           continue;
         }
         ped.rig.group.rotation.x = 0;
@@ -11345,11 +11985,14 @@ export class GhanaWorldEngine {
         const every = distSq < 60 * 60 ? 1 : 2;
         if (distSq < 78 * 78 && (this.visFrame + ped.id) % every === 0) {
           const socialGesture: PedGesture | null = ped.social ? ped.social.gesture : null;
-          const holding = Boolean(ped.social) || (ped.pauseTimer ?? 0) > 0 || ped.personality === 'trader';
+          const m = motionOf(ped.rig);
+          m.busyArms = socialGesture !== null;
+          m.crouchTo = socialGesture === 'cower' ? 1 : socialGesture === 'kneel' ? 0.94 : 0;
+          if (!ped.kerbWait) m.look = this.whereToLook(ped, Math.sqrt(distSq));
           this.animateCharacterRig(
             ped.rig,
             ped.walkCycle,
-            ped.fleeing ? 5.0 : holding ? 0 : ped.speed,
+            ped.move ?? 0,
             ped.hostile || ped.aimAnimTimer > 0 || ped.meleeTimer > 0,
             ped.aimAnimTimer > 0.25 ? 0.8 : 0,
             ped.meleeTimer > 0,
@@ -11362,8 +12005,18 @@ export class GhanaWorldEngine {
             ped.meleeTimer > 0 || (ped.hostile && ped.rig.heldWeapon === 'fists' && !ped.fleeing) ? 1 : 0,
           );
           applyGesture(ped.rig, socialGesture, this.elapsedSec + ped.id, dt * every);
+          if (holdsPhone(socialGesture) && ped.rig.palm && phones < this.phoneMesh.instanceMatrix.count) {
+            ped.rig.palm(_v3B, _quat);
+            // lying in the palm, screen towards the face
+            _quat.multiply(_phoneTurn);
+            this.phoneMesh.setMatrixAt(phones++, _mat4.compose(_v3B, _quat, _scale.set(1, 1, 1)));
+          }
         }
       }
+
+      this.phoneMesh.count = phones;
+      this.phoneMesh.visible = phones > 0;
+      if (phones) this.phoneMesh.instanceMatrix.needsUpdate = true;
 
       if (this.realm === 'earth') {
         for (const c of this.collectibles) {
@@ -11402,7 +12055,10 @@ export class GhanaWorldEngine {
         // your own driver shows through the glass, unless you are looking out from the seat
         const yours = v.isPlayerDriven && !rig.seat && !v.spec.isSpacecraft && this.cameraMode !== 'hood';
         rig.driverHead.visible = !v.destroyed && (yours || (v.hasDriver && !v.driverEliminated && !v.isPlayerDriven));
-        rig.group.position.set(v.x, v.y, v.z);
+        // roads are laid a little above the ground: the tyres stand on the tarmac, not in it
+        const onWheels = !v.airborne && !v.spec.isWatercraft && !v.spec.isSpacecraft && d2 < 150 * 150 && !(v.isPlayerDriven && this.wasInWater);
+        const grounded = onWheels && (!v.spec.isAircraft || v.y - this.activeGroundY(v.x, v.z) < 0.15);
+        rig.group.position.set(v.x, v.y + (grounded ? this.standOnPaving(v, v.x, v.z) : 0), v.z);
         rig.group.rotation.y = v.heading;
 
         const isEnemyVeh = !v.destroyed && (v.isPoliceChaser || this.director.isFoe(v));

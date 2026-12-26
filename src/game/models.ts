@@ -1,3 +1,4 @@
+import type { LegShape } from './gait';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildJetliner, buildRocket, buildRover, buildSaucer, buildSkyhawk } from './aircraft';
 import * as THREE from 'three';
@@ -83,6 +84,29 @@ function createHeadlightBeamMesh(forwardZ: number, width: number, length: number
   return beam;
 }
 
+/** Per-person movement memory: their own way of walking, and how they were moving last frame. */
+export interface RigMotion {
+  heading: number;
+  speed: number;
+  lean: number;
+  bank: number;
+  /** Shift of the hips towards where the feet are going, when that is not where the body faces. */
+  strafe: number;
+  /** 0..1, how far the legs have caught up with the walk cycle. */
+  legs: number;
+  crouch: number;
+  arm: number;
+  sway: number;
+  stoop: number;
+  idle: number;
+  /** Where to look, as a yaw from straight ahead; null looks where they are going. */
+  look: number | null;
+  crouchTo: number;
+  strafeTo: number;
+  /** A gesture has the arms, trunk and head. */
+  busyArms: boolean;
+}
+
 export interface CharacterRig {
   group: THREE.Group;
   hips: THREE.Group;
@@ -122,6 +146,14 @@ export interface CharacterRig {
   fistClench?: number;
   /** Points in the world the hands are holding on to (handlebars, a wheel). */
   reach?: { left?: THREE.Vector3; right?: THREE.Vector3 } | null;
+  /** This body's own leg lengths, for the walk. */
+  legShape?: LegShape;
+  /** Foot pitch from level (toes down positive), left and right; unset leaves the feet to follow the shins. */
+  footPitch?: { left: number; right: number } | null;
+  /** Middle of the right palm in the world, as last drawn. */
+  palm?: (out: THREE.Vector3, turn: THREE.Quaternion) => void;
+  /** What the animator remembers about this person from frame to frame. */
+  anim?: RigMotion;
   applyProfile: (profile: {
     shirtColor: number;
     pantsColor: number;

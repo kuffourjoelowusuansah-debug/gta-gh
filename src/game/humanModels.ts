@@ -265,6 +265,7 @@ export interface RealisticBody {
   setEnabled: (on: boolean) => void;
 }
 
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -555,6 +556,23 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const charQ = Array.from({ length: nB }, () => new THREE.Quaternion());
   const parentIdx = header.bones.map((b) => b.parent);
   const wristPlus = bones[idx(`wrist.${plusX}`)];
+  {
+    const hip = H(`upperleg01.${plusX}`);
+    const knee = H(`lowerleg01.${plusX}`);
+    const ankle = H(`foot.${plusX}`);
+    rig.legShape = {
+      thigh: Math.hypot(hip.y - knee.y, hip.z - knee.z),
+      shin: Math.hypot(knee.y - ankle.y, knee.z - ankle.z),
+      ankle: Math.max(0.05, ankle.y),
+      ball: 0.13 * (hip.y / 0.92),
+      thighRest: Math.atan2(knee.z - hip.z, hip.y - knee.y),
+      shinRest: Math.atan2(ankle.z - knee.z, knee.y - ankle.y),
+    };
+    rig.palm = (out, turn) => {
+      wristPlus.localToWorld(out.copy(palmGrip));
+      wristPlus.getWorldQuaternion(turn);
+    };
+  }
 
   // ---- hide the block meshes (weapon, markers and ground shadow stay)
   const keep = new Set<THREE.Object3D>();
@@ -703,8 +721,13 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
       qShoulder[k].copy(qTorso).multiply(_q2.identity().slerp(_q, 0.35));
     }
 
-    qFoot.plus.copy(qHips).slerp(qShin.plus, 0.3);
-    qFoot.minus.copy(qHips).slerp(qShin.minus, 0.3);
+    if (rig.footPitch) {
+      qFoot.plus.copy(qHips).multiply(_q.setFromAxisAngle(X_AXIS, rig.footPitch.right));
+      qFoot.minus.copy(qHips).multiply(_q.setFromAxisAngle(X_AXIS, rig.footPitch.left));
+    } else {
+      qFoot.plus.copy(qHips).slerp(qShin.plus, 0.3);
+      qFoot.minus.copy(qHips).slerp(qShin.minus, 0.3);
+    }
 
     const held = rig.heldWeapon;
     const armed = rig.weaponGroup.visible;
@@ -732,7 +755,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
 
     solveBones();
 
-    mesh.position.y = (rig.hips.position.y - 0.92) / (mesh.scale.y || 1);
+    mesh.position.y = (rig.hips.position.y - 0.92) * (mesh.scale.y || 1);
     moveBones();
 
     // Weapon hold. Long guns (and a raised pistol) are placed against the body first, then

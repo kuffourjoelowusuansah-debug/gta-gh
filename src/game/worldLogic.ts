@@ -3568,8 +3568,16 @@ export function stepVehiclePhysics(
       const vt = vx * tx + vz * tz;
 
       const bounce = impactMag > 9 ? 0.28 : 0.05;
-      const newVx = tx * vt * 0.92 + col.normalX * (-vn * bounce);
-      const newVz = tz * vt * 0.92 + col.normalZ * (-vn * bounce);
+      // scraping along costs speed in proportion to how hard the car is pressed against the wall
+      const drag = Math.min(Math.abs(vt), impactMag * 0.45);
+      const slideV = vt - Math.sign(vt) * drag;
+      const newVx = tx * slideV + col.normalX * (-vn * bounce);
+      const newVz = tz * slideV + col.normalZ * (-vn * bounce);
+      if (!spec.isAircraft && Math.abs(vt) > 1.5 && impactMag < Math.abs(vt) * 1.6 && v.speed > 0.5) {
+        // a glancing blow turns the nose along the wall, so you slide off it instead of sticking
+        const off = Math.atan2(tx * Math.sign(vt), tz * Math.sign(vt)) - v.heading;
+        v.heading += Math.max(-0.09, Math.min(0.09, Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, 9 * clampedDt)));
+      }
 
       v.speed = newVx * sinH + newVz * cosH;
       v.lateralVel = newVx * rightX + newVz * rightZ;
