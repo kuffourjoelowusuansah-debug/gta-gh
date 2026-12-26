@@ -11742,7 +11742,15 @@ export class GhanaWorldEngine {
       return;
     }
 
-    const dampK = this.camCut ? 1e4 : this.cameraMode === 'hood' ? 28 : 10;
+    // On the road the camera swings round with the car; if it trails behind, every corner looks like a slide.
+    const onWheels = Boolean(activeDriven && !activeDriven.spec.isAircraft && !activeDriven.spec.spacecraftRole && dist > 0.5);
+    if (onWheels) {
+      // the distance it used to fall back by at speed
+      const back = activeDriven!.speed * (1 / 10 - 1 / 18);
+      desiredX -= Math.sin(activeDriven!.heading) * back;
+      desiredZ -= Math.cos(activeDriven!.heading) * back;
+    }
+    const dampK = this.camCut ? 1e4 : this.cameraMode === 'hood' ? 28 : onWheels ? 18 : 10;
     this.camState.pos.x = THREE.MathUtils.damp(this.camState.pos.x, desiredX, dampK, dt);
     this.camState.pos.y = THREE.MathUtils.damp(this.camState.pos.y, desiredY, dampK, dt);
     this.camState.pos.z = THREE.MathUtils.damp(this.camState.pos.z, desiredZ, dampK, dt);

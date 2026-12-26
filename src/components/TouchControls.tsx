@@ -195,10 +195,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width * 0.5;
     // full lock well inside the rim, so a short push of the thumb is enough
-    const radius = Math.max(26, rect.width * 0.31);
+    const radius = Math.max(24, rect.width * 0.25);
     const raw = Math.max(-1, Math.min(1, (clientX - cx) / radius));
-    // gentle near the middle for holding a lane, full lock at the end
-    const deadzoned = Math.abs(raw) < 0.06 ? 0 : Math.sign(raw) * Math.abs(raw) ** 1.3;
+    // it answers as soon as the thumb leaves the middle
+    const deadzoned = Math.abs(raw) < 0.05 ? 0 : (Math.sign(raw) * (Math.abs(raw) - 0.05)) / 0.95;
     setWheelSteer(deadzoned);
     onMove(deadzoned, 0);
   };

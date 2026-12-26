@@ -434,5 +434,20 @@ test('expanded Earth countries, spaceports, ISS deck, and Moon world with alien 
   assert.equal(getRealmLocationDetails('moon', 480, -320).country, 'Alien Sector');
 });
 
-
-
+test('the player\'s car turns as far as the wheel is turned, without sliding', () => {
+  const turned = (steer: number, handbrake = false) => {
+    const v = { ...createInitialVehicles()[0], x: 0, z: 0, y: 0, heading: 0, speed: 25, lateralVel: 0, angularVel: 0, steerAngle: 0, spec: VEHICLE_SPECS.sedan };
+    let slide = 0;
+    for (let i = 0; i < 30; i++) {
+      stepVehiclePhysics(v, { throttle: 1, steer, handbrake, assist: true }, 1 / 60, [], [], undefined, () => 0);
+      slide = Math.max(slide, Math.abs(v.lateralVel));
+    }
+    return { angle: v.heading, slide };
+  };
+  const part = turned(0.4);
+  const full = turned(1);
+  assert.ok(part.angle > 0.35, `a part turn at 90 km/h should bite, got ${part.angle}`);
+  assert.ok(full.angle > part.angle * 1.4, 'turning the wheel further must turn the car further');
+  assert.ok(full.slide < 0.1, 'no sliding without the drift button');
+  assert.ok(turned(1, true).slide > 2, 'the drift button still slides');
+});

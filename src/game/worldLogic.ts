@@ -3388,7 +3388,7 @@ export function stepVehiclePhysics(
   // a driver turns the wheel less the faster the car goes
   const assist = Boolean(input.assist);
   const targetSteer = input.steer * (assist ? 0.66 * (1 - speedRatio * 0.6) : 0.56 * (1 - speedRatio * 0.72));
-  v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, (assist ? 15 : 9) * clampedDt);
+  v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, (assist ? 24 : 9) * clampedDt);
 
   const isWatercraft = Boolean(spec.isWatercraft);
   const isUfo = spec.spacecraftRole === 'ufo';
@@ -3417,7 +3417,7 @@ export function stepVehiclePhysics(
     v.speed += (thrust - drag * v.speed * v.speed) * clampedDt;
     v.speed = Math.max(8, Math.min(spec.maxSpeed * 1.25, v.speed));
     const maxBank = spec.kind === 'jetliner' ? (assist ? 0.85 : 0.72) : assist ? 1.1 : 1.0;
-    v.rollAngle += (-input.steer * maxBank * Math.min(1, v.speed / vs) - v.rollAngle) * Math.min(1, (assist ? 4 : 2.6) * clampedDt);
+    v.rollAngle += (-input.steer * maxBank * Math.min(1, v.speed / vs) - v.rollAngle) * Math.min(1, (assist ? 6 : 2.6) * clampedDt);
     v.heading += ((-GRAVITY * (assist ? 2.4 : 1.8) * Math.tan(v.rollAngle)) / Math.max(18, v.speed)) * clampedDt;
     v.lateralVel *= Math.max(0, 1 - 3 * clampedDt);
   } else if (isWatercraft) {
@@ -3428,9 +3428,9 @@ export function stepVehiclePhysics(
     v.speed = Math.max(-spec.maxSpeed * 0.25, Math.min(spec.maxSpeed, v.speed));
     // the rudder needs flow over it
     const bite = Math.min(1, Math.abs(v.speed) / 6) * (1 - 0.45 * speedRatio);
-    v.heading += (input.steer * spec.turnSpeed * (assist ? 0.66 : 0.42) * bite * (v.speed >= -0.1 ? 1 : -1) + v.angularVel) * clampedDt;
+    v.heading += (input.steer * spec.turnSpeed * (assist ? 0.85 : 0.42) * bite * (v.speed >= -0.1 ? 1 : -1) + v.angularVel) * clampedDt;
     v.angularVel *= Math.max(0, 1 - 2.5 * clampedDt);
-    v.lateralVel += (-input.steer * Math.abs(v.speed) * 0.24 - v.lateralVel) * Math.min(1, 1.8 * clampedDt);
+    v.lateralVel += (-input.steer * Math.abs(v.speed) * (assist ? 0.1 : 0.24) - v.lateralVel) * Math.min(1, (assist ? 3 : 1.8) * clampedDt);
   } else {
     // --- Cars, bikes, and aircraft on their wheels
     const step = Math.max(1, spec.length * 0.32);
@@ -3480,16 +3480,25 @@ export function stepVehiclePhysics(
 
       // Steering: the wheels ask for a turn, the tyres decide how much of it they can hold.
       const wheelbase = Math.max(1.35, spec.length * 0.56);
+      const direct = assist && !spec.isAircraft;
+      const fullLock = 0.66 * (1 - speedRatio * 0.6);
       const wanted = (v.speed * Math.tan(v.steerAngle)) / wheelbase;
-      const limit = (mu * (assist && !spec.isAircraft ? (input.handbrake ? 2.7 : 2.05) : input.handbrake && !spec.isAircraft ? 1.35 : 1)) / Math.max(1.5, Math.abs(v.speed));
-      const yaw = Math.max(-limit, Math.min(limit, wanted));
+      let limit = (mu * (direct ? 3.4 : input.handbrake && !spec.isAircraft ? 1.35 : 1)) / Math.max(1.5, Math.abs(v.speed));
+      let yaw = Math.max(-limit, Math.min(limit, wanted));
+      if (direct) {
+        // The player's wheel covers exactly what the tyres can do, so every bit of it counts and none is
+        // spent on sliding wide. Rain and dirt take only half as much off as they do for everyone else.
+        limit = Math.min(2.4, limit * Math.sqrt(((spec.grip / 7.4) * GRAVITY * 1.12) / mu), Math.abs(v.speed * Math.tan(0.72)) / wheelbase);
+        const turn = Math.max(-1, Math.min(1, v.steerAngle / fullLock));
+        yaw = Math.sign(turn) * Math.abs(turn) ** 0.62 * limit * (v.speed < 0 ? -1 : 1);
+      }
       v.heading += (yaw + v.angularVel) * clampedDt;
       v.angularVel *= Math.max(0, 1 - 5 * clampedDt);
-      const beyond = Math.max(0, Math.abs(wanted) - limit) * Math.abs(v.speed);
-      const slide = input.handbrake && !spec.isAircraft ? Math.abs(yaw * v.speed) * 0.62 : Math.min(3.2, beyond * (assist ? 0.04 : 0.1)) + Math.abs(yaw * v.speed) * (assist ? 0.025 : 0.045);
-      v.lateralVel += (-Math.sign(yaw || input.steer) * slide - v.lateralVel) * Math.min(1, (input.handbrake ? spec.grip * 0.6 : spec.grip * (1 - 0.4 * wet)) * clampedDt);
-      // asking for more than the tyres have slows the car, which tightens the turn
-      if (assist && sign && av > 13) v.speed -= sign * Math.min(6.5, beyond * 0.32) * clampedDt;
+      const beyond = direct ? 0 : Math.max(0, Math.abs(wanted) - limit) * Math.abs(v.speed);
+      const slide = input.handbrake && !spec.isAircraft ? Math.abs(yaw * v.speed) * 0.62 : direct ? 0 : Math.min(3.2, beyond * 0.1) + Math.abs(yaw * v.speed) * 0.045;
+      v.lateralVel += (-Math.sign(yaw || input.steer) * slide - v.lateralVel) * Math.min(1, (input.handbrake ? spec.grip * 0.6 : direct ? spec.grip * 1.8 : spec.grip * (1 - 0.4 * wet)) * clampedDt);
+      // near full lock the car slows itself, which tightens the turn
+      if (direct && sign && av > 13) v.speed -= sign * 6 * Math.max(0, Math.abs(input.steer) - 0.6) * 2.5 * clampedDt;
       // sliding sideways scrubs off speed
       if (sign) v.speed -= sign * Math.min(Math.abs(v.speed), Math.abs(v.lateralVel) * 0.35 * clampedDt);
 
