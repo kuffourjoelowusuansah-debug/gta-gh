@@ -7,7 +7,11 @@ const CORAL := Color("ff6b4a")
 
 var mode := "none"            # none, foot, car
 var touch := false            # draw the controls at all
-var can_enter := false
+var use_text := ""
+var gun := "fists"
+var armed_car := false
+var fire := false
+var aim := false
 var stick := Vector2.ZERO
 var run := false
 var wheel := 0.0
@@ -19,6 +23,8 @@ var look := Vector2.ZERO      # how far a finger was dragged since the last read
 signal use
 signal pause
 signal horn
+signal swap
+signal kick
 
 var _fingers := {}
 var _stick_at := Vector2.ZERO
@@ -33,6 +39,7 @@ func _ready() -> void:
 func clear() -> void:
 	_fingers.clear()
 	stick = Vector2.ZERO
+	fire = false; aim = false
 	run = false; gas = false; brake = false; hand = false
 	wheel = 0
 	queue_redraw()
@@ -42,15 +49,19 @@ func spots() -> Dictionary:
 	var h := size.y
 	var d := {"pause": [Vector2(w - 78, 58), 34.0]}
 	if mode == "foot":
-		d["run"] = [Vector2(w - 150, h - 140), 74.0]
-		if can_enter:
-			d["use"] = [Vector2(w - 330, h - 120), 66.0]
+		d["fire"] = [Vector2(w - 140, h - 170), 84.0]
+		d["run"] = [Vector2(w - 316, h - 112), 62.0]
+		d["kick" if gun == "fists" else "aim"] = [Vector2(w - 300, h - 268), 54.0]
+		d["swap"] = [Vector2(w - 134, h - 346), 56.0]
+		if use_text != "":
+			d["use"] = [Vector2(w - 470, h - 120), 62.0]
 	elif mode == "car":
 		d["gas"] = [Vector2(w - 128, h - 160), 86.0]
 		d["brake"] = [Vector2(w - 308, h - 120), 72.0]
 		d["hand"] = [Vector2(w - 268, h - 288), 52.0]
 		d["use"] = [Vector2(w - 90, h - 330), 48.0]
 		d["horn"] = [Vector2(w - 420, h - 250), 44.0]
+		if armed_car: d["fire"] = [Vector2(w - 400, h - 370), 50.0]
 	return d
 
 func _input(e: InputEvent) -> void:
@@ -74,6 +85,8 @@ func _input(e: InputEvent) -> void:
 				"use": use.emit()
 				"pause": pause.emit()
 				"horn": horn.emit()
+				"swap": swap.emit()
+				"kick": kick.emit()
 			get_viewport().set_input_as_handled()
 		else:
 			var was: String = _fingers.get(e.index, "")
@@ -83,15 +96,16 @@ func _input(e: InputEvent) -> void:
 		_read()
 	elif e is InputEventScreenDrag:
 		match _fingers.get(e.index, ""):
-			"look": look += e.relative
+			"look", "fire", "aim": look += e.relative
 			"stick": stick = ((e.position - _stick_at) / 80.0).limit_length(1.0)
 			"wheel": wheel = clampf((e.position.x - _wheel_from) / 95.0, -1, 1)
 		queue_redraw()
-	elif e is InputEventMouseMotion and not touch and e.button_mask != 0:
+	elif e is InputEventMouseMotion and not touch and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or e.button_mask != 0):
 		look += e.relative
 
 func _read() -> void:
 	var v := _fingers.values()
+	fire = v.has("fire"); aim = v.has("aim")
 	run = v.has("run"); gas = v.has("gas"); brake = v.has("brake"); hand = v.has("hand")
 	queue_redraw()
 
@@ -118,9 +132,12 @@ func _draw() -> void:
 		draw_circle(b, 104, Color(INK, 0.35))
 		draw_arc(b, 104, 0, TAU, 64, Color(1, 1, 1, 0.5), 3, true)
 		draw_circle(b + stick * 80, 46, Color(1, 1, 1, 0.85))
+		_button(s["fire"][0], s["fire"][1], "Punch" if gun == "fists" else "Fire", fire, true)
 		_button(s["run"][0], s["run"][1], "Run", run)
-		if can_enter:
-			_button(s["use"][0], s["use"][1], "Get in", false, true)
+		if gun == "fists": _button(s["kick"][0], s["kick"][1], "Kick", false)
+		else: _button(s["aim"][0], s["aim"][1], "Aim", aim)
+		_button(s["swap"][0], s["swap"][1], Combat.GUNS[gun]["name"], false)
+		if use_text != "": _button(s["use"][0], s["use"][1], use_text, false, true)
 	else:
 		var c := Vector2(196, size.y - 178)
 		draw_set_transform(c, wheel * 1.9)
@@ -142,3 +159,4 @@ func _draw() -> void:
 		_button(s["hand"][0], s["hand"][1], "Drift", hand)
 		_button(s["use"][0], s["use"][1], "Out", false)
 		_button(s["horn"][0], s["horn"][1], "Horn", false)
+		if armed_car: _button(s["fire"][0], s["fire"][1], "Fire", fire)

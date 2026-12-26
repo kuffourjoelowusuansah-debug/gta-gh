@@ -650,6 +650,8 @@ func tower(g: Node3D, w: float, depth: float, floors: int) -> void:
 		box("metal", Vector3(x - 0.04, 0.2, -1.6), Vector3(x + 0.04, gh, -1.5), col("30363a"), "kbt")
 	for s: float in [-1.0, 1.0]:
 		turned("concrete", Vector3(s * w * 0.22, 0, -0.2), [[0, 0.32], [gh, 0.32]], white, 16)
+		block_solid(Vector3(0.56, gh, 0.56), xf * Transform3D(Basis(), Vector3(s * w * 0.22, gh * 0.5, -0.2)))
+		block_solid(Vector3(1.0, gh, 2.0), xf * Transform3D(Basis(), Vector3(s * (w * 0.5 - 0.5), gh * 0.5, -0.65)))
 	sign_board(-w * 0.5, w * 0.5, gh - 0.9)
 	finish("Detail", g, 170, false)
 	block_solid(Vector3(w, top, depth - 1.6), xf * Transform3D(Basis(), Vector3(0, top * 0.5, -depth * 0.5 - 0.8)), true)

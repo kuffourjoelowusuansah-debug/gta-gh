@@ -3,10 +3,39 @@ extends RigidBody3D
 ## A car on four sprung wheels. It turns at once and does not slide unless you pull the handbrake.
 ## The nose points along +z.
 
-const BASE := 2.8            # metres between the axles
-const REST := 0.70           # wheel ray length when the car stands still
-const SPRING := 42000.0
-const DAMPER := 4200.0
+## What each kind is like: wheelbase, wheel radius, mass, push in newtons, power, top gears, sound, where the driver sits.
+const KINDS := {
+	"sports": {"base": 2.8, "r": 0.385, "mass": 1350.0, "push": 2900.0, "power": 66000.0, "voice": "v8", "seat": Vector3(0, 0.215, 0.36), "size": Vector3(1.96, 1.1, 4.3), "scale": 0.95},
+	"sedan": {"base": 2.8, "r": 0.34, "mass": 1350.0, "push": 2100.0, "power": 41000.0, "voice": "four", "seat": Vector3(0.38, 0.42, 0.02), "size": Vector3(1.9, 1.35, 4.5), "scale": 0.94},
+	"taxi": {"base": 2.72, "r": 0.34, "mass": 1300.0, "push": 2100.0, "power": 41000.0, "voice": "four", "seat": Vector3(0.37, 0.41, 0.02), "size": Vector3(1.86, 1.35, 4.4), "scale": 0.94},
+	"trotro": {"base": 3.28, "r": 0.38, "mass": 2100.0, "push": 2500.0, "power": 45000.0, "voice": "diesel", "seat": Vector3(0.45, 0.92, 0.95), "size": Vector3(2.08, 2.1, 5.3), "scale": 0.98},
+	"cruiser": {"base": 3.0, "r": 0.43, "mass": 1900.0, "push": 3100.0, "power": 62000.0, "voice": "diesel", "seat": Vector3(0.42, 0.66, 0.05), "size": Vector3(2.1, 1.7, 4.85), "scale": 0.96},
+	"interceptor": {"base": 2.92, "r": 0.34, "mass": 1500.0, "push": 3000.0, "power": 66000.0, "voice": "v8", "seat": Vector3(0.4, 0.43, 0.02), "size": Vector3(1.98, 1.4, 4.7), "scale": 0.94},
+	"okada": {"base": 1.66, "r": 0.30, "mass": 260.0, "push": 480.0, "power": 7800.0, "voice": "single", "seat": Vector3(0, 1.02, -0.36), "size": Vector3(0.6, 0.9, 2.1), "bike": true, "scale": 1.0},
+	"superbike": {"base": 1.58, "r": 0.31, "mass": 270.0, "push": 760.0, "power": 19000.0, "voice": "superbike", "seat": Vector3(0, 0.99, -0.34), "size": Vector3(0.6, 0.9, 2.0), "bike": true, "scale": 1.0},
+}
+const COLOURS := ["ecebe4", "8d9499", "2b3036", "7c1e22", "1d4f7a", "b9b2a0", "35594a", "101418"]
+
+static var all: Array[Car] = []
+
+func _enter_tree() -> void:
+	if not all.has(self): all.append(self)
+
+func _exit_tree() -> void:
+	all.erase(self)
+
+var kind := "sports"
+var spec: Dictionary = KINDS["sports"]
+var base := 2.8
+var spring := 42000.0
+var damper := 4200.0
+var bike := false
+var hp := 100.0
+var driver: Person           # whoever sits at the wheel
+var burning := 0.0
+var wrecked := false
+var beacon := false
+var rails := false           # carried along its lane by the traffic
 
 var throttle := 0.0          # -1 brake or reverse … 1 gas
 var steer := 0.0             # -1 left … 1 right
@@ -31,8 +60,28 @@ var _last_v := Vector3.ZERO
 var _tail: StandardMaterial3D
 var _quiet := 0.0
 
-signal crashed(force: float)
+signal crashed(force: float, other: Node)
 
+
+## Any other car or bike.
+static func make_kind(k: String, paint := Color.TRANSPARENT) -> Car:
+	var c := Car.new()
+	c.kind = k
+	c.spec = KINDS[k]
+	c.name = k.to_pascal_case()
+	var m: Node3D = load("res://vehicles/%s.scn" % k).instantiate()
+	m.name = "Model"
+	c.add_child(m)
+	if paint.a == 0:
+		paint = Color({"taxi": "e8b21c", "trotro": "ecebe4", "interceptor": "eef0f0", "okada": "a51f1f", "superbike": "1f5fa8"}.get(k, COLOURS[randi() % COLOURS.size()]))
+	var b: MeshInstance3D = m.get_node("Body")
+	c._skin = b.mesh.surface_get_material(0).duplicate()
+	c._skin.set_shader_parameter("paint", paint)
+	b.set_surface_override_material(0, c._skin)
+	return c
+
+var _skin: ShaderMaterial
+var _smoke: CPUParticles3D
 
 static func make(paint: Color, second: Color, seats: Color) -> Car:
 	var c := Car.new()
@@ -41,6 +90,7 @@ static func make(paint: Color, second: Color, seats: Color) -> Car:
 	m.name = "Model"
 	c.add_child(m)
 	for mi: MeshInstance3D in m.get_children():
+		if mi.name == "Shade": continue
 		for s in mi.mesh.get_surface_count():
 			var mat: StandardMaterial3D = mi.mesh.surface_get_material(s)
 			var tint: Variant = null
@@ -68,21 +118,31 @@ static var _painted := {}
 
 
 func _ready() -> void:
-	mass = 1350
+	base = spec["base"]
+	bike = spec.get("bike", false)
+	mass = spec["mass"]
+	spring = 42000.0 * mass / 1350.0
+	damper = 4200.0 * mass / 1350.0
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, 0.34, 0.08)
+	center_of_mass = Vector3(0, 0.34 if not bike else 0.2, 0.08)
 	linear_damp = 0.02
 	angular_damp = 0.6
 	can_sleep = true
 	contact_monitor = true
 	max_contacts_reported = 4
 	collision_layer = 2
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2 | 4 | 16
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.08           # brushing a wall slides you along it
 	pm.bounce = 0.12
 	physics_material_override = pm
-	for b: Array in [[Vector3(1.96, 0.5, 4.2), Vector3(0, 0.52, 0.22)], [Vector3(1.4, 0.4, 2.0), Vector3(0, 0.94, -0.1)]]:
+	var sz: Vector3 = spec["size"]
+	var shapes := [[Vector3(1.96, 0.5, 4.2), Vector3(0, 0.52, 0.22)], [Vector3(1.4, 0.4, 2.0), Vector3(0, 0.94, -0.1)]]
+	if bike: shapes = [[Vector3(0.5, 0.6, sz.z), Vector3(0, 0.62, 0)]]
+	elif kind == "trotro": shapes = [[Vector3(sz.x, 1.75, sz.z), Vector3(0, 1.18, 0)]]
+	elif kind != "sports": shapes = [[Vector3(sz.x, 0.55, sz.z), Vector3(0, 0.58, 0)], [Vector3(sz.x - 0.4, sz.y - 0.85, sz.z * 0.5), Vector3(0, 0.45 + sz.y * 0.5, -0.2)]]
+	for b: Array in shapes:
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
 		bs.size = b[0]
@@ -90,15 +150,29 @@ func _ready() -> void:
 		cs.position = b[1]
 		add_child(cs)
 	var m := $Model
-	for n in ["FrontL", "FrontR", "RearL", "RearR"]:
+	for n: String in (["Front", "Rear"] if bike else ["FrontL", "FrontR", "RearL", "RearR"]):
 		var w: Node3D = m.get_node("Wheel" + n)
-		_wheels.append({"node": w, "brake": m.get_node("Brake" + n), "hub": w.position, "front": n.begins_with("Front"), "turn": 0.0, "drop": 0.0})
-	_doors = {"L": m.get_node("DoorL"), "R": m.get_node("DoorR")}
-	_wheel3d = m.get_node("SteeringWheel")
-	_wheel_rest = _wheel3d.basis
+		_wheels.append({"node": w, "brake": m.get_node_or_null("Brake" + n), "hub": w.position, "front": n.begins_with("Front"), "turn": 0.0, "drop": 0.0})
+	# a bike stands on two pairs of close wheels, so that it never falls over by itself
+	for w in _wheels:
+		if bike:
+			for x: float in [-0.32, 0.32]: _feet.append({"hub": (w["hub"] as Vector3) + Vector3(x, 0, 0), "front": w["front"], "wheel": w})
+		else: _feet.append({"hub": w["hub"], "front": w["front"], "wheel": w})
+	if kind == "sports":
+		_doors = {"L": m.get_node("DoorL"), "R": m.get_node("DoorR")}
+		_wheel3d = m.get_node("SteeringWheel")
+		_wheel_rest = _wheel3d.basis
+	_siren = AudioStreamPlayer3D.new()
+	add_child(_siren)
+	body_entered.connect(_on_hit)
+
+var _feet: Array[Dictionary] = []
+var _siren: AudioStreamPlayer3D
+
+func _voices() -> void:
 	for i in 4:
 		var a := AudioStreamPlayer3D.new()
-		var st: AudioStreamMP3 = load("res://sounds/engine-v8-%d.mp3" % (i + 1)).duplicate()
+		var st: AudioStreamMP3 = load("res://sounds/engine-%s-%d.mp3" % [spec["voice"], i + 1]).duplicate()
 		st.loop = true
 		a.stream = st
 		a.unit_size = 9
@@ -114,18 +188,21 @@ func _ready() -> void:
 	_skid.volume_db = -80
 	_skid.unit_size = 8
 	add_child(_skid)
-	body_entered.connect(_on_hit)
 
 
-func _on_hit(_b: Node) -> void:
+func _on_hit(b: Node) -> void:
+	if b is PhysicalBone3D: return
 	var f := (_last_v - linear_velocity).length()
 	if f > 2.0 and _quiet <= 0:
 		_quiet = 0.35
-		crashed.emit(f)
+		crashed.emit(f, b)
+		if f > 5: damage((f - 4) * (0.9 if driven else 2.0))
+		if b is Car and f > 3: (b as Car).damage((f - 2) * (1.2 if (b as Car).driven else 3.0))
 		Sound.at("crash-%d" % (1 + randi() % 2), global_position, clampf(-14 + f * 1.4, -14, 2))
 
 
 func set_driven(on: bool) -> void:
+	if on and _engine.is_empty(): _voices()
 	driven = on
 	throttle = 0
 	steer = 0
@@ -134,11 +211,15 @@ func set_driven(on: bool) -> void:
 		if on: a.play()
 		else: a.stop()
 	if on: _skid.play()
-	else: _skid.stop()
+	elif _skid: _skid.stop()
 	sleeping = false
 
 
 func door(side: String, open: bool, secs := 0.4) -> void:
+	if bike: return
+	if not _doors.has(side):
+		Sound.at("door-open" if open else "door-close", global_position, -4)
+		return
 	var d: Node3D = _doors[side]
 	# the doors swing up and forward, as they were designed to
 	var out := 1.0 if side == "L" else -1.0
@@ -149,36 +230,40 @@ func door(side: String, open: bool, secs := 0.4) -> void:
 
 func _physics_process(dt: float) -> void:
 	_quiet -= dt
+	if rails: return
 	var t := global_transform
 	var fwd := t.basis.z
 	speed = linear_velocity.dot(fwd)
-	if not driven and sleeping:
+	var alive := driven or driver != null
+	if not alive and sleeping:
 		return
 	var v := absf(speed)
 
 	# as much turn as the tyres can hold at this speed, straight away
-	var hold := atan(BASE * 23.0 * sensitivity / maxf(v * v, 1.0))
+	var hold := atan(base * (23.0 if driven else 13.0) * sensitivity / maxf(v * v, 1.0))
 	var most := minf(0.62, hold) * (1.25 if handbrake else 1.0)
 	_angle = lerpf(_angle, steer * most, 1.0 - exp(-22.0 * dt))
 
 	var space := get_world_3d().direct_space_state
 	var down := 0
 	var slip := 0.0
-	for w in _wheels:
+	var share := 4.0 / _feet.size() * 0.25
+	var rest: float = spec["r"] + 0.315
+	for w in _feet:
 		var hub: Vector3 = t * (w["hub"] as Vector3)
 		var top := hub + t.basis.y * 0.32
-		var q := PhysicsRayQueryParameters3D.create(top, top - t.basis.y * (REST + 0.22), 1, [get_rid()])
+		var q := PhysicsRayQueryParameters3D.create(top, top - t.basis.y * (rest + 0.22), 1, [get_rid()])
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
-			w["drop"] = lerpf(w["drop"], -0.12, 0.2)
+			w["wheel"]["drop"] = lerpf(w["wheel"]["drop"], -0.12, 0.2)
 			continue
 		down += 1
 		var d := top.distance_to(hit["position"])
-		w["drop"] = clampf(REST - d, -0.14, 0.14)
+		w["wheel"]["drop"] = clampf(rest - d, -0.14, 0.14)
 		var at: Vector3 = hit["position"]
 		var r := at - global_position
 		var pv := linear_velocity + angular_velocity.cross(r - global_basis * center_of_mass)
-		var push := maxf(0.0, (REST + 0.079 - d) * SPRING - pv.dot(t.basis.y) * DAMPER)
+		var push := maxf(0.0, (rest + 0.079 - d) * spring - pv.dot(t.basis.y) * damper)
 		var n: Vector3 = hit["normal"]
 		apply_force(n * push, r)
 
@@ -187,29 +272,29 @@ func _physics_process(dt: float) -> void:
 		var side := n.cross(dir)
 		var vs := pv.dot(side)
 		var grip := push * (2.9 if w["front"] or not handbrake else 0.8)
-		var fs := clampf(-vs * mass * 0.25 * 22.0, -grip, grip)
+		var fs := clampf(-vs * mass * share * 22.0, -grip, grip)
 		slip = maxf(slip, clampf(absf(vs) / 4.0 - 0.35, 0, 1))
 		var fd := 0.0
 		if throttle > 0.01:
-			if speed < -0.5: fd = 4200.0 * throttle
-			else: fd = throttle * minf(2900.0, 66000.0 / maxf(v, 1.0))
+			if speed < -0.5: fd = 3.1 * mass * throttle
+			else: fd = throttle * minf(spec["push"], spec["power"] / maxf(v, 1.0))
 		elif throttle < -0.01:
-			if speed > 0.6: fd = 4600.0 * throttle
-			elif speed > -9.0: fd = 1700.0 * throttle
-		elif driven or v > 0.4:
-			fd = -clampf(speed * 900.0, -330.0, 330.0)
+			if speed > 0.6: fd = 3.4 * mass * throttle
+			elif speed > -9.0: fd = 1.26 * mass * throttle
+		elif alive or v > 0.4:
+			fd = -clampf(speed * 0.67, -0.245, 0.245) * mass
 		else:
-			fd = -speed * 1500.0
+			fd = -speed * 1.1 * mass
 		if handbrake and not w["front"]:
-			fd = -clampf(speed * 900.0, -1300.0, 1300.0)
-		if not driven:
-			fd = -clampf(speed * 1500.0, -3000.0, 3000.0)
+			fd = -clampf(speed * 0.67, -0.96, 0.96) * mass
+		if not alive:
+			fd = -clampf(speed * 1.1, -2.2, 2.2) * mass
 		# a little above the road, so that the body leans but never topples
 		apply_force(side * fs + dir * fd, r + t.basis.y * 0.2)
 	slide = lerpf(slide, slip if down > 0 and v > 3 else 0.0, 0.3)
-	apply_central_force(-linear_velocity * linear_velocity.length() * 0.9)
+	apply_central_force(-linear_velocity * linear_velocity.length() * mass / 1500.0)
 	if down > 1:
-		var want := speed * tan(_angle) / BASE
+		var want := speed * tan(_angle) / base
 		if handbrake and speed > 2:       # let the tail swing out, but not all the way round
 			var lean := absf(atan2(linear_velocity.dot(t.basis.x), speed))
 			want *= clampf(1.0 - (lean - 0.35) / 0.3, 0.0, 1.0)
@@ -227,19 +312,29 @@ func _physics_process(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	for w in _wheels:
-		w["turn"] = wrapf(w["turn"] + speed / 0.385 * dt * (0.0 if handbrake and not w["front"] else 1.0), -PI, PI)
+		w["turn"] = wrapf(w["turn"] + speed / float(spec["r"]) * dt * (0.0 if handbrake and not w["front"] else 1.0), -PI, PI)
 		var y := (w["hub"] as Vector3) + Vector3.UP * float(w["drop"])
 		var b := Basis(Vector3.UP, -_angle if w["front"] else 0.0)
 		w["node"].transform = Transform3D(b * Basis(Vector3.RIGHT, w["turn"]), w["node"].position.lerp(y, 1.0 - exp(-25 * dt)))
-		w["brake"].transform = Transform3D(b, w["node"].position)
-	_wheel3d.basis = _wheel_rest * Basis(Vector3.BACK, clampf(_angle * 3.2, -1.7, 1.7))
-	if _tail:
-		_tail.emission_energy_multiplier = 4.0 if driven and (throttle < -0.01 or handbrake) else 0.5
+		if w["brake"]: w["brake"].transform = Transform3D(b, w["node"].position)
+	if _wheel3d: _wheel3d.basis = _wheel_rest * Basis(Vector3.BACK, clampf(_angle * 3.2, -1.7, 1.7))
+	if bike:
+		var side := clampf(atan(speed * speed * tan(_angle) / base / 9.8), -0.75, 0.75)
+		$Model.rotation.z = lerpf($Model.rotation.z, side, 1.0 - exp(-8 * dt))
+	var braking := (driven or driver != null) and (throttle < -0.01 or handbrake)
+	if _tail: _tail.emission_energy_multiplier = 4.0 if braking else 0.5
+	if _skin:
+		_skin.set_shader_parameter("brake", 1.0 if braking else 0.0)
+	if burning > 0:
+		burning -= dt
+		if burning <= 0: explode()
 	if not driven:
+		_hum()
 		return
 	# gearbox and engine note
 	var v := absf(speed)
 	var tops := [0.0, 13.0, 21.0, 30.0, 40.0, 52.0, 70.0]
+	if spec["voice"] != "v8": tops = [0.0, 8.0, 14.0, 21.0, 29.0, 38.0, 60.0]
 	if v > tops[gear] * 0.97 and gear < 6: gear += 1
 	elif gear > 1 and v < tops[gear - 1] * 0.72: gear -= 1
 	var r := clampf(v / tops[gear], 0.0, 1.0)
@@ -251,3 +346,104 @@ func _process(dt: float) -> void:
 		_engine[i].volume_db = linear_to_db(maxf(0.0001, sqrt(near) * (0.32 + 0.4 * absf(throttle))))
 		_engine[i].pitch_scale = clampf(lerpf(1.0, revs / mid, 0.8), 0.6, 1.6)
 	_skid.volume_db = linear_to_db(maxf(0.0001, slide * 0.5))
+
+var _hummer: AudioStreamPlayer3D
+
+## Other people's engines, only while they are close enough to hear.
+func _hum() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var near := driver != null and cam != null and cam.global_position.distance_squared_to(global_position) < 1200
+	if near and _hummer == null:
+		_hummer = AudioStreamPlayer3D.new()
+		var st: AudioStreamMP3 = load("res://sounds/engine-%s-2.mp3" % spec["voice"]).duplicate()
+		st.loop = true
+		_hummer.stream = st
+		_hummer.unit_size = 4.0
+		_hummer.volume_db = -9
+		add_child(_hummer)
+	if _hummer:
+		if near != _hummer.playing:
+			if near: _hummer.play(randf())
+			else: _hummer.stop()
+		if near: _hummer.pitch_scale = clampf(0.55 + absf(speed) * 0.045, 0.5, 1.7)
+
+func siren(on: bool) -> void:
+	if beacon == on: return
+	beacon = on
+	if _skin: _skin.set_shader_parameter("beacon", 1.0 if on else 0.0)
+	if on:
+		var st: AudioStreamMP3 = load("res://sounds/siren-wail.mp3").duplicate()
+		st.loop = true
+		_siren.stream = st
+		_siren.unit_size = 11
+		_siren.volume_db = -5
+		_siren.play(randf() * 2)
+	else: _siren.stop()
+
+
+# ---------------------------------------------------------------- somebody at the wheel
+func seat(p: Person, clip := "") -> void:
+	driver = p
+	if p.get_parent(): p.get_parent().remove_child(p)
+	($Model if bike else self).add_child(p)
+	p.transform = Transform3D(Basis.from_scale(Vector3.ONE * float(spec["scale"])), spec["seat"])
+	p.stop_act()
+	p.play(clip if clip != "" else (kind if bike else "drive"), 0)
+
+func unseat() -> Person:
+	var p := driver
+	driver = null
+	if p: p.get_parent().remove_child(p)
+	return p
+
+var _stuck := 0.0
+var _back := 0.0
+
+## Steers towards a place at a wished speed, and backs out when caught on something.
+func head_for(p: Vector3, want: float, dt: float) -> void:
+	var l := to_local(p)
+	var a := atan2(-l.x, l.z)
+	if _back > 0:
+		_back -= dt
+		throttle = -1
+		steer = -signf(a) * 0.9
+		return
+	steer = clampf(a * 2.0, -1, 1)
+	if absf(a) > 0.6: want = minf(want, 8.0)
+	throttle = clampf((want - speed) * 0.5, -1, 1)
+	_stuck = _stuck + dt if want > 3 and absf(speed) < 0.8 else 0.0
+	if _stuck > 1.0:
+		_stuck = 0
+		_back = 1.2
+
+
+# ---------------------------------------------------------------- damage
+func damage(n: float) -> void:
+	if wrecked: return
+	hp -= n
+	if hp < 45 and _smoke == null:
+		_smoke = Fx.smoke(self, Vector3(0, 0.8, (spec["size"] as Vector3).z * 0.36))
+	if hp <= 0 and burning <= 0:
+		burning = 3.5
+		if _smoke: _smoke.color = Color("191512")
+		Fx.flames(self, Vector3(0, 0.75, (spec["size"] as Vector3).z * 0.34))
+
+signal exploded
+
+func explode() -> void:
+	if wrecked: return
+	wrecked = true
+	rails = false
+	freeze = false
+	burning = 0
+	hp = 0
+	siren(false)
+	Fx.blast(global_position + Vector3.UP * 0.6)
+	apply_central_impulse(Vector3(randf_range(-1, 1), 5.5, randf_range(-1, 1)) * mass)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), 0.3, randf_range(-1, 1)) * mass * 1.6)
+	var burnt := StandardMaterial3D.new()
+	burnt.albedo_color = Color("16130f")
+	burnt.roughness = 0.95
+	for m: MeshInstance3D in $Model.find_children("*", "MeshInstance3D", true, false):
+		if not driver or not driver.is_ancestor_of(m): m.material_override = burnt
+	exploded.emit()

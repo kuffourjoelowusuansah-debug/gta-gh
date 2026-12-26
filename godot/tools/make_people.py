@@ -1,6 +1,8 @@
 """Turns the browser game's bodies into Godot people with recorded human movement.
 
-python3 godot/tools/make_people.py <people-hi.bin> <folder with CMU .bvh files> <out folder> [ids...]
+python3 godot/tools/make_people.py <people-hi.bin[,more.bin]> <folder with CMU .bvh files> <out folder> [ids...]
+
+Writes one body per person, and two sets of movements (moves-m.glb, moves-f.glb) that everybody shares.
 
 Bodies: MakeHuman (CC0), written by scripts/build-human-models.mjs.
 Movement: CMU Graphics Lab Motion Capture Database (free for any use), mocap.cs.cmu.edu.
@@ -145,12 +147,46 @@ class Clip:
         else:
             self.hips[:, [0, 2]] -= self.hips[0, [0, 2]]
 
+class Shot:
+    """A movement that plays once, on the spot."""
+    def __init__(self, path, lo, hi, lying=False):
+        pos, rot, dt = read_bvh(path)
+        self.t = {j: rot[j][0] for j in SRC_JOINTS}
+        pairs = [('LeftUpLeg', 'LeftLeg'), ('LeftLeg', 'LeftFoot'), ('RightUpLeg', 'RightLeg'), ('RightLeg', 'RightFoot'), ('LeftArm', 'LeftForeArm'), ('LeftForeArm', 'LeftHand'), ('RightArm', 'RightForeArm'), ('RightForeArm', 'RightHand')]
+        self.dir = {a: norm(pos[b][0] - pos[a][0]) for a, b in pairs}
+        self.leg = np.linalg.norm(pos['LeftUpLeg'][0] - pos['LeftLeg'][0]) + np.linalg.norm(pos['LeftLeg'][0] - pos['LeftFoot'][0])
+        a, b = int(lo / dt), min(int(hi / dt), len(pos['Hips']) - 1); self.secs = (b - a) * dt; self.dist = 0; self.err = 0; self.lying = lying
+        m = max(2, round(self.secs * FPS)); at = a + (b - a) * np.arange(m + 1) / m
+        i = np.clip(np.floor(at).astype(int), 0, len(pos['Hips']) - 2); f = (at - i)[:, None]
+        k = b if lying else a                                       # face the way they stand in the end
+        go = (rot['Hips'][k] @ self.t['Hips'].T @ [0, 0, 1.0]); yaw = about([0, 1, 0], -np.arctan2(go[0], go[2]))
+        self.turn = {}
+        for j in SRC_JOINTS:
+            q = quat(rot[j] @ self.t[j].T); self.turn[j] = yaw @ mat(q[i] * (1 - f) + q[i + 1] * f)
+        h = pos['Hips'][i] * (1 - f) + pos['Hips'][i + 1] * f; t = np.linspace(0, 1, m + 1)[:, None]
+        line = h[0] * (1 - t) + h[-1] * t; line[:, 1] = 0; self.hips = (h - line) @ yaw.T
+
+M2 = MOC + '/more'
 CLIPS = {
     'walk': Clip(f'{MOC}/07_01.bvh', 0.3, 2.6, (0.85, 1.35)),
     'jog': Clip(f'{MOC}/35_17.bvh', 0.05, 1.4, (0.6, 0.95)),
     'run': Clip(f'{MOC}/09_01.bvh', 0.05, 1.2, (0.55, 0.9)),
-    'idle': Clip(f'{MOC}/40_10.bvh', 0.12, 7.2, (5, 7), moving=False),
+    'idle': Clip(f'{M2}/79_73.bvh', 5.95, 7.35, (0.9, 1.35), moving=False),
+    'aim': Clip(f'{M2}/80_03.bvh', 2.35, 3.3, (0.6, 0.85), moving=False),
+    'stretch': Clip(f'{MOC}/40_10.bvh', 0.12, 7.2, (5, 7), moving=False),
+    'guard': Clip(f'{M2}/13_17.bvh', 6.3, 8.4, (0.7, 1.3), moving=False),
+    'cower': Clip(f'{M2}/79_73.bvh', 2.6, 5.2, (1.2, 2.4), moving=False),
+    'phone': Clip(f'{M2}/79_36.bvh', 1.95, 2.98, (0.7, 1.0), moving=False),
+    'talk': Clip(f'{M2}/18_08.bvh', 5.0, 13.5, (4.0, 7.0), moving=False),
+    'jab': Shot(f'{M2}/14_01.bvh', 4.82, 5.32),
+    'cross': Shot(f'{M2}/14_01.bvh', 5.18, 5.72),
+    'hook': Shot(f'{M2}/13_17.bvh', 4.95, 5.55),
+    'kick': Shot(f'{M2}/74_05.bvh', 1.0, 2.0),
+    'jump': Shot(f'{M2}/02_04.bvh', 0.55, 2.0),
+    'getup': Shot(f'{M2}/77_18.bvh', 0.9, 5.0, lying=True),
+    'getup_front': Shot(f'{M2}/77_17.bvh', 0.6, 5.4, lying=True),
 }
+LOOPS = ('aim', 'stretch', 'walk', 'jog', 'run', 'idle', 'guard', 'cower', 'phone', 'talk', 'drive', 'sit', 'okada', 'superbike')
 for k, c in CLIPS.items():
     print(k, 'loop', round(c.secs, 2), 's, mismatch', round(c.err, 2), 'cadence', round(120 / c.secs))
 
@@ -163,7 +199,7 @@ LIMBS = {
     'upperleg01': ('UpLeg', 'lowerleg01'), 'lowerleg01': ('Leg', 'foot'), 'upperarm01': ('Arm', 'lowerarm01'), 'lowerarm01': ('ForeArm', 'wrist'),
 }
 
-def person(H, buf):
+def person(H, buf, moves=False):
     hd = {b['name']: np.array(b['head']) for b in H['bones']}
     names = [b['name'] for b in H['bones']]; par = [b['parent'] for b in H['bones']]
     f = lambda k, t, w: np.frombuffer(buf, t, H[k]['length'], H[k]['offset']).reshape(-1, w)
@@ -212,7 +248,8 @@ def person(H, buf):
             pos.append(root if par[i] < 0 else pos[par[i]] + np.einsum('nij,j->ni', world[par[i]], hd[nm] - hd[names[par[i]]]))
         return pos
     shoe = np.where(cls == 4)[0]
-    def soles(world, pos):
+    body = np.arange(0, len(P), 9)
+    def soles(world, pos, shoe=shoe):
         low = np.full(len(pos[0]), 9.0)
         Hd = np.array([hd[n] for n in names]); w = W[shoe] / 255.0
         for t in range(len(low)):
@@ -224,7 +261,7 @@ def person(H, buf):
     leg = np.linalg.norm(hd['upperleg01.L'] - hd['lowerleg01.L']) + np.linalg.norm(hd['lowerleg01.L'] - hd['foot.L'])
     clips = {}
     speeds = {}
-    for name, c in CLIPS.items():
+    for name, c in (CLIPS.items() if moves else ()):
         k = leg / c.leg; S = c.turn; world = {b: S[j] for b, j in FOLLOW.items()}
         for s, side in (('L', 'Left'), ('R', 'Right')):
             world[f'clavicle.{s}'] = S[f'{side}Shoulder']
@@ -235,10 +272,15 @@ def person(H, buf):
                     world[f'wrist.{s}'] = S[f'{side}Hand'] @ A
                 world[f'{b}.{s}'] = S[side + j] @ A
             world[f'foot.{s}'] = S[f'{side}Foot']
-            for b, r in fingers(s, (0.3, 0.45, 0.35) if name in ('idle', 'walk') else (0.8, 0.95, 0.6)).items():
+            for b, r in fingers(s, {'guard': (1.35, 1.5, 0.9), 'jab': (1.4, 1.55, 0.9), 'cross': (1.4, 1.55, 0.9), 'hook': (1.4, 1.55, 0.9), 'kick': (1.2, 1.4, 0.8), 'jog': (0.8, 0.95, 0.6), 'run': (0.8, 0.95, 0.6), 'phone': (0.9, 1.1, 0.6), 'cower': (0.5, 0.6, 0.4)}.get(name, (0.3, 0.45, 0.35))).items():
                 world[b] = (r,)
         root = c.hips * k; w, loc = local(world); pos = place(w, root)
-        low = soles(w, pos); down = np.percentile(low, 25 if name in ('idle', 'walk') else 12); root = root - [0, down, 0]
+        if getattr(c, 'lying', False):                 # the lowest part of the body rests on the ground
+            low = soles(w, pos, body); low = np.convolve(np.pad(low, 4, 'edge'), np.ones(9) / 9, 'valid'); root = root - np.stack([low * 0, low, low * 0], 1)
+        elif name == 'jump':
+            low = soles(w, pos); root = root - [0, low[0], 0]
+        else:
+            low = soles(w, pos); root = root - [0, np.percentile(low, 25 if name in ('idle', 'walk') else 12), 0]
         clips[name] = (loc, root, c.secs); speeds[name] = round(c.dist * k / c.secs, 3)
 
     # sitting at the wheel: hips on the seat, hands at quarter to three
@@ -261,10 +303,26 @@ def person(H, buf):
         return world
     for nm, reach in (('drive', [0.175, 0.36, 0.50]), ('sit', [0.10, 0.10, 0.27])):
         w, loc = local(seat(dict(world), reach)); clips[nm] = ([np.repeat(m, 2, 0) for m in loc], np.zeros((2, 3)), 1.0)
+    for nm, tilt, grip, foot in (('okada', 0.10, [0.35, 0.0, 0.689], [0.21, -0.63, 0.36]), ('superbike', 0.62, [0.32, -0.189, 0.803], [0.20, -0.49, 0.10])):
+        R = about([1, 0, 0], tilt); wd = {'root': one(R), 'neck01': one(about([1, 0, 0], tilt * 0.4)), 'head': one(about([1, 0, 0], tilt * 0.1))}
+        for s, x in (('L', 1), ('R', -1)):
+            def bend(a, b, c, goal, pole):
+                p0 = R @ (hd[f'{a}.{s}'] - hd['root']); u1 = np.linalg.norm(hd[f'{b}.{s}'] - hd[f'{a}.{s}']); u2 = np.linalg.norm(hd[f'{c}.{s}'] - hd[f'{b}.{s}'])
+                d = np.array(goal) * [x, 1, 1] - p0; L = min(np.linalg.norm(d), (u1 + u2) * 0.985); u = norm(d); k1 = (u1 * u1 - u2 * u2 + L * L) / (2 * L)
+                pl = np.array(pole) * [x, 1, 1]; pl = norm(pl - u * (pl @ u)); return p0, p0 + u * k1 + pl * np.sqrt(max(0, u1 * u1 - k1 * k1)), p0 + u * L
+            for a, b, c, goal, pole in (('upperleg01', 'lowerleg01', 'foot', foot, [0.35, 0.3, 1]), ('upperarm01', 'lowerarm01', 'wrist', [grip[0], grip[1] + 0.03, grip[2] - 0.07], [0.8, -0.6, -0.2])):
+                p0, p1, p2 = bend(a, b, c, goal, pole)
+                wd[f'{a}.{s}'] = one(arc(hd[f'{b}.{s}'] - hd[f'{a}.{s}'], p1 - p0)); A = arc(hd[f'{c}.{s}'] - hd[f'{b}.{s}'], p2 - p1)
+                if c == 'wrist':
+                    A = twist_to(A, s, norm(p2 - p1), [0, -1, 0.2])
+                wd[f'{b}.{s}'] = one(A)
+            wd[f'foot.{s}'] = one(about([1, 0, 0], 0.15))
+            for b, r in fingers(s, (1.0, 1.25, 0.8)).items(): wd[b] = (r,)
+        w, loc = local(wd); clips[nm] = ([np.repeat(m, 2, 0) for m in loc], np.zeros((2, 3)), 1.0)
     return dict(P=P, N=N, C=C, J=J, W=W, cls=cls, idx=idx, hd=hd, names=names, par=par, clips=clips, speeds=speeds)
 
 
-def write_glb(path, H, d):
+def write_glb(path, H, d, moves=False):
     blob, views, acc = bytearray(), [], []
     def add(a, typ, target=None, norm_=False, mm=False):
         a = np.ascontiguousarray(a); comp = {'f4': 5126, 'u1': 5121, 'u4': 5125, 'u2': 5123}[a.dtype.str[1:]]
@@ -292,7 +350,7 @@ def write_glb(path, H, d):
     ib = add(inv.reshape(-1, 16), 'MAT4'); nb = len(nodes)
     nodes += [{'name': 'Body', 'mesh': 0, 'skin': 0}, {'name': H['id'], 'children': [0, nb]}]
     anims = []
-    for nm, (loc, root, secs) in d['clips'].items():
+    for nm, (loc, root, secs) in (d['clips'].items() if moves else ()):
         n = len(root); ti = add(np.linspace(0, secs, n).astype('<f4'), 'SCALAR', mm=True); sm, ch = [], []
         for i, m in enumerate(loc):
             q = quat(m).astype('<f4')
@@ -302,23 +360,29 @@ def write_glb(path, H, d):
             else: k = ti
             sm.append({'input': k, 'output': add(q, 'VEC4'), 'interpolation': 'LINEAR'}); ch.append({'sampler': len(sm) - 1, 'target': {'node': i, 'path': 'rotation'}})
         sm.append({'input': ti, 'output': add(root.astype('<f4'), 'VEC3'), 'interpolation': 'LINEAR'}); ch.append({'sampler': len(sm) - 1, 'target': {'node': 0, 'path': 'translation'}})
-        anims.append({'name': nm + ('-loop' if True else ''), 'samplers': sm, 'channels': ch})
+        anims.append({'name': nm + ('-loop' if nm in LOOPS else ''), 'samplers': sm, 'channels': ch})
     g = {'asset': {'version': '2.0', 'generator': 'make_people.py'}, 'scene': 0, 'scenes': [{'nodes': [nb + 1]}], 'nodes': nodes, 'meshes': [{'name': 'Body', 'primitives': [{'attributes': at, 'indices': ind, 'material': 0}]}],
          'materials': [{'name': 'body', 'doubleSided': True}], 'skins': [{'joints': list(range(nb)), 'skeleton': 0, 'inverseBindMatrices': ib}], 'animations': anims, 'accessors': acc, 'bufferViews': views, 'buffers': [{'byteLength': len(blob)}]}
     js = json.dumps(g, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4); blob += b'\0' * (-len(blob) % 4)
     open(path, 'wb').write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(blob)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(blob), 0x004E4942) + bytes(blob))
 
 
-raw = open(SRC, 'rb').read(); count = struct.unpack('<I', raw[:4])[0]; at = 4 + 4 * count; info = {}
+info = {}
 os.makedirs(OUT, exist_ok=True)
-for i in range(count):
-    hl = struct.unpack('<I', raw[at:at + 4])[0]; H = json.loads(raw[at + 4:at + 4 + hl]); body = raw[at + 4 + hl:]
-    at += struct.unpack('<I', raw[4 + 4 * i:8 + 4 * i])[0]
-    if ONLY and H['id'] not in ONLY: continue
-    d = person(H, body); write_glb(f"{OUT}/{H['id']}.glb", H, d)
-    eye = d['P'][d['cls'] == 6]; L, R = eye[eye[:, 0] > 0].mean(0), eye[eye[:, 0] <= 0].mean(0)
-    f = d['P'][(d['cls'] == 0) & (abs(d['P'][:, 0]) < 0.015) & (d['P'][:, 1] < L[1] - 0.01) & (d['P'][:, 1] > L[1] - 0.07)]
-    info[H['id']] = {'height': H['height'], 'female': H['gender'] == 'female', 'straight': bool(H['straight']), 'gear': H['gear'], 'grey': bool(H['grey']), 'beard': H['beard'], 'speeds': d['speeds'],
-                     'eye_l': L.round(4).tolist(), 'eye_r': R.round(4).tolist(), 'nose': f[f[:, 2].argmax()].round(4).tolist(), 'levels': [d['hd']['neck01'][1], d['hd']['root'][1], d['hd']['lowerleg01.L'][1]]}
-    print(H['id'], d['speeds'], os.path.getsize(f"{OUT}/{H['id']}.glb") // 1024, 'KB')
+for src in SRC.split(','):
+    raw = open(src, 'rb').read(); count = struct.unpack('<I', raw[:4])[0]; at = 4 + 4 * count
+    for i in range(count):
+        hl = struct.unpack('<I', raw[at:at + 4])[0]; H = json.loads(raw[at + 4:at + 4 + hl]); body = raw[at + 4 + hl:]
+        at += struct.unpack('<I', raw[4 + 4 * i:8 + 4 * i])[0]
+        if ONLY and H['id'] not in ONLY: continue
+        lead = {'kwame': 'moves-m', 'abena': 'moves-f'}.get(H['id'])
+        d = person(H, body, bool(lead)); write_glb(f"{OUT}/{H['id']}.glb", H, d)
+        if lead:
+            tiny = dict(d); keep = d['idx'][:3]; tiny.update({k: d[k][keep] for k in 'PNCJW'}, cls=d['cls'][keep], idx=np.arange(3, dtype=np.uint32))
+            write_glb(f'{OUT}/{lead}.glb', H, tiny, True); info[lead] = {'speeds': d['speeds'], 'hip': float(d['hd']['root'][1]), 'secs': {k: round(v[2], 3) for k, v in d['clips'].items()}}
+        eye = d['P'][d['cls'] == 6]; L, R = eye[eye[:, 0] > 0].mean(0), eye[eye[:, 0] <= 0].mean(0)
+        f = d['P'][(d['cls'] == 0) & (abs(d['P'][:, 0]) < 0.015) & (d['P'][:, 1] < L[1] - 0.01) & (d['P'][:, 1] > L[1] - 0.07)]
+        info[H['id']] = {'height': H['height'], 'female': H['gender'] == 'female', 'straight': bool(H['straight']), 'gear': H['gear'], 'grey': bool(H['grey']), 'beard': H['beard'], 'hip': float(d['hd']['root'][1]),
+                         'eye_l': L.round(4).tolist(), 'eye_r': R.round(4).tolist(), 'nose': f[f[:, 2].argmax()].round(4).tolist(), 'levels': [d['hd']['neck01'][1], d['hd']['root'][1], d['hd']['lowerleg01.L'][1]]}
+        print(H['id'], len(d['idx']) // 3, 'triangles', os.path.getsize(f"{OUT}/{H['id']}.glb") // 1024, 'KB')
 json.dump(info, open(f'{OUT}/people.json', 'w'), indent=1)

@@ -6,6 +6,7 @@ var at := Vector2.ZERO
 var facing := 0.0
 var route: PackedVector2Array
 var target := Vector2.INF
+var dots: Array = []
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(190, 150)
@@ -21,6 +22,9 @@ func _draw() -> void:
 		draw_line(Vector2(-79, z), Vector2(79, z), Color("d8dfe0"), 10)
 	if route.size() > 1:
 		draw_polyline(route, Look.CORAL, 5)
+	for d: Array in dots:
+		draw_circle(d[0], 6.5, Color.WHITE)
+		draw_circle(d[0], 5, d[1])
 	if target != Vector2.INF:
 		draw_circle(target, 8, Color.WHITE)
 		draw_circle(target, 5.5, Look.CORAL)

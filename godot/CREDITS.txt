@@ -11,10 +11,17 @@ Pictures of walls, roads, plants
 OpenGameArt, CC0: free urban textures, real asphalt texture pack, 60 CC0 vegetation textures, and palm trees by Nobiax.
 
 Sounds
-All CC0. Footsteps, crashes and buttons: Kenney (kenney.nl). Car doors and part of the engine: Car Sound Effects Pack, OpenGameArt. Traffic: IgnasD, OpenGameArt. Others: Freesound and OpenGameArt, through game-sound-effects.
+All CC0.
+Guns: Free Firearm Sound Library by Ben Jaszczak and backers. Explosions: the same shots slowed down, with thunder from OpenGameArt and debris by Kenney.
+Footsteps, crashes, buttons: Kenney (kenney.nl).
+Car doors and part of the car engines: Car Sound Effects Pack, OpenGameArt. The other engines and the siren were made for this game.
+Traffic: IgnasD, OpenGameArt.
+Bullet hits and blood: qubodup and ezduzziteh, OpenGameArt.
+Voices: Emopreben, thebardofblasphemy and nocturnalvanguard (AuraVoice), OpenGameArt.
+Others: Freesound and OpenGameArt, through game-sound-effects.
 
 Music
-CC0. "New Sunrise" and "Production Theme Intro" by nene, OpenGameArt.
+CC0, OpenGameArt. "New Sunrise" and "Production Theme Intro" by nene, "The Hunt" by Sudocolon, "The Rush" by tebruno99.
 
 Lettering
 Sofia Sans Extra Condensed and Overpass, SIL Open Font License.

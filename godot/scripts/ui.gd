@@ -2,15 +2,17 @@ class_name GameUi
 extends CanvasLayer
 ## Every screen: loading, title, playing, pause, passed and failed.
 
-signal play
+signal play(mission: int, step: int)
+signal roam
+signal choose(who: String)
+signal buy(what: String, price: int)
 signal resume
 signal retry
-signal restart
 signal to_title
 signal setting(key: String, value: float)
 
 var pad: Pad
-var settings := {"steering": 1.0, "volume": 1.0, "music": 1.0, "fps": 0.0}
+var settings := {"steering": 1.0, "volume": 1.0, "music": 1.0, "blood": 1.0, "fps": 0.0}
 
 var _root: Control
 var _hud: Control
@@ -30,6 +32,20 @@ var _talk_name: Label
 var _talk_text: Label
 var _talk_pic: TextureRect
 var _fps: Label
+var _bar_hp: ColorRect
+var _bar_ar: ColorRect
+var _cash: Label
+var _ammo: Label
+var _stars: StarRow
+var _note: Label
+var _note_left := 0.0
+var _card: Label
+var _pain: ColorRect
+var _cross: Control
+var _boss: PanelContainer
+var _boss_text: Label
+var _boss_bar: ColorRect
+var _back: Callable
 var _lines: Array = []
 var _talk_left := 0.0
 
@@ -110,6 +126,82 @@ func _make_hud() -> void:
 	_map = MiniMap.new()
 	frame.add_child(_map)
 
+	var bars := HBoxContainer.new()
+	bars.position = Vector2(46, 308)
+	bars.add_theme_constant_override("separation", 6)
+	_hud.add_child(bars)
+	for k in 2:
+		var bk := ColorRect.new()
+		bk.color = Color(Look.NIGHT, 0.75)
+		bk.custom_minimum_size = Vector2(96, 13)
+		bars.add_child(bk)
+		var f := ColorRect.new()
+		f.color = [Color("4fc27a"), Color("5fb2e6")][k]
+		f.position = Vector2(2, 2)
+		f.size = Vector2(92, 9)
+		bk.add_child(f)
+		if k == 0: _bar_hp = f
+		else: _bar_ar = f
+
+	var tr := VBoxContainer.new()
+	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tr.offset_right = -132
+	tr.offset_top = 26
+	tr.alignment = BoxContainer.ALIGNMENT_BEGIN
+	tr.add_theme_constant_override("separation", -2)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(tr)
+	_cash = _outlined(38)
+	_ammo = _outlined(28)
+	_stars = StarRow.new()
+	_stars.size_flags_horizontal = Control.SIZE_SHRINK_END
+	for x: Control in [_cash, _stars, _ammo]: tr.add_child(x)
+
+	_note = _outlined(27)
+	_note.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_note.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_note.offset_top = 112
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hud.add_child(_note)
+	_boss = PanelContainer.new()
+	_boss.add_theme_stylebox_override("panel", Look.board(Color(Look.NIGHT, 0.85), 14, 16))
+	_boss.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_boss.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_boss.offset_top = 26
+	_hud.add_child(_boss)
+	var bv := VBoxContainer.new()
+	_boss.add_child(bv)
+	_boss_text = Look.label("", 32, true)
+	_boss_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bv.add_child(_boss_text)
+	_boss_bar = ColorRect.new()
+	_boss_bar.color = Look.CORAL
+	_boss_bar.custom_minimum_size = Vector2(240, 10)
+	_boss_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	bv.add_child(_boss_bar)
+	_boss.visible = false
+	_cross = CrossHair.new()
+	_hud.add_child(_cross)
+	_pain = ColorRect.new()
+	_pain.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ps := Shader.new()
+	ps.code = "shader_type canvas_item; uniform float k = 0.0; void fragment(){ vec2 d = UV - 0.5; COLOR = vec4(0.6, 0.02, 0.02, smoothstep(0.22, 0.75, length(d)) * k); }"
+	var pm := ShaderMaterial.new()
+	pm.shader = ps
+	_pain.material = pm
+	_hud.add_child(_pain)
+	_hud.move_child(_pain, 0)
+	_card = _outlined(78)
+	_card.set_anchors_preset(Control.PRESET_CENTER)
+	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_card.offset_top = -190
+	_card.offset_bottom = -90
+	_card.modulate.a = 0
+	_root.add_child(_card)
+
 	_clock = PanelContainer.new()
 	_clock.add_theme_stylebox_override("panel", Look.board(Color(Look.NIGHT, 0.85), 14, 20))
 	_clock.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -163,20 +255,80 @@ func _make_hud() -> void:
 	_fps.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_fps.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_fps.offset_right = -130
-	_fps.offset_top = 44
+	_fps.offset_top = 6
 	_hud.add_child(_fps)
 	_hud.visible = false
 	_talk.visible = false
 	_clock.visible = false
 
+func _outlined(size: int) -> Label:
+	var l := Look.label("", size, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.add_theme_color_override("font_outline_color", Color(Look.NIGHT, 0.75))
+	l.add_theme_constant_override("outline_size", 9)
+	return l
+
 func show_hud(on: bool) -> void:
 	_hud.visible = on
+
+func vitals(hp: float, armour: float, cash: int, gun: String, clip: int, rest: int, loading_gun: bool) -> void:
+	_bar_hp.size.x = 92 * clampf(hp / 100, 0, 1)
+	_bar_hp.color = Color("4fc27a") if hp > 30 else Look.CORAL
+	_bar_ar.size.x = 92 * clampf(armour / 100, 0, 1)
+	_cash.text = "₵%d" % cash
+	_ammo.visible = rest >= 0
+	_ammo.text = "Reloading" if loading_gun else "%s  %d / %d" % [gun, clip, maxi(rest, 0)]
+
+func stars(n: int) -> void:
+	_stars.n = n
+	_stars.queue_redraw()
+	if n > 0: Sound.play("ui-back", -8)
+
+func dots(d: Array) -> void: _map.dots = d
+
+func note(t: String) -> void:
+	_note.text = t
+	_note_left = 2.6
+
+func pain(k: float) -> void:
+	(_pain.material as ShaderMaterial).set_shader_parameter("k", 0.9 * k)
+	create_tween().tween_method(func(x: float) -> void: (_pain.material as ShaderMaterial).set_shader_parameter("k", x), 0.9 * k, 0.0, 0.7)
+
+## The name of a mission, for a moment.
+func card(t: String, c := Color.WHITE) -> void:
+	_card.text = t
+	_card.add_theme_color_override("font_color", c)
+	var w := create_tween()
+	_card.modulate.a = 0
+	w.tween_property(_card, "modulate:a", 1.0, 0.4)
+	w.tween_interval(1.5)
+	w.tween_property(_card, "modulate:a", 0.0, 0.5)
+
+func big(t: String) -> void: card(t, Look.CORAL)
+
+## `k` from 0 to 1 shows a bar, -1 only the words
+func boss(t: String, k: float) -> void:
+	_boss.visible = t != ""
+	if t == "": return
+	if _boss_text.text != t:
+		_boss_text.text = t
+		_boss.reset_size()
+	_boss_bar.visible = k >= 0
+	_boss_bar.custom_minimum_size.x = 240 * maxf(k, 0.01)
+	_boss_text.custom_minimum_size.x = 240 if k >= 0 else 110
+
+func sight(on: bool, at: Vector3, cam: Camera3D) -> void:
+	_cross.visible = on
+	if on and at != Vector3.INF and not cam.is_position_behind(at):
+		_cross.position = cam.unproject_position(at)
 
 func guide(t: String, metres: float, turn: float) -> void:
 	_sign.visible = t != ""
 	if _sign_text.text != t:
 		_sign_text.text = t
 		_sign.reset_size()
+	_sign_dist.visible = metres >= 0
+	_arrow.visible = metres >= 0
 	_sign_dist.text = "%d m" % (roundi(metres / 5.0) * 5) if metres > 8 else "Here"
 	_arrow.angle = lerp_angle(_arrow.angle, turn, 0.2)
 	_arrow.queue_redraw()
@@ -216,13 +368,15 @@ func _process(dt: float) -> void:
 	_fps.text = "%d fps" % Engine.get_frames_per_second()
 	if get_tree().paused:
 		return
+	_note_left -= dt
+	_note.modulate.a = clampf(_note_left * 2, 0, 1)
 	if _talk_left > 0:
 		_talk_left -= dt
 		if _talk_left <= 0:
 			_talk.visible = false
 	elif not _lines.is_empty():
 		var l: Array = _lines.pop_front()
-		var pics := {"Kwame": "kwame", "Kojo": "kojo", "Dr. Owusu": "owusu"}
+		var pics := {"Kwame": "kwame", "Abena": "abena", "Kojo": "kojo", "Dr. Owusu": "owusu"}
 		_talk_name.text = l[0]
 		_talk_text.text = l[1]
 		_talk_pic.visible = pics.has(l[0])
@@ -266,56 +420,154 @@ func _add_button(v: Control, t: String, f: Callable, main := false) -> Button:
 	v.add_child(b)
 	return b
 
-func title() -> void:
+func _heading(v: Control, t: String, size := 58) -> void:
+	v.add_child(Look.label(t, size, true))
+
+var _args: Array = []
+
+func title(done: Dictionary, next: int, cash: int, who: String) -> void:
+	_args = [done, next, cash, who]
 	show_hud(false)
 	var v := _side()
 	var logo := TextureRect.new()
 	logo.texture = load("res://ui/logo.png")
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(340, 190)
+	logo.custom_minimum_size = Vector2(340, 140)
 	v.add_child(logo)
 	var s := PanelContainer.new()
-	s.add_theme_stylebox_override("panel", Look.board(Look.GREEN, 14, 20, Color.WHITE))
+	s.add_theme_stylebox_override("panel", Look.board(Look.GREEN, 14, 18, Color.WHITE))
 	var c := VBoxContainer.new()
 	c.add_theme_constant_override("separation", -2)
-	c.add_child(Look.label("The missing driver", 36, true))
-	c.add_child(Look.label("One street, one car, one job", 20))
+	var m: Dictionary = Missions.ALL[next] if next >= 0 else {}
+	c.add_child(Look.label(m.get("title", "The town is yours"), 34, true))
+	var l := Look.label(m.get("about", "Every mission is done. Play any of them again."), 18)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 320
+	c.add_child(l)
 	s.add_child(c)
 	v.add_child(s)
-	_add_button(v, "Play", func() -> void: play.emit(), true)
-	_add_button(v, "Settings", func() -> void: _settings(title))
-	_add_button(v, "Credits", _credits)
+	if next >= 0: _add_button(v, "Play", func() -> void: play.emit(next, 0), true)
+	_add_button(v, "Free play", func() -> void: roam.emit(), next < 0)
+	_add_button(v, "Missions", _missions)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	v.add_child(h)
+	var other := "abena" if who == "kwame" else "kwame"
+	for b: Array in [["Play as " + other.capitalize(), func() -> void:
+			choose.emit(other)
+			_args[3] = other
+			_title_again()], ["Settings", func() -> void: _settings(_title_again)]]:
+		var x := _add_button(h, b[0], b[1])
+		x.custom_minimum_size = Vector2(164, 58)
+		x.add_theme_font_size_override("font_size", 26)
+		x.alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-func paused() -> void:
+func _title_again() -> void: title(_args[0], _args[1], _args[2], _args[3])
+
+func _scroll(v: Control, tall: float) -> VBoxContainer:
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(364, tall)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var b := VBoxContainer.new()
+	b.add_theme_constant_override("separation", 10)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(b)
+	v.add_child(sc)
+	return b
+
+## A button with a second, smaller line.
+func _row(v: Control, t: String, small: String, right: String, f: Callable, on := true) -> void:
+	var b := _add_button(v, "", f)
+	b.disabled = not on
+	b.add_theme_stylebox_override("disabled", Look.board(Color(Look.PANEL, 0.45), 12, 22))
+	b.custom_minimum_size = Vector2(350, 78)
+	var c := VBoxContainer.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	c.offset_left = 18
+	c.offset_right = -70
+	c.alignment = BoxContainer.ALIGNMENT_CENTER
+	c.add_theme_constant_override("separation", -3)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var a := Look.label(t, 28, true)
+	var d := Look.label(small, 16, false, Look.SAND)
+	d.clip_text = true
+	c.add_child(a)
+	c.add_child(d)
+	b.add_child(c)
+	var r := Look.label(right, 25, true)
+	r.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	r.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	r.offset_right = -16
+	r.offset_top = -16
+	b.add_child(r)
+	var tint := func(dark: bool) -> void:
+		a.add_theme_color_override("font_color", Look.NIGHT if dark else Color.WHITE)
+		d.add_theme_color_override("font_color", Look.PANEL if dark else Look.SAND)
+		r.add_theme_color_override("font_color", Look.NIGHT if dark else Color.WHITE)
+	b.mouse_entered.connect(func() -> void: if on: tint.call(true))
+	b.mouse_exited.connect(func() -> void: tint.call(false))
+	if not on: c.modulate.a = 0.55
+
+func _missions() -> void:
+	var done: Dictionary = _args[0]
+	var next: int = _args[1]
 	var v := _side(true)
-	v.add_child(Look.label("Paused", 62, true))
-	_add_button(v, "Keep playing", func() -> void: resume.emit(), true)
-	_add_button(v, "Try this part again", func() -> void: retry.emit())
-	_add_button(v, "Settings", func() -> void: _settings(paused))
-	_add_button(v, "Main menu", func() -> void: to_title.emit())
-	if not pad.touch:
-		v.add_child(Look.label("W A S D to walk and drive, Shift to run\nE to get in or out, Space to drift, H for the horn\nHold the mouse button and move it to look round", 16, false, Look.SAND))
+	_heading(v, "Missions", 50)
+	var b := _scroll(v, 380)
+	for i in Missions.ALL.size():
+		var m: Dictionary = Missions.ALL[i]
+		var open: bool = next < 0 or i <= next
+		_row(b, "%d. %s" % [i + 1, m["title"]] if open else "%d. Locked" % (i + 1), m["about"] if open else "Pass the one before it first", done.get(m["id"], "New" if open else ""), func() -> void: play.emit(i, 0), open)
+	_add_button(v, "Back", _title_again, true)
 
-func failed(why: String) -> void:
+func shop(goods: Array, cash: int) -> void:
 	show_hud(false)
 	var v := _side(true)
-	v.add_child(Look.label("Too late", 62, true))
+	_heading(v, "Corner shop", 50)
+	v.add_child(Look.label("You have ₵%d" % cash, 22, false, Look.SAND))
+	var b := _scroll(v, 380)
+	for g: Array in goods:
+		_row(b, g[1], g[2], "₵%d" % g[3], func() -> void: buy.emit(g[0], g[3]), cash >= g[3])
+	_add_button(v, "Leave", func() -> void: resume.emit(), true)
+
+var _on_job := false
+
+func paused(on_job: bool) -> void:
+	_on_job = on_job
+	var again := func() -> void: paused(_on_job)
+	var v := _side(true)
+	_heading(v, "Paused")
+	_add_button(v, "Keep playing", func() -> void: resume.emit(), true)
+	if on_job:
+		_add_button(v, "Try this part again", func() -> void: retry.emit())
+		_add_button(v, "Leave the mission", func() -> void: roam.emit())
+	_add_button(v, "Settings", func() -> void: _settings(again))
+	_add_button(v, "Main menu", func() -> void: to_title.emit())
+	if not pad.touch:
+		v.add_child(Look.label("W A S D to move and drive, Shift to run\nMouse to look, left button to punch or fire,\nright button to aim, wheel or Q to change weapon\nE to get in, out or talk, R to reload, K to kick\nSpace to drift, H for the horn", 16, false, Look.SAND))
+
+func failed(word: String, why: String) -> void:
+	show_hud(false)
+	var v := _side(true)
+	_heading(v, word)
 	var l := Look.label(why, 23)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(340, 90)
 	v.add_child(l)
 	_add_button(v, "Try this part again", func() -> void: retry.emit(), true)
+	_add_button(v, "Leave the mission", func() -> void: roam.emit())
 	_add_button(v, "Main menu", func() -> void: to_title.emit())
 
-func passed(medal: String, rows: Array) -> void:
+func passed(medal: String, rows: Array, this: int, next: int) -> void:
 	show_hud(false)
 	var v := _side(true)
-	v.add_child(Look.label("Mission passed", 62, true))
+	_heading(v, "Mission passed")
 	var s := PanelContainer.new()
 	var mc: Color = {"Gold": Color("d9a21b"), "Silver": Color("8d9aa0"), "Bronze": Color("a9683a")}[medal]
 	s.add_theme_stylebox_override("panel", Look.board(mc, 14, 20, Color.WHITE))
-	s.add_child(Look.label(medal, 38, true))
+	s.add_child(Look.label(medal, 36, true))
 	v.add_child(s)
 	for r: Array in rows:
 		var h := HBoxContainer.new()
@@ -324,13 +576,16 @@ func passed(medal: String, rows: Array) -> void:
 		h.add_child(a)
 		h.add_child(Look.label(r[1], 23))
 		v.add_child(h)
-	_add_button(v, "Play again", func() -> void: restart.emit(), true)
-	_add_button(v, "Drive around", func() -> void: resume.emit())
+	if next >= 0: _add_button(v, "Next mission", func() -> void: play.emit(next, 0), true)
+	_add_button(v, "Free play", func() -> void: resume.emit(), next < 0)
+	_add_button(v, "Play it again", func() -> void: play.emit(this, 0))
 	_add_button(v, "Main menu", func() -> void: to_title.emit())
 
 func _settings(back: Callable) -> void:
 	var v := _side(true)
-	v.add_child(Look.label("Settings", 54, true))
+	var side := v
+	_heading(v, "Settings", 50)
+	v = _scroll(v, 400)
 	for r: Array in [["steering", "Steering sensitivity", 0.5, 2.0], ["volume", "Sound", 0.0, 1.0], ["music", "Music", 0.0, 1.0]]:
 		var h := HBoxContainer.new()
 		var a := Look.label(r[1], 23)
@@ -351,16 +606,20 @@ func _settings(back: Callable) -> void:
 			settings[key] = x
 			setting.emit(key, x))
 		v.add_child(sl)
-	var f := _add_button(v, "", func() -> void: pass)
-	var show_f := func() -> void: f.text = "Frame counter: " + ("on" if settings["fps"] > 0 else "off")
-	show_f.call()
-	f.pressed.connect(func() -> void:
-		settings["fps"] = 0.0 if settings["fps"] > 0 else 1.0
-		setting.emit("fps", settings["fps"])
-		show_f.call())
-	_add_button(v, "Back", back, true)
+	for t: Array in [["blood", "Blood"], ["fps", "Frame counter"]]:
+		var f := _add_button(v, "", func() -> void: pass)
+		f.custom_minimum_size.y = 56
+		f.add_theme_font_size_override("font_size", 28)
+		var show_f := func() -> void: f.text = t[1] + ": " + ("on" if settings[t[0]] > 0 else "off")
+		show_f.call()
+		f.pressed.connect(func() -> void:
+			settings[t[0]] = 0.0 if settings[t[0]] > 0 else 1.0
+			setting.emit(t[0], settings[t[0]])
+			show_f.call())
+	_add_button(v, "Credits", _credits.bind(back))
+	_add_button(side, "Back", back, true)
 
-func _credits() -> void:
+func _credits(back: Callable) -> void:
 	var v := _side(true)
 	v.add_child(Look.label("Credits", 54, true))
 	var sc := ScrollContainer.new()
@@ -371,4 +630,4 @@ func _credits() -> void:
 	l.custom_minimum_size.x = 350
 	sc.add_child(l)
 	v.add_child(sc)
-	_add_button(v, "Back", title, true)
+	_add_button(v, "Back", func() -> void: _settings(back), true)
