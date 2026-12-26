@@ -1,4 +1,18 @@
+import { EngineVoice, SoundBank, type EngineKind, type SoundPlace } from './soundBank';
+import { LOOP_START, SOUND_FILES } from './soundManifest';
 import type { WeaponId } from './types';
+
+/** What you are walking on. */
+export type StepGround = 'road' | 'grass' | 'sand' | 'wood';
+
+/** A moving engine near the player. */
+export interface NearbyEngine {
+  id: string;
+  kind: EngineKind;
+  x: number;
+  z: number;
+  speed: number;
+}
 
 interface RadioStationSpec {
   name: string;
@@ -60,6 +74,17 @@ export class GhanaAudioEngine {
   public ambientLevel = 0;
   /** 'city' | 'nature' | 'space' | 'air' : what the background bed sounds like. */
   public ambientKind: 'city' | 'nature' | 'space' | 'air' = 'city';
+  private bank: SoundBank | null = null;
+  private engine: EngineVoice | null = null;
+  private others: EngineVoice[] = [];
+  private skid: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private lastTime = 0;
+  /** Where the player's ears are, and which way they face. */
+  public ear = { x: 0, y: 0, z: 0, yaw: 0 };
+  /** Inside a building, sounds bounce off the walls. */
+  public indoors = false;
+  /** With no air, only what comes through the ground and the suit is heard. */
+  public airless = false;
   private radioTimer: number | null = null;
   private radioStep = 0;
   public stationIdx = 0;
@@ -79,7 +104,18 @@ export class GhanaAudioEngine {
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume * 0.5;
-      this.masterGain.connect(this.ctx.destination);
+      // several shots at once must not crackle
+      const limit = this.ctx.createDynamicsCompressor();
+      limit.threshold.value = -9;
+      limit.knee.value = 8;
+      limit.ratio.value = 10;
+      limit.attack.value = 0.002;
+      limit.release.value = 0.16;
+      this.masterGain.connect(limit);
+      limit.connect(this.ctx.destination);
+      this.bank = new SoundBank(this.ctx, this.masterGain);
+      this.engine = new EngineVoice(this.bank);
+      void this.bank.loadShots();
       this.initContinuousNodes();
     }
     if (this.ctx.state === 'suspended') {
@@ -192,6 +228,29 @@ export class GhanaAudioEngine {
     this.sirenOsc.start();
   }
 
+  /** How something sounds from where the player is standing. */
+  private from(at?: SoundPlace) {
+    if (!at) return { far: 0, pan: 0, delay: 0 };
+    const dx = at.x - this.ear.x;
+    const dz = at.z - this.ear.z;
+    const far = Math.hypot(dx, (at.y ?? this.ear.y) - this.ear.y, dz);
+    const side = -(dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / Math.max(1, Math.hypot(dx, dz));
+    return { far, pan: side * Math.min(0.8, far / 12), delay: Math.min(2, far / 343) };
+  }
+
+  private playNearFar(name: string, takes: number, reach: number, gain: number, at?: SoundPlace, rate = 1): boolean {
+    if (!this.bank) return false;
+    const { far, pan, delay } = this.from(at);
+    const wobble = rate * (0.97 + Math.random() * 0.06);
+    const fall = 1 / (1 + (far / reach) ** 1.35);
+    const away = Math.max(0, Math.min(1, (far - reach) / (reach * 2)));
+    const lowpass = this.airless ? 260 : 16000 / (1 + far / 120);
+    const room = this.indoors ? 0.5 : 0;
+    const close = this.bank.play(this.bank.take(name, takes), { gain: gain * fall * Math.cos((away * Math.PI) / 2), rate: wobble, pan, delay, lowpass, room });
+    if (away > 0) this.bank.play(`${name}-far`, { gain: gain * fall * 1.5 * Math.sin((away * Math.PI) / 2), rate: wobble, pan, delay, lowpass });
+    return close;
+  }
+
   public unlock() {
     this.ensureContext();
   }
@@ -299,8 +358,11 @@ export class GhanaAudioEngine {
     wantedLevel: number,
     paused: boolean,
     timeSec: number,
-    isMotorcycle = false,
+    engine: EngineKind | null = null,
+    nearby: NearbyEngine[] = [],
   ) {
+    const dt = Math.max(0, Math.min(0.1, timeSec - this.lastTime));
+    this.lastTime = timeSec;
     if (
       !this.ctx ||
       !this.engineOsc ||
@@ -314,6 +376,9 @@ export class GhanaAudioEngine {
     }
     const now = this.ctx.currentTime;
     if (paused || this.muted) {
+      this.engine?.hush();
+      for (const v of this.others) v.hush();
+      this.skid?.gain.gain.setTargetAtTime(0, now, 0.06);
       this.engineGain.gain.setTargetAtTime(0, now, 0.06);
       this.screechGain.gain.setTargetAtTime(0, now, 0.06);
       this.sirenGain.gain.setTargetAtTime(0, now, 0.06);
@@ -323,7 +388,18 @@ export class GhanaAudioEngine {
     }
     this.updateAmbient(now, driving ? speedRatio : 0);
 
-    if (driving) {
+    const isMotorcycle = engine === 'single' || engine === 'superbike';
+    const starting = driving && engine !== null && this.engine?.kind !== engine;
+    this.engine?.update(driving ? engine : null, speedRatio, this.airless && engine !== 'rocket' ? 0.4 : 1, dt);
+    if (starting && speedRatio < 0.05 && (engine === 'four' || engine === 'v8' || engine === 'diesel')) this.bank?.play('car-start', { gain: 0.5 });
+    this.updateNearby(nearby, dt);
+    this.updateSkid(driving && drifting, now);
+
+    if (driving && this.engine?.ready) {
+      // the recorded-style engine has taken over from the plain tone
+      this.engineGain.gain.setTargetAtTime(0, now, 0.05);
+      this.screechGain.gain.setTargetAtTime(drifting && !this.skid ? 0.09 : 0, now, 0.04);
+    } else if (driving) {
       if (isMotorcycle) {
         // High-revving single-cylinder / okada engine buzz
         const gearWave = (speedRatio * 5.2) % 1;
@@ -362,6 +438,50 @@ export class GhanaAudioEngine {
     } else {
       this.sirenGain.gain.setTargetAtTime(0, now, 0.08);
     }
+  }
+
+  /** The three nearest engines around you, following each one as it drives past. */
+  private updateNearby(nearby: NearbyEngine[], dt: number) {
+    if (!this.bank) return;
+    while (this.others.length < 3) this.others.push(new EngineVoice(this.bank));
+    const left = nearby.slice(0, this.others.length);
+    const free: EngineVoice[] = [];
+    const give = (v: EngineVoice, n: NearbyEngine) => {
+      const { far, pan } = this.from(n);
+      const level = this.airless ? 0 : (0.75 / (1 + (far / 9) ** 1.5)) * (this.indoors ? 0.25 : 1);
+      v.update(n.kind, n.speed, level, dt, pan, Math.max(0.1, far));
+    };
+    for (const v of this.others) {
+      const i = left.findIndex((n) => n.id === v.owner);
+      if (i >= 0) give(v, left.splice(i, 1)[0]);
+      else free.push(v);
+    }
+    for (const v of free) {
+      const n = left.shift();
+      v.owner = n?.id ?? '';
+      v.hush();
+      if (n) give(v, n);
+    }
+  }
+
+  private updateSkid(on: boolean, now: number) {
+    const buf = this.bank?.get('skid');
+    if (!this.ctx || !this.masterGain || !buf) return;
+    if (!this.skid) {
+      if (!on) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.loopStart = LOOP_START;
+      src.loopEnd = LOOP_START + SOUND_FILES.skid;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(0, LOOP_START);
+      this.skid = { src, gain };
+    }
+    this.skid.gain.gain.setTargetAtTime(on && !this.airless ? 0.42 : 0, now, on ? 0.05 : 0.12);
   }
 
   private updateAmbient(now: number, speedRatio: number) {
@@ -531,14 +651,22 @@ export class GhanaAudioEngine {
     o.stop(now + 0.08);
   }
 
-  public playWeaponFire(weapon: WeaponId) {
+  /** A gun going off, in the player's hands or at a place in the world. */
+  public playWeaponFire(weapon: WeaponId, at?: SoundPlace) {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;
 
     if (weapon === 'bomb') {
-      this.playMassiveExplosion();
+      this.playMassiveExplosion(at);
       return;
+    }
+    if (weapon !== 'fists') {
+      const loud = { pistol: 0.8, smg: 0.66, rifle: 0.85, shotgun: 1 }[weapon];
+      if (this.playNearFar(weapon, 2, 22, loud, at)) {
+        if (weapon === 'shotgun' && !at) this.bank?.play('ready-shotgun', { gain: 0.45, delay: 0.34, room: this.indoors ? 0.3 : 0 });
+        return;
+      }
     }
 
     if (weapon === 'fists') {
@@ -836,13 +964,28 @@ export class GhanaAudioEngine {
     osc.stop(now + 0.15);
   }
 
-  public playExplosion() {
-    this.playMassiveExplosion();
+  /** A storm rolling in from a way off. */
+  public playThunder() {
+    if (!this.ensureContext() || this.muted) return;
+    const delay = 0.4 + Math.random() * 1.4;
+    if (!this.bank?.play('explosion-far', { gain: 0.75, rate: 0.7 + Math.random() * 0.2, delay, pan: Math.random() * 1.2 - 0.6, lowpass: 900 })) this.playMassiveExplosion();
   }
 
-  public playMassiveExplosion() {
+  /** Working the slide, bolt or pump as a gun comes up. */
+  public playGunReady(weapon: WeaponId) {
+    if (!this.ensureContext() || this.muted) return;
+    const name = weapon === 'pistol' ? 'ready-pistol' : weapon === 'shotgun' ? 'ready-shotgun' : weapon === 'rifle' || weapon === 'smg' ? 'ready-rifle' : '';
+    if (name) this.bank?.play(name, { gain: 0.5, rate: weapon === 'smg' ? 1.12 : 1, room: this.indoors ? 0.3 : 0 });
+  }
+
+  public playExplosion(at?: SoundPlace) {
+    this.playMassiveExplosion(at);
+  }
+
+  public playMassiveExplosion(at?: SoundPlace) {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
+    if (this.playNearFar('explosion', 3, 60, 2.2, at)) return;
     const now = ctx.currentTime;
     const dur = 1.25;
 
@@ -987,6 +1130,7 @@ export class GhanaAudioEngine {
   public playCrash() {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
+    if (this.bank?.play(this.bank.take('crash', 2), { gain: 0.75, rate: 0.92 + Math.random() * 0.16, lowpass: this.airless ? 300 : undefined })) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -1001,9 +1145,11 @@ export class GhanaAudioEngine {
     osc.stop(now + 0.25);
   }
 
-  public playFootstep() {
+  public playFootstep(ground: StepGround = 'road', running = false) {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
+    const loud = { road: 0.34, grass: 0.4, sand: 0.36, wood: 0.4 }[ground] * (running ? 1.35 : 0.9) * (0.8 + Math.random() * 0.4);
+    if (this.bank?.play(this.bank.take(`step-${ground}`, 5), { gain: loud, rate: 0.93 + Math.random() * 0.14, lowpass: this.airless ? 500 : undefined, room: this.indoors ? 0.35 : 0 })) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -1060,6 +1206,9 @@ export class GhanaAudioEngine {
   public dispose() {
     this.setRadio(false);
     try {
+      this.engine?.dispose();
+      for (const v of this.others) v.dispose();
+      this.skid?.src.stop();
       this.engineOsc?.stop();
       this.engineSubOsc?.stop();
       this.screechNoise?.stop();

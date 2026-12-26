@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GhanaAudioEngine } from './audio';
+import { GhanaAudioEngine, type NearbyEngine, type StepGround } from './audio';
+import { ENGINE_OF } from './soundBank';
 import { setKenteRegion } from './bodyShader';
 import { TerrainRings } from './terrainRings';
 import { TouchWheel } from './touchWheel';
@@ -2457,7 +2458,7 @@ export class GhanaWorldEngine {
         const r = () => (Math.random() - 0.5) * 2 * spread * speed;
         self.spawnProjectile(false, x, y, z, ((tx - x) / d) * speed + r(), ((ty - y) / d) * speed + r() * 0.5, ((tz - z) / d) * speed + r(), self.player.drivenVehicleId ? dmg : dmg * 0.4, 1.6);
         self.spawnParticle(x, y, z, 0, 0.4, 0, 0xff5533, 0.3, 0.1);
-        if (Math.hypot(x - self.player.x, z - self.player.z) < 160) self.audio.playWeaponFire('smg');
+        if (Math.hypot(x - self.player.x, z - self.player.z) < 400) self.audio.playWeaponFire('smg', { x, y, z });
       },
       blast: (x, y, z, power, dmg) => self.missionBlast(x, y, z, power, dmg),
       drive: (v, throttle, steer, dt) => {
@@ -2485,8 +2486,8 @@ export class GhanaWorldEngine {
     this.fx.explosion(x, y + 0.6, z, power);
     const d = Math.hypot(this.player.x - x, this.player.y - y, this.player.z - z);
     const near = Math.max(0, 1 - d / 150);
+    if (d < 900) this.audio.playMassiveExplosion({ x, y, z });
     if (near > 0) {
-      this.audio.playMassiveExplosion();
       this.camState.trauma = Math.min(1, Math.max(this.camState.trauma, 0.8 * near * near));
     }
     if (d < 8.5) {
@@ -4945,7 +4946,7 @@ export class GhanaWorldEngine {
       this.worldGroup.visible = false;
       if (fog) fog.density = this.airFogDensity * 0.15;
     }
-    this.audio.updateContinuous(true, st.stage === 'takeoff' || st.stage === 'climb' ? 1 : 0.35, false, 0, false, this.elapsedSec);
+    this.audio.updateContinuous(true, st.stage === 'takeoff' || st.stage === 'climb' ? 1 : 0.35, false, 0, false, this.elapsedSec, 'jet');
     if (st.stage === 'arrived') this.finishAirTrip();
   }
 
@@ -5220,6 +5221,45 @@ export class GhanaWorldEngine {
         return;
     }
     fx.emit('fire', x, y, z, vx, vy, vz, { size: size * 0.6, grow: size * 2, life: life * 1.2 });
+  }
+
+  /** What your shoes land on here. */
+  private stepGroundAt(x: number, z: number): StepGround {
+    if (this.activeInterior || this.realm === 'iss') return 'wood';
+    if (this.realm === 'moon') return 'sand';
+    if (distanceToNearestRoadEdge(x, z) < 4.5) return 'road'; // the pavement too
+    const { lat, lon } = worldToGeo(x, z);
+    const b = biomeAt(lat, lon);
+    return b === 'desert' || b === 'redDesert' || b === 'ice' || b === 'tundra' ? 'sand' : 'grass';
+  }
+
+  /** Put the player's ears where they are standing, facing the way the camera looks. */
+  private placeEar() {
+    const ear = this.audio.ear;
+    ear.x = this.player.x;
+    ear.y = this.player.y;
+    ear.z = this.player.z;
+    const v = this.player.drivenVehicleId ? this.vehicles.find((q) => q.id === this.player.drivenVehicleId) : null;
+    ear.yaw = v ? v.heading + this.camState.driveYawOffset : this.camState.yaw;
+    this.audio.indoors = Boolean(this.activeInterior);
+    this.audio.airless = this.realm === 'moon' && !this.activeInterior;
+  }
+
+  private hearTimer = 0;
+  private heard: VehicleState[] = [];
+  /** The nearest engines running around you, nearest first. */
+  private enginesNearby(dt: number): NearbyEngine[] {
+    this.hearTimer -= dt;
+    if (this.hearTimer <= 0) {
+      this.hearTimer = 0.2;
+      const { x, y, z } = this.player;
+      const d = (v: VehicleState) => Math.hypot(v.x - x, v.y - y, v.z - z);
+      this.heard = this.vehicles
+        .filter((v) => !v.isPlayerDriven && !v.driverEliminated && (v.isNpcTraffic || Math.abs(v.speed) > 0.8) && Math.abs(v.x - x) < 70 && Math.abs(v.z - z) < 70)
+        .sort((a, b) => d(a) - d(b))
+        .slice(0, 3);
+    }
+    return this.heard.map((v) => ({ id: v.id, kind: ENGINE_OF[v.spec.kind] ?? 'four', x: v.x, z: v.z, speed: Math.min(1, Math.abs(v.speed) / v.spec.maxSpeed) }));
   }
 
   /** Colour of the dust a wheel throws up here; null on paved ground. */
@@ -5759,6 +5799,7 @@ export class GhanaWorldEngine {
       }
       return;
     }
+    if (!silent && id !== this.currentWeapon) this.audio.playGunReady(id);
     this.currentWeapon = id;
     this.playerRig?.setWeapon(id);
     if (!silent) {
@@ -7683,11 +7724,11 @@ export class GhanaWorldEngine {
           this.player.speed = activeSpeed;
           this.player.heading = dampAngle(this.player.heading, moveAngle, mountInfo ? 4 : 14, dt);
 
+          const strideBefore = Math.floor(this.player.walkCycle / Math.PI + 0.5);
           this.player.walkCycle += activeSpeed * dt * (inVoltaNow ? 3.2 : canSprint ? 1.62 : 2.75);
-          this.player.stepAccum += activeSpeed * dt;
-          if (this.player.stepAccum > 2.3 && this.player.grounded) {
-            this.player.stepAccum = 0;
-            if (!inVoltaNow) this.audio.playFootstep();
+          // a step is heard as each foot lands
+          if (Math.floor(this.player.walkCycle / Math.PI + 0.5) !== strideBefore && this.player.grounded) {
+            if (!inVoltaNow) this.audio.playFootstep(this.stepGroundAt(this.player.x, this.player.z), canSprint);
             if (canSprint && !this.activeInterior && !inVoltaNow) {
               this.spawnParticle(
                 this.player.x + (Math.random() - 0.5) * 0.3,
@@ -7837,6 +7878,7 @@ export class GhanaWorldEngine {
     if (this.activeInterior) {
       this.stepActiveInterior(dt);
       // Keep audio quiet indoors (no street sirens/engine)
+      this.placeEar();
       this.audio.updateContinuous(false, 0, false, 0, false, this.elapsedSec);
       return;
     }
@@ -8286,6 +8328,7 @@ export class GhanaWorldEngine {
         this.realm !== 'earth' ? 'space' : airborne ? 'air' : nearCity < 900 ? 'city' : 'nature';
       this.audio.ambientLevel = THREE.MathUtils.clamp(1 - nearCity / 900, 0, 1);
     }
+    this.placeEar();
     this.audio.updateContinuous(
       Boolean(activeDriven),
       speedRatio,
@@ -8293,7 +8336,8 @@ export class GhanaWorldEngine {
       sirenLevel,
       false,
       this.elapsedSec,
-      Boolean(activeDriven?.spec.isMotorcycle),
+      activeDriven ? ENGINE_OF[activeDriven.spec.kind] ?? 'four' : null,
+      this.enginesNearby(dt),
     );
   }
 
@@ -8715,8 +8759,8 @@ export class GhanaWorldEngine {
     // what you feel depends on how far away it is (3D: a plane at altitude barely notices)
     const dCam = Math.hypot(this.player.x - v.x, this.player.y - v.y, this.player.z - v.z);
     const near = Math.max(0, 1 - dCam / 140);
+    if (dCam < 900) this.audio.playMassiveExplosion(v);
     if (near > 0) {
-      this.audio.playMassiveExplosion();
       this.camState.trauma = Math.max(this.camState.trauma, 0.95 * near * near);
     }
     if (!scripted && (v.isPlayerDriven || this.lastDamagedTarget?.id === v.id)) {
@@ -8957,7 +9001,7 @@ export class GhanaWorldEngine {
       const bz = this.player.z + Math.cos(this.player.heading) * 9;
       const hitWater = !this.activeInterior && this.activeInWater(bx, bz);
       const by = (hitWater ? -0.3 : this.activeGroundY(bx, bz)) + 0.4;
-      this.audio.playMassiveExplosion();
+      this.audio.playMassiveExplosion({ x: bx, y: by, z: bz });
       if (hitWater) this.audio.playWaterSplash();
       this.camState.trauma = 0.98;
       this.stuntBanner = hitWater ? 'DEPTH CHARGE DETONATED!' : 'C4 BOMB DETONATED — CROWD CLEARED!';
@@ -9662,7 +9706,7 @@ export class GhanaWorldEngine {
             1.05,
           );
           this.spawnParticle(mx, pedY, mz, Math.sin(shotYaw) * 3, 0.4, Math.cos(shotYaw) * 3, 0xff5533, 0.25, 0.12);
-          this.audio.playWeaponFire(ped.weapon);
+          this.audio.playWeaponFire(ped.weapon, { x: mx, y: pedY, z: mz });
         }
       } else if (ped.fleeing && ped.staggerTimer <= 0) {
         const awayYaw = Math.atan2(-dxP, -dzP);
@@ -10441,7 +10485,7 @@ export class GhanaWorldEngine {
         interior.guardFireCooldown -= dt;
         if (interior.guardFireCooldown <= 0 && dist < 18) {
           interior.guardFireCooldown = 1.05;
-          this.audio.playWeaponFire('pistol');
+          this.audio.playWeaponFire('pistol', { x: interior.guardX, z: interior.guardZ });
           this.spawnParticle(
             interior.guardX + Math.sin(interior.guardHeading) * 0.6,
             1.35,
@@ -10577,7 +10621,7 @@ export class GhanaWorldEngine {
               this.sunLight.intensity = TIME_PRESETS[this.timeOfDay].sunIntensity;
             }
           }, 110);
-          this.audio.playExplosion();
+          this.audio.playThunder();
         }
       }
     } else if (this.realm === 'iss') {
@@ -11688,7 +11732,7 @@ export class GhanaWorldEngine {
           this.emitHud();
         }
       } else if (this.phase === 'playing' && this.inSpaceView) {
-        this.audio.updateContinuous(true, this.spaceTrip?.segments[this.spaceTrip.segIndex]?.burn ? 1 : 0.15, false, 0, false, this.elapsedSec);
+        this.audio.updateContinuous(true, this.spaceTrip?.segments[this.spaceTrip.segIndex]?.burn ? 1 : 0.05, false, 0, false, this.elapsedSec, 'rocket');
         this.hudAccumSec += dt;
         if (this.hudAccumSec >= 0.08) {
           this.hudAccumSec = 0;
