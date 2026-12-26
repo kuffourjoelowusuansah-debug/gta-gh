@@ -319,6 +319,8 @@ export interface VehicleState {
   isNpcTraffic: boolean;
   isPoliceChaser: boolean;
   npcTargetIdx?: number;
+  /** Checks in a row this traffic car has not moved. */
+  stuckFor?: number;
   headlightsOn: boolean;
   sirenPhase: number;
   health: number;

@@ -10,6 +10,7 @@ interface PauseScreenProps {
   onResume: () => void;
   onOpenMap: () => void;
   onRespawn: () => void;
+  onRetryMission: () => void;
   onOpenPage: (page: PauseTarget) => void;
   /** GPS to the nearest airport and book a flight. */
   onPlanFlight?: () => void;
@@ -18,7 +19,7 @@ interface PauseScreenProps {
 }
 
 /** Paused: menu on a solid plate at the left, the frozen world and your current job at the right. */
-export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenMap, onRespawn, onOpenPage, onPlanFlight, registerNav }) => {
+export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenMap, onRespawn, onRetryMission, onOpenPage, onPlanFlight, registerNav }) => {
   const profile = CHARACTER_PROFILES[hud.characterId];
   const items: Array<{ id: string; label: string; run: () => void }> = [
     { id: 'resume', label: 'Resume', run: onResume },
@@ -28,7 +29,12 @@ export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenM
     { id: 'character', label: 'Character and gear', run: () => onOpenPage('loadout') },
     { id: 'world', label: 'Cities', run: () => onOpenPage('cities') },
     { id: 'settings', label: 'Settings', run: () => onOpenPage('settings') },
-    { id: 'respawn', label: 'Restart at the safehouse', run: onRespawn },
+    ...(hud.story.canRetry ? [{ id: 'retry', label: 'Try this part again', run: onRetryMission }] : []),
+    {
+      id: 'respawn',
+      label: hud.story.canRetry ? 'Leave the mission' : hud.realm === 'iss' ? 'Go to the docking hub' : 'Go to the nearest city',
+      run: onRespawn,
+    },
   ];
   const [idx, setIdx] = useState(0);
 

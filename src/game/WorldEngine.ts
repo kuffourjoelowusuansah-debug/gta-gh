@@ -358,39 +358,58 @@ const TIME_PRESETS: Record<
 };
 
 // Multi-city highway traffic routes linking Accra, Kumasi, Tamale, Takoradi, Tema, Aburi & Adomi Bridge
+/** A street loop given along the middle of its roads, moved over to the right-hand lane. */
+function laneLoop(mid: Array<[number, number]>, off = 3.4): Array<[number, number]> {
+  const n = mid.length;
+  const dir = (a: [number, number], b: [number, number]): [number, number] => {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  };
+  return mid.map((p, i) => {
+    const u = dir(mid[(i + n - 1) % n], p);
+    const w = dir(p, mid[(i + 1) % n]);
+    const nx = -u[1] - w[1];
+    const nz = u[0] + w[0];
+    const k = 2 / Math.max(0.5, nx * nx + nz * nz);
+    return [p[0] + nx * k * off, p[1] + nz * k * off];
+  });
+}
+
+/** Out along a road and back again on the other side. */
+function laneShuttle(mid: Array<[number, number]>, off = 3.4): Array<[number, number]> {
+  const side = (list: Array<[number, number]>) =>
+    list.map((p, i): [number, number] => {
+      const a = list[Math.max(0, i - 1)];
+      const b = list[Math.min(list.length - 1, i + 1)];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [p[0] - ((b[1] - a[1]) / l) * off, p[1] + ((b[0] - a[0]) / l) * off];
+    });
+  return [...side(mid), ...side([...mid].reverse())];
+}
+
 const AUTHORED_TRAFFIC_ROUTES: Array<Array<[number, number]>> = [
-  // 0: Accra Ring Loop
-  [[3.5, -145], [3.5, 145], [-76.5, 145], [-76.5, -145]],
-  // 1: Accra Osu - Circle Loop
-  [[-76.5, -145], [-76.5, 145], [-151.5, 145], [-151.5, -145]],
-  // 2: Accra - Makola - Black Star Loop
-  [[3.5, -76], [86, -76], [86, 156], [-3.5, 156]],
-  // 3: Accra - Circle - Independence Loop
-  [[-151.5, -76], [-3.5, -76], [-3.5, 76], [-151.5, 76]],
-  // 4: Kumasi Trans-Highway East-West shuttle
-  [[-225, 3.5], [-495, 3.5], [-495, -3.5], [-225, -3.5]],
-  // 5: Kumasi East-West return
-  [[-495, -3.5], [-225, -3.5], [-225, 3.5], [-495, 3.5]],
-  // 6: Kumasi Adum - Kejetia Grid
-  [[-316.5, -145], [-316.5, 165], [-406.5, 165], [-406.5, -145]],
-  // 7: Kumasi Kejetia - Manhyia Loop
-  [[-406.5, -86], [-496.5, -86], [-496.5, 86], [-406.5, 86]],
-  // 8: Kumasi Adum Express
-  [[-323.5, -230], [-323.5, 250], [-316.5, 250], [-316.5, -230]],
-  // 9: Tamale Northern Savanna Loop
-  [[3.5, -340], [106, -340], [106, -516], [-106, -516], [-106, -340]],
-  // 10: Tamale Central spine
-  [[3.5, -515], [3.5, -300], [-3.5, -300], [-3.5, -515]],
-  // 11: Takoradi Market Circle - Southern Corridor
-  [[-426, 344], [-244, 344], [-244, 436], [-426, 436]],
-  // 12: Accra - Tema Southern Corridor
-  [[-195, 443.5], [475, 443.5], [475, 436.5], [-195, 436.5]],
-  // 13: Tema Industrial - Motorway Loop
-  [[363.5, 163.5], [476.5, 163.5], [476.5, 436.5], [363.5, 436.5]],
-  // 14: Accra - Tema Motorway Shuttle
-  [[-3.5, 163.5], [476, 163.5], [476, 156.5], [-3.5, 156.5]],
-  // 15: Adomi Bridge - Aburi Highlands Loop
-  [[86, -83.5], [420, -83.5], [420, -246], [363.5, -246], [363.5, -76.5], [86, -76.5]],
+  // 0-3: Accra
+  laneLoop([[0, -180], [0, 160], [-80, 160], [-80, -180]]),
+  laneLoop([[-80, -180], [-80, 160], [-155, 160], [-155, -180]]),
+  laneLoop([[0, -80], [90, -80], [90, 160], [0, 160]]),
+  laneLoop([[-155, -80], [0, -80], [0, 80], [-155, 80]]),
+  // 4-8: Kumasi
+  laneShuttle([[-225, 0], [-495, 0]]),
+  laneShuttle([[-495, 0], [-225, 0]]),
+  laneLoop([[-320, -185], [-320, 180], [-410, 180], [-410, -185]]),
+  laneLoop([[-410, -90], [-500, -90], [-500, 90], [-410, 90]]),
+  laneShuttle([[-320, -230], [-320, 250]]),
+  // 9-10: Tamale
+  laneLoop([[0, -340], [110, -340], [110, -520], [-110, -520], [-110, -340]]),
+  laneShuttle([[0, -515], [0, -300]]),
+  // 11: Takoradi
+  laneLoop([[-430, 340], [-240, 340], [-240, 440], [-430, 440]]),
+  // 12-14: Tema
+  laneShuttle([[-195, 440], [475, 440]]),
+  laneLoop([[360, 290], [480, 290], [480, 440], [360, 440]]),
+  laneShuttle([[0, 160], [425, 160]]),
+  // 15: over the Adomi bridge and up to Aburi
+  laneShuttle([[90, -80], [360, -80], [360, -250], [436, -250]]),
 ];
 // Hand-built district routes follow their district to its real position.
 const TRAFFIC_ROUTES: Array<Array<[number, number]>> = AUTHORED_TRAFFIC_ROUTES.map((route) => {
@@ -716,42 +735,89 @@ export class GhanaWorldEngine {
   /** Dev-only: speeds up the simulation clock for automated checks. */
   public debugTimeScale = 1;
   // Traffic routes made on the fly for towns that have no hand-authored route (index >= 1000).
-  private dynamicTrafficRoutes: Array<Array<[number, number]>> = [];
+  /** The way each traffic car is going, and the next corner on it. */
+  private trafficWay = new Map<string, { route: Array<[number, number]>; at: number }>();
 
-  private trafficRouteOf(idx: number): Array<[number, number]> {
-    if (idx >= 1000) return this.dynamicTrafficRoutes[idx - 1000] ?? TRAFFIC_ROUTES[0];
-    return TRAFFIC_ROUTES[idx % TRAFFIC_ROUTES.length];
+  private trafficWayOf(v: VehicleState): { route: Array<[number, number]>; at: number } {
+    let way = this.trafficWay.get(v.id);
+    if (!way) {
+      let route = TRAFFIC_ROUTES[(v.npcTargetIdx ?? 0) % TRAFFIC_ROUTES.length];
+      if (v.id.startsWith('ambient-veh-')) {
+        let seg: RoadSegment | null = null;
+        let best = Infinity;
+        for (const r of roadsWithin(v.x, v.z, 160)) {
+          if (isPavedArea(r)) continue;
+          const mx = (r.x1 + r.x2) / 2;
+          const mz = (r.z1 + r.z2) / 2;
+          const d = Math.hypot(mx - v.x, mz - v.z);
+          if (d < best) {
+            best = d;
+            seg = r;
+          }
+        }
+        if (seg) route = this.roadWay(seg);
+      }
+      // join it on the leg you are standing on, not back at its start
+      let at = 0;
+      let bd = Infinity;
+      for (let i = 0; i < route.length; i++) {
+        const [ax, az] = route[i];
+        const [bx, bz] = route[(i + 1) % route.length];
+        const lx = bx - ax;
+        const lz = bz - az;
+        const t = THREE.MathUtils.clamp(((v.x - ax) * lx + (v.z - az) * lz) / (lx * lx + lz * lz || 1), 0, 1);
+        const d = Math.hypot(ax + lx * t - v.x, az + lz * t - v.z) + (Math.sin(v.heading) * lx + Math.cos(v.heading) * lz < 0 ? 4 : 0);
+        if (d < bd) {
+          bd = d;
+          at = (i + 1) % route.length;
+        }
+      }
+      way = { route, at };
+      this.trafficWay.set(v.id, way);
+    }
+    return way;
   }
 
-  /** A traffic loop near (x, z): an authored route when one is close, else the nearest town's ring. */
-  private pickTrafficRoute(x: number, z: number, seed: number): number {
-    const near: number[] = [];
-    TRAFFIC_ROUTES.forEach((route, idx) => {
-      if (route.some(([rx, rz]) => Math.abs(rx - x) + Math.abs(rz - z) < 700)) near.push(idx);
-    });
-    if (near.length) return near[seed % near.length];
-    let best: { id: string; x: number; z: number } | null = null;
-    let bestD = Infinity;
-    for (const c of ALL_SATELLITE_CITIES) {
-      const d = Math.abs(c.x - x) + Math.abs(c.z - z);
-      if (d < bestD) {
-        bestD = d;
-        best = c;
+  /** Follow a real road both ways from one of its stretches, as far as it runs on, and come back on the other side. */
+  private roadWay(seg: RoadSegment): Array<[number, number]> {
+    const used = new Set<RoadSegment>([seg]);
+    const grow = (x: number, z: number, ux: number, uz: number): Array<[number, number]> => {
+      const out: Array<[number, number]> = [];
+      for (let k = 0; k < 7; k++) {
+        let next: RoadSegment | null = null;
+        let nx = 0;
+        let nz = 0;
+        let best = 0.2; // never double back
+        for (const r of roadSegmentsNear(x, z)) {
+          if (used.has(r) || isPavedArea(r)) continue;
+          for (const [ax, az, bx, bz] of [[r.x1, r.z1, r.x2, r.z2], [r.x2, r.z2, r.x1, r.z1]]) {
+            if (Math.abs(ax - x) > 1.5 || Math.abs(az - z) > 1.5) continue;
+            const l = Math.hypot(bx - ax, bz - az) || 1;
+            const straight = ((bx - ax) * ux + (bz - az) * uz) / l;
+            if (straight > best && !isInWaterAt((ax + bx) / 2, (az + bz) / 2)) {
+              best = straight;
+              next = r;
+              nx = bx;
+              nz = bz;
+            }
+          }
+        }
+        if (!next) break;
+        used.add(next);
+        const l = Math.hypot(nx - x, nz - z) || 1;
+        ux = (nx - x) / l;
+        uz = (nz - z) / l;
+        x = nx;
+        z = nz;
+        out.push([x, z]);
       }
-    }
-    // Local traffic goes round the town's inner ring street, keeping to its own lane
-    const plan = best ? CITY_PLANS.get(best.id) : null;
-    if (!best || !plan) return seed % TRAFFIC_ROUTES.length;
-    const { x: cx, z: cz } = best;
-    const lane = seed % 2 ? -2.6 : 2.6;
-    const ring = plan.loop.map(([px, pz]): [number, number] => {
-      const d = Math.hypot(px - cx, pz - cz) || 1;
-      return [px + ((px - cx) / d) * lane, pz + ((pz - cz) / d) * lane];
-    });
-    if (seed % 2) ring.reverse();
-    this.dynamicTrafficRoutes.push(ring);
-    if (this.dynamicTrafficRoutes.length > 400) this.dynamicTrafficRoutes.splice(0, 200);
-    return 1000 + this.dynamicTrafficRoutes.length - 1;
+      return out;
+    };
+    const l = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1) || 1;
+    const ux = (seg.x2 - seg.x1) / l;
+    const uz = (seg.z2 - seg.z1) / l;
+    const mid = [...grow(seg.x1, seg.z1, -ux, -uz).reverse(), [seg.x1, seg.z1], [seg.x2, seg.z2], ...grow(seg.x2, seg.z2, ux, uz)] as Array<[number, number]>;
+    return laneShuttle(mid, Math.min(3.4, seg.width * 0.24));
   }
 
   public debugSpaceTrip() {
@@ -2429,7 +2495,7 @@ export class GhanaWorldEngine {
         v.health = Math.max(0, v.health - dmg * 1.5 * k);
         if (v.health <= 0) this.explodeVehicle(v);
       }
-      if (this.phase === 'playing') this.applyPlayerDamage(dmg * k * (v ? 0.4 : 1.1));
+      if (this.phase === 'playing') this.applyPlayerDamage(dmg * k * (v ? 0.4 : 0.8));
     }
     for (const p of this.peds) {
       if (p.alive && !p.hostile && p.personality === 'civilian' && Math.abs(p.x - x) < 45 && Math.abs(p.z - z) < 45) {
@@ -4018,7 +4084,7 @@ export class GhanaWorldEngine {
         isPlayerDriven: false,
         isNpcTraffic: true,
         isPoliceChaser: false,
-        npcTargetIdx: this.pickTrafficRoute(vCol.x, vCol.z, i),
+        npcTargetIdx: i,
         headlightsOn: TIME_PRESETS[this.timeOfDay].nightLights,
         sirenPhase: 0,
         health: 130,
@@ -4539,7 +4605,11 @@ export class GhanaWorldEngine {
       const v = this.vehicles[i];
       if (!v.id.startsWith('ambient-veh-') || v.isPlayerDriven || v.destroyed) continue;
       const distSq = (v.x - focusX) ** 2 + (v.z - focusZ) ** 2;
-      if (!force && distSq <= 310 * 310) continue;
+      const astray = distSq > 60 * 60 && v.isNpcTraffic && !v.airborne && (isInWaterAt(v.x, v.z) || distanceToNearestRoadEdge(v.x, v.z) > 30);
+      // wedged behind something: start again on another street
+      v.stuckFor = v.isNpcTraffic && Math.abs(v.speed) < 0.6 ? (v.stuckFor ?? 0) + 1 : 0;
+      const wedged = v.stuckFor > 300 && distSq > 60 * 60;
+      if (!force && !astray && !wedged && distSq <= 310 * 310) continue;
 
       if (!nearRoads) nearRoads = roadsWithin(focusX, focusZ, 260).filter((r) => !isPavedArea(r) && Math.hypot(r.x2 - r.x1, r.z2 - r.z1) > 12);
       if (!nearRoads.length) continue;
@@ -4561,13 +4631,25 @@ export class GhanaWorldEngine {
       const len = Math.hypot(dx, dz) || 1;
       const proj = Math.max(0.05, Math.min(0.95, ((focusX - chosenSeg.x1) * dx + (focusZ - chosenSeg.z1) * dz) / (len * len)));
       const shift = (((i % 5) - 2) * 26) / len;
-      const t = Math.max(0.04, Math.min(0.96, proj + shift));
-      const rx = chosenSeg.x1 + dx * t;
-      const rz = chosenSeg.z1 + dz * t;
+      const way = i % 2 === 0 ? 1 : -1;
+      const lane = Math.min(3.4, chosenSeg.width * 0.24) * way;
+      let rx = 0;
+      let rz = 0;
+      // a free stretch of the lane, clear of the other cars
+      for (let k = 0; k < 12; k++) {
+        const t = 0.04 + ((((proj + shift - 0.04 + (k * 14) / len) % 0.92) + 0.92) % 0.92);
+        rx = chosenSeg.x1 + dx * t - (dz / len) * lane;
+        rz = chosenSeg.z1 + dz * t + (dx / len) * lane;
+        if (!this.vehicles.some((o) => o !== v && Math.abs(o.x - rx) < 9 && Math.abs(o.z - rz) < 9)) break;
+      }
       v.x = rx;
       v.z = rz;
-      v.y = groundHeightAt(rx, rz);
-      v.heading = Math.atan2(dx, dz) + (i % 2 === 0 ? 0 : Math.PI);
+      v.y = groundHeightAt(v.x, v.z);
+      v.vy = 0;
+      v.airborne = false;
+      v.heading = Math.atan2(dx, dz) + (way > 0 ? 0 : Math.PI);
+      v.stuckFor = 0;
+      this.trafficWay.delete(v.id);
       v.speed = 0;
       v.lateralVel = 0;
       this.regionalizeAmbientVehicle(v, i, nearestCityCulture(rx, rz));
@@ -7886,16 +7968,38 @@ export class GhanaWorldEngine {
             v.z += Math.cos(v.heading) * v.speed * dt;
             this.floatOnWater(v, 0, dt);
           } else {
-            const route = this.trafficRouteOf(v.npcTargetIdx ?? 0);
-            const wpKey = `_wp_${v.id}`;
-            const wpIdx = (v as unknown as Record<string, number>)[wpKey] ?? 0;
-            const target = route[wpIdx % route.length];
-            const dx = target[0] - v.x;
-            const dz = target[1] - v.z;
-            const dist = Math.hypot(dx, dz);
-            if (dist < 11) {
-              (v as unknown as Record<string, number>)[wpKey] = (wpIdx + 1) % route.length;
+            const way = this.trafficWayOf(v);
+            const n = way.route.length;
+            // Hold the lane: aim a little way ahead along it, round the next corner if need be
+            let from = way.route[(way.at + n - 1) % n];
+            let to = way.route[way.at % n];
+            let lx = to[0] - from[0];
+            let lz = to[1] - from[1];
+            let len = Math.hypot(lx, lz) || 1;
+            let along = ((v.x - from[0]) * lx + (v.z - from[1]) * lz) / len;
+            if (along > len - 3) {
+              way.at = (way.at + 1) % n;
+              from = to;
+              to = way.route[way.at];
+              lx = to[0] - from[0];
+              lz = to[1] - from[1];
+              len = Math.hypot(lx, lz) || 1;
+              along = Math.max(0, ((v.x - from[0]) * lx + (v.z - from[1]) * lz) / len);
             }
+            const left = len - along;
+            const after = way.route[(way.at + 1) % n];
+            const al = Math.hypot(after[0] - to[0], after[1] - to[1]) || 1;
+            const bend = Math.acos(THREE.MathUtils.clamp((lx * (after[0] - to[0]) + lz * (after[1] - to[1])) / (len * al), -1, 1));
+            let ahead = 5 + Math.abs(v.speed) * 0.55;
+            let ax = from[0] + (lx / len) * Math.min(len, Math.max(0, along) + ahead);
+            let az = from[1] + (lz / len) * Math.min(len, Math.max(0, along) + ahead);
+            ahead -= left;
+            if (ahead > 0) {
+              ax = to[0] + ((after[0] - to[0]) / al) * Math.min(al, ahead);
+              az = to[1] + ((after[1] - to[1]) / al) * Math.min(al, ahead);
+            }
+            const dx = ax - v.x;
+            const dz = az - v.z;
             const desiredHeading = Math.atan2(dx, dz);
             let diff = desiredHeading - v.heading;
             while (diff > Math.PI) diff -= Math.PI * 2;
@@ -7903,10 +8007,24 @@ export class GhanaWorldEngine {
             const steer = THREE.MathUtils.clamp(diff * 1.85, -1, 1);
             const aiHeightFn = this.realm === 'moon' ? moonGroundHeightAt : groundHeightAt;
             // City traffic keeps to about 45-60 km/h and slows for sharp turns.
-            const cruise = (12.5 + ((v.npcTargetIdx ?? 0) % 4) * 1.2) * (1 - Math.min(0.55, Math.abs(diff) * 0.6));
+            const top = (12.5 + ((v.npcTargetIdx ?? 0) % 4) * 1.2) * (1 - Math.min(0.7, Math.abs(diff) * 0.7));
+            // brake in good time for a sharp corner or the turn at the end of the road
+            let cruise = bend > 0.5 ? Math.min(top, (bend > 2 ? 3.2 : 5) + Math.max(0, left - 4) * 0.4) : top;
+            // keep a gap to whatever is going the same way in front
+            const fx = Math.sin(v.heading);
+            const fz = Math.cos(v.heading);
+            for (const o of this.vehicles) {
+              if (o === v || Math.abs(o.x - v.x) > 22 || Math.abs(o.z - v.z) > 22 || Math.abs(o.y - v.y) > 4) continue;
+              const f = (o.x - v.x) * fx + (o.z - v.z) * fz;
+              const side = Math.abs((o.x - v.x) * fz - (o.z - v.z) * fx);
+              const same = Math.sin(o.heading) * fx + Math.cos(o.heading) * fz;
+              if (f < 1 || side > 1.9 || same < 0.3) continue;
+              const gap = f - (o.spec.length + v.spec.length) / 2 - 1.6;
+              cruise = Math.min(cruise, Math.max(0, gap * 0.9 + Math.max(0, o.speed) * 0.8));
+            }
             stepVehiclePhysics(
               v,
-              { throttle: v.speed < cruise ? 0.7 : v.speed > cruise + 2 ? -0.25 : 0, steer, handbrake: false },
+              { throttle: v.speed < cruise ? 0.7 : v.speed > cruise + 4 ? -0.7 : v.speed > cruise + 1 ? -0.3 : 0, steer, handbrake: false },
               dt,
               this.buildings,
               this.props,

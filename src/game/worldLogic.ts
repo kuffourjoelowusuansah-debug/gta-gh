@@ -2570,9 +2570,11 @@ function authoredGroundHeightAt(x: number, z: number, wx: number, wz: number): n
 
   // 5. Real-world coastlines: beaches slope into the open ocean outside the home region
   const sea = oceanGroundAt(wx, wz);
-  if (sea !== null) return Math.min(sea, authoredBaseTerrainHeightAt(x, z));
-
-  return authoredBaseTerrainHeightAt(x, z);
+  let land = authoredBaseTerrainHeightAt(x, z);
+  // high ground comes down to the river in a bank, not a sheer wall
+  const fromRiver = Math.abs(x - riverCenterX) - 30;
+  if (land > 0.6 && fromRiver < 46) land = 0.14 + (land - 0.14) * smoothstep(0, 46, fromRiver);
+  return sea !== null ? Math.min(sea, land) : land;
 }
 
 export function terrainSlopeAt(x: number, z: number, heading: number): { pitch: number; roll: number } {

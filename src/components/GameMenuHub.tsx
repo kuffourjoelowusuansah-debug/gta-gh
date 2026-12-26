@@ -47,6 +47,7 @@ interface GameMenuHubProps {
   onStartTutorial: (tutorialMode: TutorialModeId) => void;
   onResume: () => void;
   onRespawn: () => void;
+  onRetryMission: () => void;
   onFastTravel: (cityId: string) => void;
   onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
   onOpenMap: () => void;
@@ -250,6 +251,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onStartTutorial,
   onResume,
   onRespawn,
+  onRetryMission,
   onFastTravel,
   onTravelSpace,
   onOpenMap,
@@ -401,6 +403,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         onResume={onResume}
         onOpenMap={onOpenMap}
         onPlanFlight={onPlanFlight}
+        onRetryMission={onRetryMission}
         onRespawn={() => {
           onRespawn();
           onResume();

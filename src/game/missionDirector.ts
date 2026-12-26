@@ -833,13 +833,13 @@ export class MissionDirector {
       }
       if (h.burst <= 0) h.burst = plane ? 5 : 3;
       h.burst--;
-      h.fire = h.burst > 0 ? 0.13 : 1.5 + this.rnd() * 1.3;
+      h.fire = h.burst > 0 ? 0.13 : (T.v ? 1.5 : 2.8) + this.rnd() * 1.3;
       const sp = plane ? 230 : 110;
       const lead = d / sp;
       const tx = T.x + Math.sin(T.heading) * T.speed * lead;
       const tz = T.z + Math.cos(T.heading) * T.speed * lead;
       _v.set(dx, 0, dz).normalize();
-      this.host.shoot(v.x + _v.x * 2.6, v.y + (plane ? 0.6 : 1.15), v.z + _v.z * 2.6, tx, T.y + (T.v ? 0.8 : 1.2), tz, sp, plane ? 9 : 7, plane ? 0.035 : 0.06);
+      this.host.shoot(v.x + _v.x * 2.6, v.y + (plane ? 0.6 : 1.15), v.z + _v.z * 2.6, tx, T.y + (T.v ? 0.8 : 1.2), tz, sp, plane ? 9 : 7, plane ? 0.035 : T.v ? 0.06 : 0.09);
       if (T.isAlly && T.v && Math.random() < 0.5) T.v.health = Math.max(0, T.v.health - 5);
     }
   }

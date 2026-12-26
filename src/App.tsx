@@ -520,6 +520,7 @@ export default function App() {
           onStartTutorial={handleStartTutorial}
           onResume={() => engineRef.current?.setPhase('playing')}
           onRespawn={() => engineRef.current?.respawnAtBeach()}
+          onRetryMission={() => engineRef.current?.retryMission()}
           onFastTravel={handleFastTravelCity}
           onTravelSpace={handleTravelSpace}
           onOpenMap={() => engineRef.current?.toggleMap()}
