@@ -39,6 +39,8 @@ export const SOUND_FILES: Record<string, number> = {
   'step-wood-3': 0,
   'step-wood-4': 0,
   'step-wood-5': 0,
+  'door-open': 0,
+  'door-close': 0,
   'car-start': 0,
   'crash-1': 0,
   'crash-2': 0,

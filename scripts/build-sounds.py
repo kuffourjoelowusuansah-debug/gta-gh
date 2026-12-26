@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Builds public/sounds and src/game/soundManifest.ts.
 
-  python3 scripts/build-sounds.py <FreeFirearmsSFXLibrary checkout> <game-sound-effects package>
+  python3 scripts/build-sounds.py <FreeFirearmsSFXLibrary checkout> <game-sound-effects package> <folder with the car pack>
 
 Guns, footsteps, skids, crashes, planes and explosions are cut from public-domain (CC0) recordings, listed
 in public/sounds/CREDITS.md. Car, bike and boat engines are worked out here from the engine itself: when
-each cylinder fires, how the exhaust pipe rings, what the muffler takes away. Needs numpy and ffmpeg.
+each cylinder fires, how the exhaust pipe rings, what the muffler takes away. Cars also carry a real one,
+recorded running, underneath. Needs numpy and ffmpeg.
 """
 import json, os, subprocess, sys, tempfile
 import numpy as np
@@ -172,6 +173,22 @@ def propeller(n, f, count, cycle):
     return p / np.sqrt((p ** 2).mean()) * 0.95 + air / np.sqrt((air ** 2).mean()) * 0.4
 
 
+REAL_RPM = 1326  # car_engine_loop_2 fires 44.2 times a second: a four-cylinder just above idle
+
+
+def real_car(loop, rpm, n, floor):
+    """The recorded engine stretched to these revs, as a loop of exactly n samples."""
+    rate = min(2.4, rpm / REAL_RPM)
+    over = int(0.3 * SR)
+    at = np.arange(n + over) * rate
+    x = np.interp(at % len(loop), np.arange(len(loop) + 1), np.append(loop, loop[0]))
+    x = spectrum(seamless(x[:, None], 0.3), high(floor))
+    return x / np.sqrt((x ** 2).mean())
+
+
+# how much of the real recording each engine carries, and from what pitch up
+REAL_SHARE = {'four': (1.0, 45), 'diesel': (0.8, 45), 'v8': (0.5, 500)}
+
 ENGINES = {
     'four': [(r, dict(banks=FOUR, muffler=1300 + r * 0.3, hiss=0.22, ticks=0.09)) for r in (820, 1800, 3200, 5200)],
     'v8': [(r, dict(banks=V8, muffler=1500 + r * 0.45, bite=2.6, hiss=0.32, rough=0.1, ticks=0.05)) for r in (760, 1800, 3500, 6000)],
@@ -184,7 +201,7 @@ ENGINES = {
 
 
 def main():
-    guns, pack = sys.argv[1:3]
+    guns, pack, cars = sys.argv[1:4]
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
         if f.endswith('.mp3'):
@@ -259,6 +276,11 @@ def main():
             x[-600:] *= np.linspace(1, 0, 600)[:, None]
             save(f'step-{ground}-{i + 1}', x * 0.8 / np.abs(x).max(), 64)
 
+    for name in ('open', 'close'):
+        x = read(os.path.join(cars, f'car_door_{name}_0.ogg'))
+        x = spectrum(x, high(50))[max(0, onset(x, 0.15) - int(0.01 * SR)):][:int(0.9 * SR)].copy()
+        x[-int(0.2 * SR):] *= np.linspace(1, 0, int(0.2 * SR))[:, None]
+        save(f'door-{name}', punch(x, 1.8) * 0.85, 80)
     save('car-start', punch(read(snd('opengameart/car_start-1')), 1.3) * 0.8, 80)
     for i in (1, 2):
         save(f'crash-{i}', punch(read(snd(f'opengameart/car_crash-{i}')), 1.6), 96)
@@ -278,10 +300,17 @@ def main():
     save_loop('engine-electric-1', (hum / np.abs(hum).max() * 0.4)[:, None])
 
     table = {}
+    recorded = seamless(read(os.path.join(cars, 'car_engine_loop_2_0.ogg'))[int(0.1 * SR):-int(0.1 * SR)], 0.4)[:, 0]
     for kind, steps in ENGINES.items():
         table[kind] = [r for r, _ in steps]
         for i, (r, k) in enumerate(steps):
-            save_loop(f'engine-{kind}-{i + 1}', engine(r, **k))
+            x = engine(r, **k)
+            if kind in REAL_SHARE:
+                share, floor = REAL_SHARE[kind]
+                share *= 1 if r < 2600 else 0.6  # stretched that far it is mostly hiss
+                x = x / np.sqrt((x ** 2).mean()) + real_car(recorded, r, len(x), floor) * share
+                x = (x * 0.17 / np.sqrt((x ** 2).mean())).clip(-0.98, 0.98)
+            save_loop(f'engine-{kind}-{i + 1}', x)
 
     with open(os.path.join(ROOT, 'src', 'game', 'soundManifest.ts'), 'w') as f:
         f.write('// Written by scripts/build-sounds.py. Every sound file, with the loop length in seconds (0: plays once).\n')

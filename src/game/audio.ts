@@ -391,7 +391,7 @@ export class GhanaAudioEngine {
     const isMotorcycle = engine === 'single' || engine === 'superbike';
     const starting = driving && engine !== null && this.engine?.kind !== engine;
     this.engine?.update(driving ? engine : null, speedRatio, this.airless && engine !== 'rocket' ? 0.4 : 1, dt);
-    if (starting && speedRatio < 0.05 && (engine === 'four' || engine === 'v8' || engine === 'diesel')) this.bank?.play('car-start', { gain: 0.5 });
+    if (starting && speedRatio < 0.05 && (engine === 'four' || engine === 'v8' || engine === 'diesel')) this.bank?.play('car-start', { gain: 0.5, delay: 0.7 });
     this.updateNearby(nearby, dt);
     this.updateSkid(driving && drifting, now);
 
@@ -1074,9 +1074,17 @@ export class GhanaAudioEngine {
     }
   }
 
+  /** A car door shutting behind you. */
+  public playCarDoor() {
+    if (!this.ensureContext() || this.muted || this.airless) return;
+    if (!this.bank?.play('door-open', { gain: 0.5 })) return this.playDoorSlam();
+    this.bank.play('door-close', { gain: 0.75, delay: 0.24 });
+  }
+
   public playDoorSlam() {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
+    if (this.bank?.play('door-close', { gain: 0.6, room: this.indoors ? 0.4 : 0 })) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();

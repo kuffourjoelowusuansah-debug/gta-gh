@@ -611,6 +611,8 @@ const _issSun = new THREE.Vector3(0.55, 0.62, -0.56);
 const _railMat = new THREE.MeshStandardMaterial({ color: 0xc3c9cf, metalness: 0.6, roughness: 0.4 });
 const _pierMat = new THREE.MeshStandardMaterial({ color: 0x9b9a94, roughness: 0.9 });
 
+const hasDoors = (v?: VehicleState | null) => Boolean(v && !v.spec.isMotorcycle && !v.spec.isWatercraft && v.spec.spacecraftRole !== 'rover');
+
 export class GhanaWorldEngine {
   private container: HTMLElement;
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -7037,7 +7039,7 @@ export class GhanaWorldEngine {
       this.player.drivenVehicleId = null;
       this.camState.driveYawOffset = 0;
       this.playerRig.group.visible = true;
-      this.audio.playDoorSlam();
+      if (hasDoors(v)) this.audio.playCarDoor();
       this.emitHud();
     } else {
       const near = this.findNearestVehicle();
@@ -7108,7 +7110,7 @@ export class GhanaWorldEngine {
         }
         this.playerRig.group.visible = false;
         this.camState.driveYawOffset = 0;
-        this.audio.playDoorSlam();
+        if (hasDoors(this.vehicles.find((q) => q.id === this.player.drivenVehicleId))) this.audio.playCarDoor();
         this.emitHud();
       } else {
         const nearBldg = this.findNearestEnterableBuilding();
