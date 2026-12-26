@@ -196,6 +196,107 @@ export const ENGINE_OF: Record<string, EngineKind> = {
 };
 
 /** One running engine: loops recorded at different revs, blended and stretched to the revs it is at now. */
+export type SirenStyle = 'american' | 'two-tone' | 'slow';
+
+const TWO_TONE = new Set(['France', 'Germany', 'Italy', 'Netherlands', 'Belgium', 'Switzerland', 'Austria', 'Luxembourg', 'Monaco']);
+export const sirenStyleOf = (country: string): SirenStyle => (TWO_TONE.has(country) ? 'two-tone' : country === 'Japan' ? 'slow' : 'american');
+
+/** One police car's siren. */
+export class SirenVoice {
+  owner = '';
+  tune = '';
+  private src: AudioBufferSourceNode | null = null;
+  private srcGain: GainNode | null = null;
+  private filter: BiquadFilterNode;
+  private gain: GainNode;
+  private pan: StereoPannerNode | null;
+  private yelping = false;
+  private switchAt = 0;
+  private lastFar = -1;
+  private closing = 0;
+  /** No two units are tuned quite alike. */
+  private own = 0.985 + Math.random() * 0.03;
+
+  constructor(private bank: SoundBank) {
+    const { ctx } = bank;
+    this.filter = ctx.createBiquadFilter();
+    this.filter.type = 'lowpass';
+    this.gain = ctx.createGain();
+    this.gain.gain.value = 0;
+    this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    this.filter.connect(this.gain);
+    if (this.pan) {
+      this.gain.connect(this.pan);
+      this.pan.connect(bank.out);
+    } else this.gain.connect(bank.out);
+  }
+
+  private play(name: string) {
+    if (this.tune === name) return;
+    const buf = this.bank.get(name);
+    if (!buf) return void this.bank.load(name);
+    const { ctx } = this.bank;
+    this.stop();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.loopStart = LOOP_START;
+    src.loopEnd = LOOP_START + SOUND_FILES[name];
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    g.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.05);
+    src.connect(g);
+    g.connect(this.filter);
+    // a siren starts at the bottom of its climb; cars that join later are out of step on their own
+    src.start(0, LOOP_START);
+    this.src = src;
+    this.srcGain = g;
+    this.tune = name;
+  }
+
+  private stop() {
+    const { src, srcGain } = this;
+    if (src && srcGain) {
+      const now = this.bank.ctx.currentTime;
+      srcGain.gain.setTargetAtTime(0, now, 0.02);
+      src.onended = () => srcGain.disconnect();
+      src.stop(now + 0.15);
+    }
+    this.src = null;
+    this.srcGain = null;
+    this.tune = '';
+  }
+
+  /** `far` in metres; `inside`: heard from the police car's own seat; `cabin`: through closed windows. */
+  update(style: SirenStyle, far: number, pan: number, dt: number, inside: boolean, muffle: number) {
+    const now = this.bank.ctx.currentTime;
+    if (now > this.switchAt) {
+      // officers flick to the fast yelp to clear a junction, and more so when they are on top of you
+      this.yelping = !this.yelping && Math.random() < (far < 45 && !inside ? 0.75 : 0.35);
+      this.switchAt = now + (this.yelping ? 2.5 + Math.random() * 3 : 5 + Math.random() * 6);
+    }
+    this.play(style === 'two-tone' ? 'siren-two-tone' : style === 'slow' ? 'siren-slow' : this.yelping ? 'siren-yelp' : 'siren-wail');
+    const step = Math.min(0.1, Math.max(0.001, dt));
+    const closing = this.lastFar < 0 ? 0 : Math.max(-60, Math.min(60, (this.lastFar - far) / step));
+    this.closing += (closing - this.closing) * Math.min(1, step * 6);
+    this.lastFar = far;
+    this.src?.playbackRate.setTargetAtTime(this.own * (343 / (343 - this.closing)), now, 0.08);
+    const level = inside ? 0.16 : 0.34 / (1 + (far / 26) ** 1.35);
+    this.gain.gain.setTargetAtTime(this.src ? level * muffle : 0, now, 0.08);
+    this.filter.frequency.setTargetAtTime((inside ? 2600 : 9000 / (1 + far / 80)) * (0.45 + muffle * 0.55), now, 0.1);
+    this.pan?.pan.setTargetAtTime(Math.max(-0.9, Math.min(0.9, pan)), now, 0.08);
+  }
+
+  /** Switched off, or too far to hear. */
+  hush() {
+    this.gain.gain.setTargetAtTime(0, this.bank.ctx.currentTime, 0.12);
+    this.lastFar = -1;
+    this.closing = 0;
+    if (this.src) this.stop();
+    this.owner = '';
+  }
+}
+
 export class EngineVoice {
   kind: EngineKind | null = null;
   /** Whose engine this is, for the ones around you. */

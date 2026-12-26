@@ -1,4 +1,4 @@
-import { EngineVoice, SoundBank, type EngineKind, type SoundPlace } from './soundBank';
+import { EngineVoice, SoundBank, type EngineKind, type SoundPlace, SirenVoice, type SirenStyle } from './soundBank';
 import { Ambience, type Caller, type Surroundings } from './ambience';
 import { MusicPlayer, RADIO_STATIONS, type MusicMood } from './music';
 import { LOOP_START, SOUND_FILES } from './soundManifest';
@@ -16,6 +16,13 @@ export interface NearbyEngine {
   speed: number;
 }
 
+/** A police car with its siren going. */
+export interface SirenSource extends SoundPlace {
+  id: string;
+  /** The player is driving it. */
+  own?: boolean;
+}
+
 export class GhanaAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -24,8 +31,9 @@ export class GhanaAudioEngine {
   private engineGain: GainNode | null = null;
   private screechNoise: AudioBufferSourceNode | null = null;
   private screechGain: GainNode | null = null;
-  private sirenOsc: OscillatorNode | null = null;
-  private sirenGain: GainNode | null = null;
+  private sirenVoices: SirenVoice[] = [];
+  /** The kind of siren police use in this country. */
+  public sirenStyle: SirenStyle = 'american';
   private engineHarmOsc: OscillatorNode | null = null;
   private ambientGain: GainNode | null = null;
   private ambientFilter: BiquadFilterNode | null = null;
@@ -196,16 +204,6 @@ export class GhanaAudioEngine {
     windHp.connect(this.windGain!);
     this.windGain!.connect(this.masterGain);
     this.screechNoise.start();
-
-    // Ghana Police Service siren
-    this.sirenGain = this.ctx.createGain();
-    this.sirenGain.gain.value = 0;
-    this.sirenOsc = this.ctx.createOscillator();
-    this.sirenOsc.type = 'triangle';
-    this.sirenOsc.frequency.value = 660;
-    this.sirenOsc.connect(this.sirenGain);
-    this.sirenGain.connect(this.masterGain);
-    this.sirenOsc.start();
   }
 
   /** How something sounds from where the player is standing. */
@@ -297,7 +295,7 @@ export class GhanaAudioEngine {
     driving: boolean,
     speedRatio: number,
     drifting: boolean,
-    wantedLevel: number,
+    sirens: SirenSource[],
     paused: boolean,
     timeSec: number,
     engine: EngineKind | null = null,
@@ -310,9 +308,7 @@ export class GhanaAudioEngine {
       !this.engineOsc ||
       !this.engineSubOsc ||
       !this.engineGain ||
-      !this.screechGain ||
-      !this.sirenOsc ||
-      !this.sirenGain
+      !this.screechGain
     ) {
       return;
     }
@@ -324,7 +320,7 @@ export class GhanaAudioEngine {
       this.skid?.gain.gain.setTargetAtTime(0, now, 0.06);
       this.engineGain.gain.setTargetAtTime(0, now, 0.06);
       this.screechGain.gain.setTargetAtTime(0, now, 0.06);
-      this.sirenGain.gain.setTargetAtTime(0, now, 0.06);
+      for (const v of this.sirenVoices) v.hush();
       this.ambientGain?.gain.setTargetAtTime(0, now, 0.1);
       this.windGain?.gain.setTargetAtTime(0, now, 0.1);
       return;
@@ -370,16 +366,22 @@ export class GhanaAudioEngine {
       this.screechGain.gain.setTargetAtTime(0, now, 0.05);
     }
 
-    if (wantedLevel > 0) {
-      // Ghanaian Police dual-tone Yelp / Wail alternating siren
-      const cycle = (timeSec * 3.2) % 2;
-      const isHi = cycle > 1;
-      const wailBase = isHi ? 880 : 660;
-      const wailMod = Math.sin(timeSec * 12.0) * (isHi ? 60 : 40);
-      this.sirenOsc.frequency.setTargetAtTime(wailBase + wailMod, now, 0.035);
-      this.sirenGain.gain.setTargetAtTime(0.048, now, 0.06);
-    } else {
-      this.sirenGain.gain.setTargetAtTime(0, now, 0.08);
+    this.updateSirens(sirens, dt);
+  }
+
+  /** Up to three police cars at once, each from where it really is. */
+  private updateSirens(sirens: SirenSource[], dt: number) {
+    if (!this.bank) return;
+    const heard = this.airless ? [] : sirens.slice(0, 3);
+    while (this.sirenVoices.length < heard.length) this.sirenVoices.push(new SirenVoice(this.bank));
+    for (const v of this.sirenVoices) if (v.owner && !heard.some((s) => s.id === v.owner)) v.hush();
+    const muffle = (this.indoors ? 0.3 : 1) * (this.around.inCar ? 0.75 : 1);
+    for (const s of heard) {
+      const v = this.sirenVoices.find((q) => q.owner === s.id) ?? this.sirenVoices.find((q) => !q.owner);
+      if (!v) continue;
+      v.owner = s.id;
+      const { far, pan } = this.from(s);
+      v.update(this.sirenStyle, s.own ? 0 : far, s.own ? 0 : pan, dt, Boolean(s.own), s.own ? 1 : muffle);
     }
   }
 
@@ -1119,7 +1121,6 @@ export class GhanaAudioEngine {
       this.engineOsc?.stop();
       this.engineSubOsc?.stop();
       this.screechNoise?.stop();
-      this.sirenOsc?.stop();
       this.ctx?.close();
     } catch {
       // ignore close errors

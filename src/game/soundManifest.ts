@@ -124,7 +124,11 @@ export const SOUND_FILES: Record<string, number> = {
   'engine-outboard-3': 1.8,
   'engine-prop-1': 1.866667,
   'engine-prop-2': 1.835283,
-  'engine-prop-3': 1.8
+  'engine-prop-3': 1.8,
+  'siren-wail': 5.4,
+  'siren-yelp': 2.0,
+  'siren-two-tone': 4.4,
+  'siren-slow': 8.0
 };
 
 /** Engine speeds, in revs per minute, that the numbered loops of each engine were made at. */

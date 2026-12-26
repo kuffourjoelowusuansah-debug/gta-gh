@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GhanaAudioEngine, type NearbyEngine, type StepGround } from './audio';
-import { ENGINE_OF } from './soundBank';
+import { GhanaAudioEngine, type NearbyEngine, type SirenSource, type StepGround } from './audio';
+import { ENGINE_OF, sirenStyleOf } from './soundBank';
 import type { MusicMood } from './music';
 import { canCall } from './ambience';
 import { setKenteRegion } from './bodyShader';
@@ -4961,7 +4961,7 @@ export class GhanaWorldEngine {
       this.worldGroup.visible = false;
       if (fog) fog.density = this.airFogDensity * 0.15;
     }
-    this.audio.updateContinuous(true, st.stage === 'takeoff' || st.stage === 'climb' ? 1 : 0.35, false, 0, false, this.elapsedSec, 'jet');
+    this.audio.updateContinuous(true, st.stage === 'takeoff' || st.stage === 'climb' ? 1 : 0.35, false, [], false, this.elapsedSec, 'jet');
     if (st.stage === 'arrived') this.finishAirTrip();
   }
 
@@ -5347,6 +5347,37 @@ export class GhanaWorldEngine {
     ear.yaw = v ? v.heading + this.camState.driveYawOffset : this.camState.yaw;
     this.audio.indoors = Boolean(this.activeInterior);
     this.audio.airless = this.realm === 'moon' && !this.activeInterior;
+  }
+
+  private sirenTimer = 0;
+  private sirens: SirenSource[] = [];
+  private sirenCars: VehicleState[] = [];
+  private hereCountry = '';
+  /** Police cars after you with the siren on, nearest first, and your own if you are driving one. */
+  private sirensNearby(dt: number, car: VehicleState | null): SirenSource[] {
+    this.sirenTimer -= dt;
+    const { x, z } = this.player;
+    if (this.sirenTimer <= 0) {
+      this.sirenTimer = 0.4;
+      this.audio.sirenStyle = sirenStyleOf(this.hereCountry);
+      const d = (v: { x: number; z: number }) => Math.hypot(v.x - x, v.z - z);
+      const cars = this.vehicles
+        .filter((v) => v.isPoliceChaser && !v.destroyed && !v.driverEliminated && !v.isPlayerDriven && d(v) < 420)
+        .sort((a, b) => d(a) - d(b))
+        .slice(0, 2);
+      this.sirenCars = cars;
+      const chasing: SirenSource[] = cars.map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z }));
+      // wanted with no car in sight yet: one on its way, a few streets off
+      if (!chasing.length && this.player.wantedLevel > 0) chasing.push({ id: 'on-its-way', x: x + Math.sin(this.elapsedSec * 0.05) * 240, z: z + Math.cos(this.elapsedSec * 0.05) * 240 });
+      this.sirens = car?.spec.isPolice && this.playerSirenOn ? [{ id: `own-${car.id}`, x, z, own: true }, ...chasing] : chasing;
+    }
+    // the list is looked over now and then, but each car is followed every frame
+    for (const s of this.sirens) {
+      if (s.own) Object.assign(s, { x, z });
+      const v = this.sirenCars.find((q) => q.id === s.id);
+      if (v) Object.assign(s, { x: v.x, y: v.y, z: v.z });
+    }
+    return this.sirens;
   }
 
   private hearTimer = 0;
@@ -7989,7 +8020,7 @@ export class GhanaWorldEngine {
       // Keep audio quiet indoors (no street sirens/engine)
       this.placeEar();
       this.listenAround(dt, null);
-      this.audio.updateContinuous(false, 0, false, 0, false, this.elapsedSec);
+      this.audio.updateContinuous(false, 0, false, [], false, this.elapsedSec);
       return;
     }
 
@@ -8411,10 +8442,6 @@ export class GhanaWorldEngine {
     const speedRatio = activeDriven
       ? Math.min(1, Math.abs(activeDriven.speed) / activeDriven.spec.maxSpeed)
       : 0;
-    const sirenLevel = Math.max(
-      this.player.wantedLevel,
-      activeDriven?.spec.isPolice && this.playerSirenOn ? 1 : 0,
-    );
     // Background soundscape follows where you are
     {
       this.ambientCityTimer -= 1;
@@ -8431,6 +8458,7 @@ export class GhanaWorldEngine {
         const here = nearestCityCulture(px, pz);
         setKenteRegion(this.realm === 'earth' && here === 'west-africa');
         setSpeechCulture(here);
+        this.hereCountry = getRealmLocationDetails(this.realm, px, pz).country;
       }
     }
     this.placeEar();
@@ -8439,7 +8467,7 @@ export class GhanaWorldEngine {
       Boolean(activeDriven),
       speedRatio,
       Boolean(activeDriven?.drifting),
-      sirenLevel,
+      this.sirensNearby(dt, activeDriven ?? null),
       false,
       this.elapsedSec,
       activeDriven ? ENGINE_OF[activeDriven.spec.kind] ?? 'four' : null,
@@ -11840,7 +11868,7 @@ export class GhanaWorldEngine {
           this.emitHud();
         }
       } else if (this.phase === 'playing' && this.inSpaceView) {
-        this.audio.updateContinuous(true, this.spaceTrip?.segments[this.spaceTrip.segIndex]?.burn ? 1 : 0.05, false, 0, false, this.elapsedSec, 'rocket');
+        this.audio.updateContinuous(true, this.spaceTrip?.segments[this.spaceTrip.segIndex]?.burn ? 1 : 0.05, false, [], false, this.elapsedSec, 'rocket');
         this.hudAccumSec += dt;
         if (this.hudAccumSec >= 0.08) {
           this.hudAccumSec = 0;
@@ -11874,7 +11902,7 @@ export class GhanaWorldEngine {
           this.emitHud();
         }
       } else {
-        this.audio.updateContinuous(false, 0, false, 0, true, this.elapsedSec);
+        this.audio.updateContinuous(false, 0, false, [], true, this.elapsedSec);
         if (this.physicalGamepad.connected) {
           this.gamepadHudAccumSec += dt;
           if (this.gamepadHudAccumSec >= 0.12) {
@@ -11890,7 +11918,7 @@ export class GhanaWorldEngine {
       }
       this.airportScenery?.animate(this.elapsedSec);
     } else {
-      this.audio.updateContinuous(false, 0, false, 0, true, this.elapsedSec);
+      this.audio.updateContinuous(false, 0, false, [], true, this.elapsedSec);
       if (this.physicalGamepad.connected) {
         this.gamepadHudAccumSec += dt;
         if (this.gamepadHudAccumSec >= 0.12) {

@@ -12,7 +12,7 @@ credit required. They are listed anyway. `scripts/build-sounds.py` cuts them and
 | `car-start`, `crash-*`, `engine-jet-1` | OpenGameArt, CC0, through the same package |
 | `door-*`, and the recorded part of `engine-four-*`, `engine-diesel-*` and `engine-v8-*` | OpenGameArt, CC0: "Car Sound Effects Pack (Low Quality)", opengameart.org/content/car-sound-effects-pack-low-quality |
 | `engine-rocket-1` | Kenney, Sci-fi Sounds, with added rumble |
-| Every other `engine-*` | Not recordings: worked out, cylinder by cylinder, by `scripts/build-sounds.py` |
+| Every other `engine-*`, and `siren-*` | Not recordings: worked out, cylinder by cylinder, by `scripts/build-sounds.py` |
 | `bed-birds`, `bed-jungle`, `bed-night`, `bed-surf`, `bed-river` | OpenGameArt, CC0: "Nature, Rain & Water Ambiences" by yorgen (australwaves.com) |
 | `bed-traffic` | OpenGameArt, CC0: "High traffic road sounds" by IgnasD, opengameart.org/content/high-traffic-road-sounds |
 | `bear-*`, `camel-*` | OpenGameArt, CC0: posted by AntumDeluge (bears from the U.S. Fish & Wildlife Service), opengameart.org/content/bear-growls, /camel-groan |

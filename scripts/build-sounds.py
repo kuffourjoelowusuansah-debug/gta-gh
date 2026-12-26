@@ -257,6 +257,38 @@ def surroundings(snd, places, nature):
 BEDS = {'birds': 'autumn_forest', 'jungle': 'guatemala', 'night': 'crickets_frogs', 'surf': 'ocean_surf', 'river': 'river_high'}
 
 
+def siren(name, sweep, seconds):
+    """A police siren: an electronic tone driven hard through a horn speaker on the roof, with the street answering.
+    `sweep` gives the pitch in hertz over the loop."""
+    n = round(seconds * SR)
+    f = sweep(np.arange(n) / SR)
+    turns = np.cumsum(f) / SR
+    turns *= round(turns[-1]) / turns[-1]  # whole number of waves, so the loop closes without a click
+    x = np.tanh(3.2 * np.sin(2 * np.pi * turns) + 0.35 * np.sin(4 * np.pi * turns))
+    peak = lambda f0, q, g: lambda f: g / np.sqrt(1 + (q * (f / f0 - f0 / np.maximum(f, 1))) ** 2)
+    horn = lambda f: high(520, 3)(f) * low(4800, 2)(f) * (0.45 + peak(1050, 3, 0.8)(f) + peak(2100, 4, 0.9)(f) + peak(3300, 5, 0.6)(f))
+    x = np.tanh(1.6 * spectrum(x, horn))
+    walls = lambda f: 1 + low(2600, 1)(f) * (0.3 * np.exp(-2j * np.pi * f * 0.083) + 0.2 * np.exp(-2j * np.pi * f * 0.171) + 0.12 * np.exp(-2j * np.pi * f * 0.31))
+    x = spectrum(x, walls)
+    save_loop(name, (x / np.abs(x).max() * 0.8)[:, None], 80)
+
+
+def sirens():
+    # American type, used over most of the world: quick climb and long fall 11 times a minute, or 3 times a second
+    lo, hi = 725, 1600
+    def climb(t, period, up):
+        k = (t % period) / period
+        rise = (1 - np.exp(-3 * k / up)) / (1 - np.exp(-3))
+        fall = (np.exp(-2.2 * (k - up) / (1 - up)) - np.exp(-2.2)) / (1 - np.exp(-2.2))
+        return lo + (hi - lo) * np.where(k < up, rise, fall)
+    siren('siren-wail', lambda t: climb(t, 5.4, 0.36), 5.4)
+    siren('siren-yelp', lambda t: climb(t, 1 / 3, 0.45), 2.0)
+    # the two notes of French, German, Italian, Dutch, Belgian, Swiss and Austrian police
+    siren('siren-two-tone', lambda t: np.where(t % 1.1 < 0.55, 435.0, 580.0), 4.4)
+    # Japan: four slow seconds up, four down
+    siren('siren-slow', lambda t: 435 * 2 ** (0.5 - 0.5 * np.cos(2 * np.pi * t / 8)), 8.0)
+
+
 def main():
     guns, pack, cars, places, nature = sys.argv[1:6]
     os.makedirs(OUT, exist_ok=True)
@@ -370,6 +402,7 @@ def main():
                 x = x / np.sqrt((x ** 2).mean()) + real_car(recorded, r, len(x), floor) * share
                 x = (x * 0.17 / np.sqrt((x ** 2).mean())).clip(-0.98, 0.98)
             save_loop(f'engine-{kind}-{i + 1}', x)
+    sirens()
 
     with open(os.path.join(ROOT, 'src', 'game', 'soundManifest.ts'), 'w') as f:
         f.write('// Written by scripts/build-sounds.py. Every sound file, with the loop length in seconds (0: plays once).\n')
