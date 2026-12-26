@@ -1,4 +1,5 @@
 import { nearby, recentre } from './recentre';
+import { emptyScratch } from './scratch';
 import { freeze, mergedLamps, mergedVehicle, useFastSceneWalk } from './perf';
 import { GroundCover } from './groundCover';
 import { ISS_AXIS, buildEvaSuit, clampToIss, createIssStage, insideIss, pushOutOfIss, type IssStage } from './issModel';
@@ -1202,6 +1203,11 @@ export class GhanaWorldEngine {
     this.holding = true;
     this.streamJob = this.roadJob = null;
     try {
+      // The old place comes down first: two cities standing at once is when a phone runs out of room
+      this.countryside.leave(x, z);
+      this.takeUpRoads(x, z);
+      this.takeDownBuildings(x, z);
+      this.lastStreamX = this.roadAt.x = 1e9;
       const steps = this.worldSteps(x, z);
       for (let done = false; !done; ) {
         await breathe();
@@ -1210,8 +1216,14 @@ export class GhanaWorldEngine {
         while (!done && performance.now() - t0 < 14) done = Boolean(steps.next().done);
       }
     } finally {
+      emptyScratch();
       this.holding = false;
     }
+  }
+
+  /** Thrown away, by leaving the page for instance. */
+  public get isGone() {
+    return this.disposed;
   }
 
   /** Get a place ready ahead of a jump there, so the jump itself does not freeze the game. */
@@ -1857,6 +1869,14 @@ export class GhanaWorldEngine {
       this.cullInstancesAround(focusX, focusZ);
     }
 
+    this.takeDownBuildings(focusX, focusZ);
+    if (force) {
+      this.streamJob = null;
+      for (const _ of this.buildingSteps(focusX, focusZ));
+    } else this.streamJob = this.buildingSteps(focusX, focusZ);
+  }
+
+  private takeDownBuildings(focusX: number, focusZ: number) {
     const unmountDistSq = 540 * 540;
     const landmarkUnmountSq = 2000 * 2000;
     for (const [id, group] of this.activeBuildingGroups.entries()) {
@@ -1870,10 +1890,6 @@ export class GhanaWorldEngine {
         this.activeBuildingGroups.delete(id);
       }
     }
-    if (force) {
-      this.streamJob = null;
-      for (const _ of this.buildingSteps(focusX, focusZ));
-    } else this.streamJob = this.buildingSteps(focusX, focusZ);
   }
 
   /** Buildings and roads still being put up around you: a few milliseconds of it in each frame. */
@@ -1937,13 +1953,17 @@ export class GhanaWorldEngine {
   /** Lay the roads and pavements within about a kilometre; take up the ones left behind. */
   private roadAt = { x: 1e9, z: 1e9 };
   private streamRoadsAround(x: number, z: number, force: boolean) {
-    const S = GhanaWorldEngine.ROAD_CHUNK;
+    if (!force && Math.hypot(x - this.roadAt.x, z - this.roadAt.z) <= 60) return;
+    this.takeUpRoads(x, z);
     if (force) {
       this.roadJob = null;
       for (const _ of this.roadSteps(x, z));
-    } else if (Math.hypot(x - this.roadAt.x, z - this.roadAt.z) > 60) this.roadJob ??= this.roadSteps(x, z);
-    else return;
+    } else this.roadJob ??= this.roadSteps(x, z);
     this.roadAt = { x, z };
+  }
+
+  private takeUpRoads(x: number, z: number) {
+    const S = GhanaWorldEngine.ROAD_CHUNK;
     const far = GhanaWorldEngine.ROAD_FAR;
     for (const [k, g] of this.roadChunks) {
       const [c, r] = k.split(',').map(Number);
@@ -12264,9 +12284,9 @@ export class GhanaWorldEngine {
       this.run.checkpoint = r.cp as MissionCheckpoint;
       this.retryMission();
       this.run.retries = 0;
-    } else if (r.step < 0 && r.realm === 'earth') {
-      // out exploring, not on the job
-      this.leaveMission();
+    } else if (r.realm === 'earth' && this.realm === 'earth' && (r.step < 0 || Math.hypot(r.x - this.player.x, r.z - this.player.z) > 60)) {
+      // out exploring, or off somewhere else with the job not begun yet
+      if (r.step < 0) this.leaveMission();
       this.unseatPlayer();
       const q = resolveCircleRectCollisions(r.x, r.z, 0.7, this.buildings, this.props, this.spatialIndex);
       this.player.x = q.x;

@@ -323,11 +323,15 @@ export default function App() {
         const pct = Math.floor(done * 100);
         if (pct !== shown) setBootProgress((shown = pct));
       })
-      .then((ready) => {
+      .then(async (ready) => {
         if (!ready) return;
-        engineRef.current = engine;
         // The phone closed the page in the middle of a game: carry on from there, paused
         const resume = autostart ? null : takeResume();
+        if (resume) {
+          await engine.prepareLevel(resume.level, resume.lifePathId as Parameters<GhanaWorldEngine['prepareLevel']>[1]);
+          if (engine.isGone) return;
+        }
+        engineRef.current = engine;
         if (resume) {
           setSelectedCharacter(resume.characterId as CharacterId);
           engine.resumeAfterCrash(resume);

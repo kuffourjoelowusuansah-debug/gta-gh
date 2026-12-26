@@ -20,6 +20,7 @@ import {
 } from './worldLogic';
 import { AIRPORT_SITES } from './roadNet';
 import { LeafAcc, leafMaterial } from './foliage';
+import { Scratch } from './scratch';
 import { WildlifeSystem, type Species } from './wildlife';
 
 /**
@@ -92,10 +93,10 @@ const T_GABLE = (() => {
 })();
 
 class Acc {
-  pos: number[] = [];
-  nor: number[] = [];
-  col: number[] = [];
-  uv: number[] | null = null;
+  pos = new Scratch();
+  nor = new Scratch();
+  col = new Scratch();
+  uv: Scratch | null = null;
   private m = new THREE.Matrix4();
   private nm = new THREE.Matrix3();
   private q = new THREE.Quaternion();
@@ -167,7 +168,7 @@ class Acc {
 
   /** Axis-aligned building block with facade UVs (12 m tiles) on the walls and a flat roof. */
   facadeBox(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, wall: number, roof: number) {
-    const uv = this.uv ?? (this.uv = []);
+    const uv = this.uv ?? (this.uv = new Scratch());
     const quad = (pts: number[], n: [number, number, number], col: number, uvs: number[]) => {
       this.c.setHex(col);
       const order = [0, 1, 2, 0, 2, 3];
@@ -190,21 +191,20 @@ class Acc {
     quad([x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, 1, 0], roof, [0.01, 0.01, 0.02, 0.01, 0.02, 0.02, 0.01, 0.02]);
   }
 
+  /** Nothing in it, so nothing to build. */
   get empty() {
-    return this.pos.length === 0;
+    if (this.pos.length) return false;
+    for (const s of [this.pos, this.nor, this.col, this.uv]) s?.drop();
+    return true;
   }
 
   /** Positions come out measured from (ox, oz): see recentre.ts. */
   build(ox: number, oz: number): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    for (let i = 0; i < this.pos.length; i += 3) {
-      this.pos[i] -= ox;
-      this.pos[i + 2] -= oz;
-    }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    if (this.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('position', this.pos.take(3, ox, oz));
+    g.setAttribute('normal', this.nor.take(3));
+    g.setAttribute('color', this.col.take(3));
+    if (this.uv) g.setAttribute('uv', this.uv.take(2));
     g.computeBoundingSphere();
     return g;
   }
@@ -836,6 +836,14 @@ export class Countryside {
     }
     if (!this.job && !this.pick(px, pz)) return;
     this.work(px, pz, now);
+  }
+
+  /** Take down what is far from a place, before anything new is put up there. */
+  leave(px: number, pz: number) {
+    this.job = null;
+    for (const [key, cell] of this.cells) {
+      if (Math.max(Math.abs((cell.cx + 0.5) * CELL - px), Math.abs((cell.cz + 0.5) * CELL - pz)) > UNLOAD_R) this.unload(key);
+    }
   }
 
   /** The same as fill(), a small piece at a time. */

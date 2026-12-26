@@ -12,7 +12,7 @@ const mem = new Map<string, string>();
   length: 0,
 } as Storage;
 
-const { loadProgress, recordLevelPass, isLevelUnlocked, clearProgress, saveProgress } = await import('./progress');
+const { loadProgress, recordLevelPass, isLevelUnlocked, clearProgress, saveProgress, saveResume, takeResume } = await import('./progress');
 
 test('levels unlock one at a time and history is kept on the device', () => {
   clearProgress();
@@ -41,4 +41,19 @@ test('a tampered save cannot resume past the unlocked level', () => {
   clearProgress();
   saveProgress({ ...loadProgress(), unlockedLevel: 3, currentLevel: 40 });
   assert.equal(loadProgress().currentLevel, 3);
+});
+
+test('a cut-off game comes back the same day, but not into the same trouble twice', () => {
+  const now = Date.now();
+  const spot = { at: now, characterId: 'kwame', lifePathId: 'driver', level: 2, step: 1, cp: null, realm: 'earth', x: 5, z: 6, heading: 0 };
+  saveResume({ ...spot, at: now - 3 * 3600_000 });
+  assert.equal(takeResume(now)?.x, 5);
+  assert.equal(takeResume(now), null); // read once
+  saveResume({ ...spot, at: now - 60_000 });
+  assert.ok(takeResume(now));
+  saveResume(spot);
+  assert.equal(takeResume(now), null);
+  // putting the game away is not trouble
+  saveResume({ ...spot, away: true });
+  assert.ok(takeResume(now));
 });

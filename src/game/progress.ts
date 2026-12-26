@@ -197,7 +197,7 @@ export function clearResume() {
   }
 }
 
-/** The last position, if the game was cut off within the last few minutes. Read once. */
+/** The last position, if the game was cut off, or put away, earlier the same day. Read once. */
 export function takeResume(now = Date.now()): ResumePoint | null {
   try {
     const raw = storage()?.getItem(RESUME);
@@ -205,7 +205,9 @@ export function takeResume(now = Date.now()): ResumePoint | null {
     clearResume();
     const r = JSON.parse(raw) as ResumePoint;
     if (!r.away && Number.isFinite(r.at)) noteStop(r);
-    return now - r.at < 3 * 60_000 && Number.isFinite(r.x) && Number.isFinite(r.z) && r.level > 0 ? r : null;
+    // cut off twice in a few minutes: open the menu this time, instead of walking into the same trouble again
+    if (!r.away && now - (suddenStops()[1]?.at ?? 0) < 4 * 60_000) return null;
+    return now - r.at < 12 * 3600_000 && Number.isFinite(r.x) && Number.isFinite(r.z) && r.level > 0 ? r : null;
   } catch {
     return null;
   }

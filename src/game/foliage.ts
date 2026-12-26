@@ -1,5 +1,6 @@
 // Leaves as textured cards: clusters painted once into an atlas, then placed around each canopy with
 // normals that point outwards, so trees shade softly like real crowns instead of like solid lumps.
+import { Scratch } from './scratch';
 import * as THREE from 'three';
 
 const TILE = 256;
@@ -183,10 +184,10 @@ const _c = new THREE.Color();
 
 /** Accumulates leaf cards into one mesh per countryside cell. */
 export class LeafAcc {
-  private pos: number[] = [];
-  private nor: number[] = [];
-  private col: number[] = [];
-  private uv: number[] = [];
+  private pos = new Scratch();
+  private nor = new Scratch();
+  private col = new Scratch();
+  private uv = new Scratch();
 
   /** Centre card, w x h, turned by yaw then pitch; (nx, ny, nz) is the direction it is lit from. */
   card(tile: LeafTile, x: number, y: number, z: number, w: number, h: number, yaw: number, pitch: number, nx: number, ny: number, nz: number, color: number, shade: number, roll = 0) {
@@ -230,21 +231,20 @@ export class LeafAcc {
     }
   }
 
+  /** Nothing in it, so nothing to build. */
   get empty() {
-    return this.pos.length === 0;
+    if (this.pos.length) return false;
+    for (const s of [this.pos, this.nor, this.col, this.uv]) s.drop();
+    return true;
   }
 
   /** Positions come out measured from (ox, oz): see recentre.ts. */
   build(ox = 0, oz = 0): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    for (let i = 0; i < this.pos.length; i += 3) {
-      this.pos[i] -= ox;
-      this.pos[i + 2] -= oz;
-    }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('position', this.pos.take(3, ox, oz));
+    g.setAttribute('normal', this.nor.take(3));
+    g.setAttribute('color', this.col.take(3));
+    g.setAttribute('uv', this.uv.take(2));
     g.computeBoundingSphere();
     return g;
   }
