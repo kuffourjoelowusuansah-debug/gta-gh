@@ -1,0 +1,10 @@
+.godot/
+export/
+*.apk
+car/car.glb*
+car/car_2.png*
+car/car_3.png*
+car/car_11.png*
+car/car_13.png*
+*.idsig
+car/car_10.png*

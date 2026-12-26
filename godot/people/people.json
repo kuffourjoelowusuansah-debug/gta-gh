@@ -1,0 +1,274 @@
+{
+ "kwame": {
+  "height": 1.82,
+  "female": false,
+  "straight": false,
+  "gear": null,
+  "grey": false,
+  "beard": 0,
+  "speeds": {
+   "walk": 1.525,
+   "jog": 3.298,
+   "run": 3.81,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.0306,
+   1.708,
+   0.1299
+  ],
+  "eye_r": [
+   -0.0306,
+   1.708,
+   0.1299
+  ],
+  "nose": [
+   0.0,
+   1.6627,
+   0.1731
+  ],
+  "levels": [
+   1.56474,
+   0.96392,
+   0.55182
+  ]
+ },
+ "m-fade": {
+  "height": 1.8,
+  "female": false,
+  "straight": false,
+  "gear": null,
+  "grey": false,
+  "beard": 0,
+  "speeds": {
+   "walk": 1.504,
+   "jog": 3.252,
+   "run": 3.757,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.0265,
+   1.6851,
+   0.1296
+  ],
+  "eye_r": [
+   -0.0265,
+   1.6851,
+   0.1296
+  ],
+  "nose": [
+   0.0,
+   1.6428,
+   0.17
+  ],
+  "levels": [
+   1.54543,
+   0.95196,
+   0.54642
+  ]
+ },
+ "m-office": {
+  "height": 1.77,
+  "female": false,
+  "straight": false,
+  "gear": null,
+  "grey": false,
+  "beard": 0.5,
+  "speeds": {
+   "walk": 1.46,
+   "jog": 3.157,
+   "run": 3.647,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.0269,
+   1.6374,
+   0.1242
+  ],
+  "eye_r": [
+   -0.0269,
+   1.6374,
+   0.1242
+  ],
+  "nose": [
+   0.0,
+   1.5955,
+   0.1639
+  ],
+  "levels": [
+   1.50559,
+   0.93457,
+   0.53617
+  ]
+ },
+ "m-twists": {
+  "height": 1.74,
+  "female": false,
+  "straight": false,
+  "gear": null,
+  "grey": false,
+  "beard": 0,
+  "speeds": {
+   "walk": 1.462,
+   "jog": 3.161,
+   "run": 3.651,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.027,
+   1.6366,
+   0.1258
+  ],
+  "eye_r": [
+   -0.027,
+   1.6366,
+   0.1258
+  ],
+  "nose": [
+   0.0,
+   1.5954,
+   0.1659
+  ],
+  "levels": [
+   1.49941,
+   0.92488,
+   0.52878
+  ]
+ },
+ "f-wrap": {
+  "height": 1.64,
+  "female": true,
+  "straight": false,
+  "gear": "wrap",
+  "grey": false,
+  "beard": 0,
+  "speeds": {
+   "walk": 1.301,
+   "jog": 2.813,
+   "run": 3.249,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.0302,
+   1.5293,
+   0.1307
+  ],
+  "eye_r": [
+   -0.0302,
+   1.5293,
+   0.1307
+  ],
+  "nose": [
+   0.0,
+   1.4961,
+   0.1775
+  ],
+  "levels": [
+   1.3832,
+   0.85302,
+   0.4611
+  ]
+ },
+ "f-braids": {
+  "height": 1.68,
+  "female": true,
+  "straight": false,
+  "gear": null,
+  "grey": false,
+  "beard": 0,
+  "speeds": {
+   "walk": 1.329,
+   "jog": 2.873,
+   "run": 3.319,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.0279,
+   1.5606,
+   0.1146
+  ],
+  "eye_r": [
+   -0.0279,
+   1.5606,
+   0.1146
+  ],
+  "nose": [
+   0.0,
+   1.5279,
+   0.1601
+  ],
+  "levels": [
+   1.41022,
+   0.86775,
+   0.46783
+  ]
+ },
+ "f-office": {
+  "height": 1.66,
+  "female": true,
+  "straight": false,
+  "gear": null,
+  "grey": false,
+  "beard": 0,
+  "speeds": {
+   "walk": 1.327,
+   "jog": 2.87,
+   "run": 3.315,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.0294,
+   1.5598,
+   0.1228
+  ],
+  "eye_r": [
+   -0.0294,
+   1.5598,
+   0.1228
+  ],
+  "nose": [
+   0.0,
+   1.5252,
+   0.1695
+  ],
+  "levels": [
+   1.40999,
+   0.8684,
+   0.4688
+  ]
+ },
+ "f-curvy": {
+  "height": 1.63,
+  "female": true,
+  "straight": true,
+  "gear": null,
+  "grey": false,
+  "beard": 0,
+  "speeds": {
+   "walk": 1.301,
+   "jog": 2.813,
+   "run": 3.249,
+   "idle": 0.0
+  },
+  "eye_l": [
+   0.0313,
+   1.5254,
+   0.1212
+  ],
+  "eye_r": [
+   -0.0313,
+   1.5254,
+   0.1212
+  ],
+  "nose": [
+   0.0,
+   1.4937,
+   0.1668
+  ],
+  "levels": [
+   1.3807,
+   0.85127,
+   0.45957
+  ]
+ }
+}

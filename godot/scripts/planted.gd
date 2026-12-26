@@ -1,0 +1,26 @@
+extends Node3D
+## The same thing standing in many places (palms, trees, lamps), drawn in groups so that far ones cost nothing.
+
+@export var mesh: Mesh
+@export var spots: Array[Transform3D]
+@export var far := 0.0
+
+func _ready() -> void:
+	var groups := {}
+	for t in spots:
+		var k := Vector2i(int(floorf(t.origin.x / 60)), int(floorf(t.origin.z / 60)))
+		if not groups.has(k):
+			groups[k] = []
+		groups[k].append(t)
+	for k: Vector2i in groups:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = groups[k].size()
+		for i in groups[k].size():
+			mm.set_instance_transform(i, groups[k][i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		if far > 0:
+			mi.visibility_range_end = far
+		add_child(mi)

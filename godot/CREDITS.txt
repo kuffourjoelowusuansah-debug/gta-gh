@@ -1,0 +1,23 @@
+Car
+"Car Concept" (glTF Sample Assets), copyright 2024 Eric Chadwick, Darmstadt Graphics Group GmbH, licensed under Creative Commons Attribution 4.0 (creativecommons.org/licenses/by/4.0). Changed here: colours, glass, number plate, tyre markings, and the parts were joined.
+
+People
+Bodies made with MakeHuman (CC0). Hair and clothes made for this game.
+
+Movement
+The motion data was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+Pictures of walls, roads, plants
+OpenGameArt, CC0: free urban textures, real asphalt texture pack, 60 CC0 vegetation textures, and palm trees by Nobiax.
+
+Sounds
+All CC0. Footsteps, crashes and buttons: Kenney (kenney.nl). Car doors and part of the engine: Car Sound Effects Pack, OpenGameArt. Traffic: IgnasD, OpenGameArt. Others: Freesound and OpenGameArt, through game-sound-effects.
+
+Music
+CC0. "New Sunrise" and "Production Theme Intro" by nene, OpenGameArt.
+
+Lettering
+Sofia Sans Extra Condensed and Overpass, SIL Open Font License.
+
+Engine
+Godot Engine, copyright 2014 to present Godot Engine contributors, MIT licence (godotengine.org/license).
