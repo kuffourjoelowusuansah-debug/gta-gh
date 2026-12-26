@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Lock, Orbit, Play, Rocket, Search } from 'lucide-react';
+import { missionStory } from '../game/missionStory';
 import menuRiver from '../assets/images/menu_river.jpg';
 import type { GamepadMenuAction } from '../game/gamepad';
 import { CharacterPreview3D } from './CharacterPreview3D';
@@ -654,12 +655,17 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         </div>
                       </div>
                       <div className="min-h-0 overflow-y-auto thin-scroll touch-pan-y flex flex-col gap-4 short:gap-2">
-                      <p className="text-lg short:text-[14px] leading-snug max-w-[52ch]">{chosen.brief}</p>
+                      <p className="text-lg short:text-[14px] leading-snug max-w-[52ch]">
+                        {missionStory(level).opening} {chosen.brief}
+                      </p>
                       <ol className="flex flex-col gap-1.5 short:gap-0.5 text-base short:text-[13px]">
-                        {chosen.steps.slice(0, 6).map((st, i) => (
+                        {chosen.steps.map((st, i) => (
                           <li key={i} className="flex gap-2.5 leading-snug">
                             <SignArrow className="w-4 h-4 mt-0.5 shrink-0" deg={i === chosen.steps.length - 1 ? 0 : 90} />
-                            <span>{st.label}</span>
+                            <span>
+                              <b className="block">{st.label}</b>
+                              {missionStory(level).plan[i]}
+                            </span>
                           </li>
                         ))}
                       </ol>

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gripAt, type RiderSeat } from './models';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { VehicleSpec } from './types';
 
@@ -9,6 +10,7 @@ import type { VehicleSpec } from './types';
  */
 
 export interface BuiltParts {
+  seat?: RiderSeat;
   wheels: THREE.Group[];
   frontSteerPivots: THREE.Group[];
   headlightMeshes: THREE.Mesh[];
@@ -492,7 +494,10 @@ export function buildMotorcycle(spec: VehicleSpec, root: THREE.Group, chassis: T
   mergeStaticMeshes(chassis, keep);
   mergeStaticMeshes(steer, keep);
   for (const w of wheels) mergeStaticMeshes(w, keep);
-  return { wheels, frontSteerPivots, headlightMeshes, taillightMat, paintMat, driverHead };
+  const seat: RiderSeat = sport
+    ? { hip: v3(0, 0.99, -0.34), lean: 0.62, foot: v3(0.2, 0.5, -0.24), astride: true, grips: [1, -1].map((s) => gripAt(steer, s * 0.32, -0.02, -0.1)) }
+    : { hip: v3(0, 1.02, -0.36), lean: 0.1, foot: v3(0.21, 0.39, 0.0), astride: true, grips: [1, -1].map((s) => gripAt(steer, s * 0.35, 0.17, -0.11)) };
+  return { wheels, frontSteerPivots, headlightMeshes, taillightMat, paintMat, driverHead, seat };
 }
 
 /** A rounded seated rider/pilot figure (torso, helmet or head, arms forward, legs). */
@@ -953,5 +958,11 @@ export function buildBoat(spec: VehicleSpec, root: THREE.Group, chassis: THREE.G
   mergeStaticMeshes(chassis, keep);
   if (propeller) mergeStaticMeshes(propeller, new Set());
   void root;
-  return { wheels: [], frontSteerPivots: [], headlightMeshes, taillightMat, paintMat, driverHead, propeller };
+  // you stand at the wheel; the ferry's is indoors
+  const deck = -0.22 + 0.88;
+  const con = -halfL + L * 0.56;
+  const seat: RiderSeat | undefined = isShip
+    ? undefined
+    : { hip: v3(-0.18, deck + 0.28, con - 0.52), lean: 0.08, foot: v3(-0.06, deck - 0.52, con - 0.5), grips: [1, -1].map((s) => gripAt(chassis, -0.18 + s * 0.12, deck + 0.27, con - 0.21)) };
+  return { wheels: [], frontSteerPivots: [], headlightMeshes, taillightMat, paintMat, driverHead, propeller, seat };
 }

@@ -11,6 +11,27 @@ import type { WorldTextureSet } from './textures';
 import { attachRealisticBody, realisticBodyOf } from './humanModels';
 import { buildCarBody, mergeByMaterial, type CarStyle } from './carBody';
 
+export interface RiderSeat {
+  /** Hips, measured in the chassis. */
+  hip: THREE.Vector3;
+  /** How far the back leans forward. */
+  lean: number;
+  /** Ankle on the left side; the right one mirrors it about the hips. */
+  foot: THREE.Vector3;
+  /** Sits astride, and puts a foot down when stopped. */
+  astride?: boolean;
+  /** What the hands hold: the one at +x, then the one at -x. */
+  grips: THREE.Object3D[];
+}
+
+/** A place for a hand, fixed to whatever it is added to. */
+export function gripAt(parent: THREE.Object3D, x: number, y: number, z: number) {
+  const g = new THREE.Object3D();
+  g.position.set(x, y, z);
+  parent.add(g);
+  return g;
+}
+
 export interface VehicleRig {
   group: THREE.Group;
   wheels: THREE.Group[];
@@ -31,6 +52,8 @@ export interface VehicleRig {
   gear?: THREE.Group;
   /** Rocket landing legs (hinges). */
   legs?: THREE.Group[];
+  /** Where you sit when the vehicle is open and everyone can see you. */
+  seat?: RiderSeat;
   /** The same vehicle baked into one piece, shown further off, and the separate parts it replaces. */
   far?: THREE.Group;
   nearParts?: THREE.Object3D[];
@@ -97,6 +120,8 @@ export interface CharacterRig {
   heldWeapon: WeaponId;
   /** 0 = open relaxed hand, 1 = closed fist (set by the animator, read by the skinned body). */
   fistClench?: number;
+  /** Points in the world the hands are holding on to (handlebars, a wheel). */
+  reach?: { left?: THREE.Vector3; right?: THREE.Vector3 } | null;
   applyProfile: (profile: {
     shirtColor: number;
     pantsColor: number;
@@ -299,6 +324,7 @@ function copyRig(rig: VehicleRig): VehicleRig {
     flameCone: of(rig.flameCone),
     gear: of(rig.gear),
     legs: rig.legs?.map(of),
+    seat: rig.seat && { ...rig.seat, grips: rig.seat.grips.map(of) },
   };
 }
 
@@ -357,11 +383,20 @@ function buildVehicleMesh(
       propeller,
       flameCone,
       legs,
+      seat:
+        spec.spacecraftRole === 'rover'
+          ? {
+              hip: new THREE.Vector3(0.34, 0.96, 0.04),
+              lean: 0.02,
+              foot: new THREE.Vector3(0.44, 0.76, 0.76),
+              grips: [gripAt(chassisGroup, 0.48, 1.16, 0.42), gripAt(chassisGroup, 0.08, 1.18, 0.4)],
+            }
+          : undefined,
     };
   }
 
   if (spec.isMotorcycle) {
-    const { wheels, frontSteerPivots, headlightMeshes, taillightMat, paintMat, driverHead } = buildMotorcycle(spec, root, chassisGroup);
+    const { wheels, frontSteerPivots, headlightMeshes, taillightMat, paintMat, driverHead, seat } = buildMotorcycle(spec, root, chassisGroup);
     root.add(createContactShadowDisc(shadowTex, 0.44, halfL * 0.88, 0.54));
     const headlightBeam = createHeadlightBeamMesh(halfL * 0.85, 1.9, 6.2);
     root.add(headlightBeam);
@@ -384,6 +419,7 @@ function buildVehicleMesh(
       targetMarker,
       lockMarker,
       propeller: undefined,
+      seat,
     };
   }
 
@@ -433,7 +469,7 @@ function buildVehicleMesh(
 
   if (spec.isWatercraft) {
     const isShip = spec.kind === 'ship';
-    const { headlightMeshes, taillightMat, paintMat, driverHead, propeller } = buildBoat(spec, root, chassisGroup);
+    const { headlightMeshes, taillightMat, paintMat, driverHead, propeller, seat } = buildBoat(spec, root, chassisGroup);
 
     const targetMarker = createTargetMarker(isShip ? 4.4 : 2.3);
     root.add(targetMarker);
@@ -451,6 +487,7 @@ function buildVehicleMesh(
       chassisGroup,
       targetMarker,
       lockMarker,
+      seat,
       propeller,
     };
   }

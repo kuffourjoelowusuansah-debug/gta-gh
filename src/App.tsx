@@ -609,6 +609,7 @@ export default function App() {
           onRespawn={() => engineRef.current?.respawnAtBeach()}
           onRetryMission={() => engineRef.current?.retryMission()}
           onSkipCine={() => engineRef.current?.skipCine()}
+          onNextCine={() => engineRef.current?.nextCine()}
           onTravelSpace={handleTravelSpace}
           onLaunchRocket={handleLaunchRocket}
         />

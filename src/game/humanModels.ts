@@ -617,7 +617,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     const gun = armed && (held === 'pistol' || held === 'smg' || held === 'shotgun' || held === 'rifle');
     const longGun = gun && held !== 'pistol';
     // the off hand supports a long gun always, and a pistol while it is raised
-    const support = gun && (longGun || rig.rightArm.rotation.x < -1.0);
+    const support = gun && !rig.reach && (longGun || rig.rightArm.rotation.x < -1.0);
     const clench = !gun ? THREE.MathUtils.clamp(rig.fistClench ?? 0, 0, 1) : 0;
     for (const fb of fingerBones) {
       if (!gun && (!armed || held === 'fists')) {
@@ -644,7 +644,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     // Weapon hold. Long guns (and a raised pistol) are placed against the body first, then
     // both arms reach for them; otherwise the gun simply sits in the right hand.
     const raised = rig.rightArm.rotation.x < -0.9;
-    const mode: 'hand' | 'shoulder' | 'lowReady' | 'pistolAim' = !gun
+    const mode: 'hand' | 'shoulder' | 'lowReady' | 'pistolAim' = !gun || rig.reach
       ? 'hand'
       : longGun
         ? raised
@@ -703,6 +703,20 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
       for (let iter = 0; iter < 3; iter++) {
         solveArmIK(true, rTarget, rAxis);
         solveArmIK(false, lTarget, lAxis);
+        solveBones();
+      }
+      moveBones();
+    }
+    if (rig.reach) {
+      const { left, right } = rig.reach;
+      if (right) mesh.worldToLocal(rTarget.copy(right));
+      if (left) mesh.worldToLocal(lTarget.copy(left));
+      // palms down over the bar
+      rAxis.copy(rTarget).add(_v2.set(0, -0.06, 0.02));
+      lAxis.copy(lTarget).add(_v2.set(0, -0.06, 0.02));
+      for (let iter = 0; iter < 3; iter++) {
+        if (right) solveArmIK(true, rTarget, rAxis);
+        if (left) solveArmIK(false, lTarget, lAxis);
         solveBones();
       }
       moveBones();

@@ -1,3 +1,4 @@
+import { CAST, lineSeconds, missionStory, type Line } from './missionStory';
 import { nearby, recentre } from './recentre';
 import { emptyScratch } from './scratch';
 import { freeze, mergedLamps, mergedVehicle, useFastSceneWalk } from './perf';
@@ -79,6 +80,7 @@ import type {
   WorldRealm,
   RoadSegment,
   MissionResult,
+  StoryPageHud,
   ScriptedRole,
 } from './types';
 import {
@@ -917,7 +919,11 @@ export class GhanaWorldEngine {
     /** Police heat when this part began. */
     heat: 0,
   };
-  private missionDialogue: { speaker: string; text: string; timer: number } | null = null;
+  private missionDialogue: { who: string; speaker: string; text: string; timer: number } | null = null;
+  /** What is still to be said after the line on screen. */
+  private talkQueue: Line[] = [];
+  /** The mission whose opening scene has been shown. */
+  private storyTold = 0;
   private director!: MissionDirector;
   /** How this attempt at the mission is going. */
   private run = {
@@ -933,7 +939,7 @@ export class GhanaWorldEngine {
   };
   private lastResult: MissionResult | undefined;
   /** Opening shot: the camera swoops down to the player and the world holds its breath. */
-  private cine: { t: number; len: number; title: string; place: string; act: string; swing: number | null; roofs: BuildingCollider[] } | null = null;
+  private cine: { t: number; len: number; title: string; place: string; act: string; swing: number | null; roofs: BuildingCollider[]; pages?: StoryPageHud[]; page: number; pageT: number; then?: () => void } | null = null;
   private slowMo = 0;
   private lastHurtSec = -99;
   private nextAfterChoice = false;
@@ -973,6 +979,7 @@ export class GhanaWorldEngine {
     dodgeDirZ: 0,
   };
 
+  private camCut = false;
   private camState = {
     pos: new THREE.Vector3(24, 10, 26),
     look: new THREE.Vector3(0, 2, 0),
@@ -2836,13 +2843,82 @@ export class GhanaWorldEngine {
 
   private startCine(len: number, title?: string) {
     const m = this.missionState.current;
-    this.cine = { t: 0, len, title: title ?? m.title, place: title ? '' : m.locationName, act: title ? '' : `Mission ${m.level}`, swing: null, roofs: [] };
+    this.cine = { t: 0, len, title: title ?? m.title, place: title ? '' : m.locationName, act: title ? '' : `Mission ${m.level}`, swing: null, roofs: [], page: 0, pageT: 0 };
+  }
+
+  /** Who a line belongs to: whose picture, and what they are called. */
+  private voice(who: string) {
+    if (who === 'me') return { who: this.characterId as string, name: CHARACTER_PROFILES[this.characterId].alias, job: 'You' };
+    return { who, name: CAST[who]?.name ?? who, job: CAST[who]?.job ?? '' };
+  }
+
+  private linePage([who, text]: Line, at: number, ending = false): StoryPageHud {
+    return { kind: 'line', ...this.voice(who), text, at, ending };
+  }
+
+  /** The scene that opens a mission: where things stand, who is asking and why, then what has to be done. */
+  private startStory(level: number) {
+    const story = missionStory(level);
+    const m = this.missionState.current;
+    this.storyTold = level;
+    this.startCine(4.6);
+    this.cine!.pages = [
+      { kind: 'opening', text: story.opening, at: 0 },
+      ...story.talk.map((l, i) => this.linePage(l, i + 1)),
+      { kind: 'plan', steps: (m.steps ?? []).map((s, i) => ({ label: s.label, why: story.plan[i] })), reward: m.rewardCash, at: story.talk.length + 1 },
+    ];
+  }
+
+  /** The scene that closes a mission, and then the results. */
+  private startEnding() {
+    const finish = () => this.completeCurrentPoliceMission();
+    this.talkQueue = [];
+    this.missionDialogue = null;
+    this.startCine(0.01, '');
+    this.cine!.pages = missionStory(this.missionState.levelNumber).after.map((l, i) => this.linePage(l, i, true));
+    this.cine!.then = finish;
+    this.emitHud();
+  }
+
+  /** On to the next line of a scene. */
+  public nextCine() {
+    const c = this.cine;
+    if (!c?.pages || c.page >= c.pages.length - 1) return this.skipCine();
+    c.page++;
+    c.pageT = 0;
+    this.emitHud();
+  }
+
+  /** Talk while you play, one line after another. */
+  private speak(lines: Line[]) {
+    this.talkQueue = [...lines];
+    this.missionDialogue = null;
+    this.sayNext();
+  }
+
+  private sayNext() {
+    const l = this.talkQueue.shift();
+    if (!l) {
+      this.missionDialogue = null;
+      return;
+    }
+    const v = this.voice(l[0]);
+    this.missionDialogue = { who: v.who, speaker: v.name, text: l[1], timer: lineSeconds(l[1]) + 0.8 };
+  }
+
+  private speakStep() {
+    this.speak(missionStory(this.missionState.levelNumber).during[this.step.idx] ?? []);
   }
 
   public skipCine() {
     if (this.cine) {
+      const then = this.cine.then;
+      const cut = Boolean(this.cine.pages) && !then;
       this.cine = null;
+      // the scene ends with a cut, not with the camera swinging round through you
+      if (cut) this.camCut = true;
       this.keysHeld.clear();
+      then?.();
       this.emitHud();
     }
   }
@@ -2889,7 +2965,7 @@ export class GhanaWorldEngine {
     else if (realm === 'moon') this.rebuildMoonTerrain(x, z);
     this.recycleAmbientCrowdAround(x, z, true);
     this.spawnPoliceMission(level, true);
-    this.startCine(4.6);
+    this.startStory(level);
     this.stuntBanner = null;
     this.snapCameraBehindPlayer();
   }
@@ -3865,6 +3941,7 @@ export class GhanaWorldEngine {
     this.director.clear();
     this.run = { placed, clockOn: placed, retries: 0, damage: 0, failIn: -1, passIn: -1, checkpoint: null, lostFor: new Map() };
     this.missionDialogue = null;
+    this.talkQueue = [];
     this.clearMissionActors();
     const mission = getPoliceMission(level, this.story.lifePathId);
     this.missionState.levelNumber = level;
@@ -5018,6 +5095,69 @@ export class GhanaWorldEngine {
     }
   }
 
+  /** 0 = both feet up, 1 = one foot down at a standstill. */
+  private footDown = 0;
+  /** Counts down after a shot from the saddle, while the gun is out. */
+  private rideShot = 0;
+
+  /** On anything open (motorbikes, the speedboat, the Moon rover) you are really there, holding on. */
+  private sitOnVehicle(dt: number) {
+    const r = this.playerRig;
+    r.reach = null;
+    const id = this.player.drivenVehicleId;
+    if (!id || this.spaceTrip || this.airTrip) return;
+    const v = this.vehicles.find((q) => q.id === id);
+    const rig = this.vehicleRigs.get(id);
+    const seat = rig?.seat;
+    r.group.visible = Boolean(v && seat && !v.destroyed && this.cameraMode !== 'hood');
+    if (!v || !rig || !seat || !r.group.visible) return;
+    const HIP = 0.92;
+    rig.group.updateMatrixWorld(true);
+    r.hips.position.y = HIP;
+    r.group.scale.set(1, 1, 1);
+    rig.chassisGroup.localToWorld(r.group.position.set(seat.hip.x, seat.hip.y - HIP, seat.hip.z));
+    rig.chassisGroup.getWorldQuaternion(r.group.quaternion);
+    const pelvis = seat.lean * 0.35;
+    r.hips.rotation.set(pelvis, 0, 0);
+    r.torso.rotation.set(seat.lean - pelvis, 0, 0);
+    r.headGroup.rotation.set(-seat.lean * 0.85, THREE.MathUtils.clamp(v.steerAngle, -0.4, 0.4) * 0.8, 0);
+    this.footDown = THREE.MathUtils.damp(this.footDown, seat.astride && Math.abs(v.speed) < 1.2 ? 1 : 0, 7, dt);
+    // hip, knee and ankle as a triangle, knees forward
+    const thigh = 0.44;
+    const shin = 0.43;
+    for (const [leg, low, s] of [
+      [r.leftLeg, r.leftShin, Math.sign(r.leftLeg.position.x)],
+      [r.rightLeg, r.rightShin, Math.sign(r.rightLeg.position.x)],
+    ] as const) {
+      const down = s === 1 ? this.footDown : 0;
+      const dy = seat.hip.y - THREE.MathUtils.lerp(seat.foot.y, 0.13, down);
+      const dz = THREE.MathUtils.lerp(seat.foot.z, seat.hip.z + 0.22, down) - seat.hip.z;
+      const out = THREE.MathUtils.lerp(seat.foot.x - seat.hip.x, 0.36, down) - 0.1;
+      const d = THREE.MathUtils.clamp(Math.hypot(dy, dz, out), 0.25, thigh + shin - 0.005);
+      const aim = Math.atan2(dz, dy);
+      const up = Math.acos((thigh * thigh + d * d - shin * shin) / (2 * thigh * d));
+      const knee = Math.PI - Math.acos((thigh * thigh + shin * shin - d * d) / (2 * thigh * shin));
+      leg.rotation.set(-(aim + up) - pelvis, 0, s * (Math.atan2(out, dy) + (seat.astride ? 0.12 : 0)));
+      low.rotation.set(knee, 0, 0);
+    }
+    for (const arm of [r.leftArm, r.rightArm]) arm.rotation.set(-0.9, 0, 0);
+    for (const fore of [r.leftForearm, r.rightForearm]) fore.rotation.set(-0.4, 0, 0);
+    r.fistClench = 0.78;
+    this.rideShot = Math.max(0, this.rideShot - dt);
+    const armed = this.rideShot > 0 && r.heldWeapon !== 'fists';
+    r.weaponGroup.visible = armed;
+    if (armed) {
+      r.rightArm.rotation.set(-1.45 + seat.lean, -THREE.MathUtils.clamp(this.camState.driveYawOffset, -1.2, 0.6), 0);
+      r.rightForearm.rotation.set(-0.08, 0, 0);
+    }
+    r.reach = {
+      left: seat.grips[r.leftArm.position.x > 0 ? 0 : 1].getWorldPosition(this.gripL),
+      right: armed ? undefined : seat.grips[r.rightArm.position.x > 0 ? 0 : 1].getWorldPosition(this.gripR),
+    };
+  }
+  private gripL = new THREE.Vector3();
+  private gripR = new THREE.Vector3();
+
   /** Straddle pose on top of the walking animal. */
   private poseRider() {
     const r = this.playerRig;
@@ -5171,7 +5311,7 @@ export class GhanaWorldEngine {
     this.setCustomWaypoint(near.deskX, near.deskZ);
     this.stuntBanner = `GPS: ${near.name.toUpperCase()} · DEPARTURES`;
     this.stuntBannerTimer = 4;
-    this.missionDialogue = {
+    this.missionDialogue = { who: '',
       speaker: 'Travel',
       text: `Head to ${near.name}. Walk into the blue Departures ring and press E (or tap Fly) to book your seat.`,
       timer: 7,
@@ -7206,6 +7346,14 @@ export class GhanaWorldEngine {
       return;
     }
 
+    if (this.phase === 'playing' && this.cine && !this.spaceTrip) {
+      if (e.repeat || code === 'KeyP') return;
+      e.preventDefault();
+      if (code === 'Escape' || !this.cine.pages) this.skipCine();
+      else this.nextCine();
+      return;
+    }
+
     if (this.phase === 'story-choice') {
       if (code === 'Digit1') {
         e.preventDefault();
@@ -8718,7 +8866,7 @@ export class GhanaWorldEngine {
     this.stepMissionObjective(dt);
     if (this.missionDialogue) {
       this.missionDialogue.timer -= dt;
-      if (this.missionDialogue.timer <= 0) this.missionDialogue = null;
+      if (this.missionDialogue.timer <= 0) this.sayNext();
     }
 
     const speedRatio = activeDriven
@@ -8802,7 +8950,7 @@ export class GhanaWorldEngine {
         vehicle: v && !v.destroyed && v.spec.spacecraftRole !== 'rocket' ? { kind: v.spec.kind, color: v.spec.bodyColor, speed: v.spec.isAircraft ? v.speed : 0, marked: v.id === this.step.markedVehicleId } : null,
       };
     }
-    if (st.kind === 'space' && st.say) this.missionDialogue = { speaker: st.say[0], text: st.say[1], timer: 7 };
+    if (st.kind === 'space') this.speakStep();
     this.trySpawnMissionStep();
   }
 
@@ -8824,7 +8972,9 @@ export class GhanaWorldEngine {
     if (board && board.kind === 'goto' && !this.vehicles.some((v) => v.spec.spacecraftRole === 'rocket' && !v.destroyed && Math.hypot(v.x - board.x, v.z - board.z) < 60)) {
       this.spawnMissionVehicle('rocket', board.x, board.z, { health: 99999, exact: true });
     }
-    if (st.say) this.missionDialogue = { speaker: st.say[0], text: st.say[1], timer: 7 };
+    this.speakStep();
+    // got here under your own steam: hear what it is about first
+    if (this.step.idx === 0 && !this.run.placed && this.storyTold !== this.missionState.levelNumber) this.startStory(this.missionState.levelNumber);
     if (st.kind === 'lose-wanted') this.setWantedStars(st.stars);
     if (st.hour !== undefined) this.gameTimeSeconds = st.hour * 3600;
     if (st.weather) {
@@ -8980,7 +9130,7 @@ export class GhanaWorldEngine {
     }
     if (this.run.passIn > 0) {
       this.run.passIn -= dt;
-      if (this.run.passIn <= 0) this.completeCurrentPoliceMission();
+      if (this.run.passIn <= 0) this.startEnding();
       return;
     }
     this.trySpawnMissionStep();
@@ -9079,6 +9229,7 @@ export class GhanaWorldEngine {
       // a beat to enjoy it before the results
       this.slowMo = 1.6;
       this.run.passIn = 0.7;
+      this.talkQueue = [];
       this.missionDialogue = null;
       return;
     }
@@ -9384,6 +9535,7 @@ export class GhanaWorldEngine {
       this.spawnParticle(sx, y0, sz, dx * 5 + dx * own, 0.3, dz * 5 + dz * own, 0xfde047, 0.3, 0.1);
     }
     this.fireCooldown = air ? 0.1 : 0.115;
+    this.rideShot = 0.7;
     this.audio.playWeaponFire(air ? 'rifle' : 'smg');
     this.camState.trauma = Math.min(1, this.camState.trauma + 0.025);
     if (!aim) {
@@ -11228,7 +11380,9 @@ export class GhanaWorldEngine {
         // hysteresis, so a car on the boundary does not flicker between the two
         const farCar = !big && !v.isPlayerDriven && !v.destroyed && !(v.isPoliceChaser && d2 < 80 * 80) && d2 > (26 * (rig.far?.visible ? 0.92 : 1)) ** 2;
         this.showMerged(v, rig, farCar);
-        rig.driverHead.visible = v.hasDriver && !v.driverEliminated && !v.isPlayerDriven && !v.destroyed;
+        // your own driver shows through the glass, unless you are looking out from the seat
+        const yours = v.isPlayerDriven && !rig.seat && !v.spec.isSpacecraft && this.cameraMode !== 'hood';
+        rig.driverHead.visible = !v.destroyed && (yours || (v.hasDriver && !v.driverEliminated && !v.isPlayerDriven));
         rig.group.position.set(v.x, v.y, v.z);
         rig.group.rotation.y = v.heading;
 
@@ -11334,7 +11488,7 @@ export class GhanaWorldEngine {
     // The old box-shaped vest doesn't fit the realistic body; armour is shown in the HUD instead
     this.playerRig.armorVest.visible = false;
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
-    this.playerRig.group.rotation.y = this.player.heading;
+    this.playerRig.group.rotation.set(0, this.player.heading, 0);
     const invXZ = 1 / Math.sqrt(this.player.squashY);
     this.playerRig.group.scale.set(invXZ, this.player.squashY, invXZ);
     this.animateCharacterRig(
@@ -11357,6 +11511,7 @@ export class GhanaWorldEngine {
     if (this.realm === 'iss' || playerSwimming) this.playerRig.weaponGroup.visible = this.aimAnimTimer > 0 && this.playerRig.heldWeapon !== 'fists';
     else if (this.playerRig.heldWeapon) this.playerRig.weaponGroup.visible = this.playerRig.heldWeapon !== 'fists';
     if (this.mount) this.poseRider();
+    this.sitOnVehicle(dt);
     if (this.parachute) {
       this.parachute.position.set(this.player.x, this.player.y, this.player.z);
       this.parachute.rotation.set(Math.sin(this.elapsedSec * 0.9) * 0.07, this.player.heading, Math.sin(this.elapsedSec * 0.7) * 0.09);
@@ -11515,6 +11670,27 @@ export class GhanaWorldEngine {
       if (desiredY < groundAtCam + 1.0) desiredY = groundAtCam + 1.0;
     }
 
+    if (this.cine?.pages && this.realm !== 'iss' && (this.cine.page > 0 || this.cine.pages[0].kind === 'line')) {
+      // a conversation: round to the front, close on you, drifting a little
+      const far = activeDriven ? Math.max(4.2, activeDriven.spec.length * (activeDriven.spec.isAircraft ? 1.15 : 1.25)) : 2.7;
+      const a = (activeDriven?.heading ?? this.player.heading) + 0.6 + Math.sin(this.cine.t * 0.16) * 0.3;
+      const head = activeDriven ? activeDriven.y + Math.min(2.2, activeDriven.spec.height * 0.62) : this.player.y + 1.45;
+      let x = focus.x + Math.sin(a) * far;
+      let z = focus.z + Math.cos(a) * far;
+      const col = resolveCircleRectCollisions(x, z, 0.6, this.buildings, [], this.spatialIndex);
+      if (this.realm === 'earth' && col.hit) {
+        x = THREE.MathUtils.lerp(focus.x, col.x, 0.9);
+        z = THREE.MathUtils.lerp(focus.z, col.z, 0.9);
+      }
+      const y = Math.max(head + far * 0.12, this.activeGroundY(x, z) + 0.8);
+      this.camState.pos.set(x, y, z);
+      // you stand to the right of the words
+      this.camState.look.set(focus.x + Math.cos(a) * far * 0.2, head - far * 0.09, focus.z - Math.sin(a) * far * 0.2);
+      this.camera.position.copy(this.camState.pos);
+      this.camera.lookAt(this.camState.look);
+      return;
+    }
+
     if (this.cine && this.realm !== 'iss') {
       // a crane shot: high and wide, swinging down to settle behind the player
       const u = THREE.MathUtils.clamp(this.cine.t / this.cine.len, 0, 1);
@@ -11546,7 +11722,7 @@ export class GhanaWorldEngine {
       return;
     }
 
-    const dampK = this.cameraMode === 'hood' ? 28 : 10;
+    const dampK = this.camCut ? 1e4 : this.cameraMode === 'hood' ? 28 : 10;
     this.camState.pos.x = THREE.MathUtils.damp(this.camState.pos.x, desiredX, dampK, dt);
     this.camState.pos.y = THREE.MathUtils.damp(this.camState.pos.y, desiredY, dampK, dt);
     this.camState.pos.z = THREE.MathUtils.damp(this.camState.pos.z, desiredZ, dampK, dt);
@@ -11555,9 +11731,10 @@ export class GhanaWorldEngine {
     const lookYOffset = activeDriven ? (isShortLandscape ? -0.22 : -0.1) : isShortLandscape ? -0.35 : -0.18;
     const lookAheadX = focus.x + Math.sin(targetYaw) * lookAheadDist;
     const lookAheadZ = focus.z + Math.cos(targetYaw) * lookAheadDist;
-    this.camState.look.x = THREE.MathUtils.damp(this.camState.look.x, lookAheadX, 15, dt);
-    this.camState.look.y = THREE.MathUtils.damp(this.camState.look.y, focus.y + lookYOffset, 15, dt);
-    this.camState.look.z = THREE.MathUtils.damp(this.camState.look.z, lookAheadZ, 15, dt);
+    this.camState.look.x = THREE.MathUtils.damp(this.camState.look.x, lookAheadX, this.camCut ? 1e4 : 15, dt);
+    this.camState.look.y = THREE.MathUtils.damp(this.camState.look.y, focus.y + lookYOffset, this.camCut ? 1e4 : 15, dt);
+    this.camState.look.z = THREE.MathUtils.damp(this.camState.look.z, lookAheadZ, this.camCut ? 1e4 : 15, dt);
+    this.camCut = false;
 
     this.camera.position.copy(this.camState.pos);
     this.camera.lookAt(this.camState.look);
@@ -11969,10 +12146,10 @@ export class GhanaWorldEngine {
         stepTimeLeft: !this.step.spawned ? undefined : setPiece.secondsLeft !== undefined ? Math.ceil(setPiece.secondsLeft) : this.step.timeLeft > 0 ? Math.ceil(this.step.timeLeft) : undefined,
         counter: setPiece.counter,
         bar: setPiece.bar,
-        cine: this.cine ? { title: this.cine.title, place: this.cine.place, act: this.cine.act } : null,
+        cine: this.cine ? { title: this.cine.title, place: this.cine.place, act: this.cine.act, page: this.cine.pages?.[this.cine.page] } : null,
         lastResult: this.lastResult,
         canRetry: this.step.spawned && (this.step.idx > 0 || this.run.placed),
-        dialogue: this.missionDialogue ? { speaker: this.missionDialogue.speaker, text: this.missionDialogue.text } : null,
+        dialogue: this.missionDialogue ? { who: this.missionDialogue.who, speaker: this.missionDialogue.speaker, text: this.missionDialogue.text } : null,
         autopilot: this.autopilot,
         canAutopilot: Boolean(activeDriven?.spec.isAircraft && !activeDriven.spec.isSpacecraft),
         locationName: this.realm === 'earth' ? mission.locationName : loc.district,
@@ -12129,11 +12306,22 @@ export class GhanaWorldEngine {
     }
     if (this.cine && this.phase === 'playing' && !this.spaceTrip) {
       this.cine.t += Math.min(rawDt, 0.1);
-      if (this.cine.t >= this.cine.len) this.skipCine();
+      const pg = this.cine.pages?.[this.cine.page];
+      if (!pg) {
+        if (this.cine.t >= this.cine.len) this.skipCine();
+      } else {
+        this.cine.pageT += Math.min(rawDt, 0.1);
+        // a scene plays on by itself; the plan waits for you
+        if (pg.kind !== 'plan' && this.cine.pageT > lineSeconds(pg.text ?? '') + 1.6) this.nextCine();
+      }
     }
 
     this.pollGamepadInputs();
-    if (this.cine && this.cine.t > 0.6 && (this.pendingGamepadEdges.a || this.pendingGamepadEdges.b)) this.skipCine();
+    if (this.cine && this.cine.t > 0.4 && this.pendingGamepadEdges.b) this.skipCine();
+    else if (this.cine && this.cine.pageT + (this.cine.pages ? 0 : this.cine.t) > 0.25 && this.pendingGamepadEdges.a) {
+      this.nextCine();
+      this.pendingGamepadEdges = {};
+    }
 
     if (this.holding) {
       this.audio.updateContinuous(false, 0, false, [], true, this.elapsedSec);

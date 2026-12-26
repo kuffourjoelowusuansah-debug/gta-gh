@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { StoryScene, picture } from './StoryScene';
 import { AirTripHud, LocationToast, SpaceFlightHud } from './SpaceFlightHud';
 import { Camera, GraduationCap, Map as MapIcon, Pause, Radio, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import { metres, money, placeName, plainCaps, SignArrow, WantedStars, WeaponIcon } from './ui';
@@ -33,6 +34,7 @@ interface GameHudProps {
   onRespawn: () => void;
   onRetryMission?: () => void;
   onSkipCine?: () => void;
+  onNextCine?: () => void;
   onAirTripView?: () => void;
   onAirWarp?: (on: boolean) => void;
   onTravelSpace: (dest: WorldRealm, cityId?: string) => void;
@@ -418,6 +420,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRespawn,
   onRetryMission,
   onSkipCine,
+  onNextCine,
   onTravelSpace,
   onLaunchRocket,
 }) => {
@@ -430,7 +433,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const lifePct = Math.max(0, Math.min(100, (hud.health / Math.max(1, hud.maxHealth)) * 100));
   const pad = hud.gamepad.connected;
   const flying = Boolean(hud.spaceFlight || hud.airTrip);
-  if (story.cine && hud.phase === 'playing' && !flying) return <MissionOpening cine={story.cine} touch={showTouchControls} onSkip={onSkipCine} />;
+  if (story.cine && hud.phase === 'playing' && !flying) return <StoryScene cine={story.cine} touch={showTouchControls} onNext={onNextCine} onSkip={onSkipCine} />;
   const touch = showTouchControls;
   const missionCard = hud.stuntBanner && /^MISSION (PASSED|FAILED)/.test(hud.stuntBanner) ? hud.stuntBanner : null;
   const useKey = pad ? 'X' : 'E';
@@ -579,14 +582,17 @@ export const GameHud: React.FC<GameHudProps> = ({
       {playing && story.dialogue && !flying && !hud.bookingAirportId && (
         <div
           data-testid="mission-dialogue"
-          className={`absolute left-1/2 -translate-x-1/2 text-center hud-shadow font-semibold ${
+          className={`absolute left-1/2 -translate-x-1/2 flex items-start gap-3 text-left font-semibold rounded-[10px] bg-night/80 p-2 ${
             touch
-              ? '!left-[calc(max(8px,env(safe-area-inset-left))+122px)] !translate-x-0 !text-left top-[calc(max(8px,env(safe-area-inset-top))+58px)] w-[min(38%,300px)] text-[14px] leading-snug'
+              ? '!left-[calc(max(8px,env(safe-area-inset-left))+122px)] !translate-x-0 !text-left top-[calc(max(8px,env(safe-area-inset-top))+58px)] w-[min(40%,330px)] !gap-2 text-[14px] leading-snug'
               : `!left-[44%] ${hud.interior ? 'bottom-[150px]' : 'bottom-24'} w-[min(40%,560px)] text-xl leading-snug`
           }`}
         >
-          <span className="text-road font-extrabold">{story.dialogue.speaker.split(' · ')[0]}: </span>
-          {story.dialogue.text}
+          {picture(story.dialogue.who) && <img src={picture(story.dialogue.who)} alt="" className={`shrink-0 rounded-[7px] border-2 border-white ${touch ? 'w-11 h-11' : 'w-20 h-20'}`} />}
+          <span className="min-w-0">
+            <span className="text-road font-extrabold">{story.dialogue.speaker.split(' · ')[0]}: </span>
+            {story.dialogue.text}
+          </span>
         </div>
       )}
 
@@ -923,32 +929,6 @@ export const GameHud: React.FC<GameHudProps> = ({
     </div>
   );
 };
-
-/** The opening shot of a mission: widescreen bars, its name, and a way to skip. */
-const MissionOpening: React.FC<{ cine: { title: string; place: string; act: string }; touch: boolean; onSkip?: () => void }> = ({ cine, touch, onSkip }) => (
-  <button
-    type="button"
-    data-testid="mission-opening"
-    aria-label="Skip the opening"
-    onPointerDown={(e) => {
-      e.stopPropagation();
-      onSkip?.();
-    }}
-    className="absolute inset-0 z-30 w-full h-full text-left text-white cursor-default pointer-events-auto"
-  >
-    <span className="absolute inset-x-0 bottom-0 h-[62%]" style={{ background: 'linear-gradient(to top, rgba(8,18,24,.82), rgba(8,18,24,0))' }} />
-    <span className="absolute inset-x-0 top-0 h-[11%] bg-black animate-[barDown_0.5s_ease-out]" />
-    <span className="absolute inset-x-0 bottom-0 h-[11%] bg-black animate-[barUp_0.5s_ease-out]" />
-    <span className={`absolute left-[max(5%,env(safe-area-inset-left))] bottom-[16%] max-w-[86%] flex flex-col hud-shadow animate-[titleIn_0.7s_ease-out]`}>
-      {cine.act && <span className={`font-bold ${touch ? 'text-base' : 'text-2xl'}`}>{cine.act}</span>}
-      <span className={`font-display leading-[0.86] pt-1 ${cine.act ? (touch ? 'text-[60px]' : 'text-[132px]') : touch ? 'text-[36px]' : 'text-[72px]'}`} style={{ fontWeight: 1000 }}>
-        {cine.title}
-      </span>
-      {cine.place && <span className={`font-bold ${touch ? 'text-lg' : 'text-3xl'}`}>{placeName(cine.place)}</span>}
-    </span>
-    <span className={`absolute right-[max(5%,env(safe-area-inset-right))] bottom-[2.5%] font-bold ${touch ? 'text-sm' : 'text-lg'}`}>{touch ? 'Tap to skip' : 'Press any key to skip'}</span>
-  </button>
-);
 
 const DashButton: React.FC<{ label: string; k?: string; on?: boolean; onClick: () => void; testId?: string }> = ({ label, k, on = false, onClick, testId }) => (
   <button

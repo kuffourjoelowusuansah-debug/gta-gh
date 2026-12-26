@@ -251,7 +251,7 @@ export interface ActiveStoryHud {
   missionTitle?: string;
   brief?: string;
   stepTimeLeft?: number;
-  dialogue?: { speaker: string; text: string } | null;
+  dialogue?: { who: string; speaker: string; text: string } | null;
   autopilot?: boolean;
   canAutopilot?: boolean;
   /** Set piece read-out: race position, wave, items left... */
@@ -259,11 +259,27 @@ export interface ActiveStoryHud {
   /** Health of the boss, getaway car or whoever you protect; or how suspicious your target is. */
   bar?: { label: string; pct: number; good?: boolean };
   /** Mission opening shot: the camera flies in and the controls are off. */
-  cine?: { title: string; place: string; act: string } | null;
+  cine?: { title: string; place: string; act: string; page?: StoryPageHud } | null;
   /** How the last mission went. */
   lastResult?: MissionResult;
   /** The step can be tried again from where it started. */
   canRetry?: boolean;
+}
+
+/** One screen of a story scene. */
+export interface StoryPageHud {
+  kind: 'opening' | 'line' | 'plan';
+  /** Whose picture to show. */
+  who?: string;
+  name?: string;
+  job?: string;
+  text?: string;
+  steps?: Array<{ label: string; why: string }>;
+  reward?: number;
+  /** Which page this is, from 0, so the screen can tell two alike pages apart. */
+  at: number;
+  /** The scene after a mission rather than before it. */
+  ending?: boolean;
 }
 
 export type Medal = 0 | 1 | 2 | 3;

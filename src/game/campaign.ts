@@ -27,8 +27,6 @@ export interface Hunters {
 
 interface StepBase {
   label: string;
-  /** Radio / phone line that plays when the step starts. */
-  say?: [speaker: string, line: string];
   realm?: WorldRealm;
   /** Seconds to finish this step, or it has to be tried again. */
   timeLimit?: number;
@@ -203,13 +201,6 @@ const ACCRA_BLACKSTAR = core(112, 0);
 const KOTOKA_APRON = core(462, 30);
 const SPACEPORT = core(575, -245);
 
-const K = 'Kojo · Mechanic';
-const E = 'Auntie Esi · Makola';
-const D = 'Dr. Owusu · Space Agency';
-const V = 'Viktor Crane · Meridian';
-const M = 'Maya · Pilot';
-const P = 'Police radio';
-
 // ---------------------------------------------------------------- the story
 const ACT1 = 'The Wrong Passenger';
 const ACT2 = 'Sand and Thunder';
@@ -224,10 +215,10 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm1', act: 1, actTitle: ACT1, title: 'The Wrong Passenger', cityId: 'accra', locationName: 'Accra, Ghana',
     brief: 'One taxi fare to the airport. The passenger is a rocket scientist, and two carloads of gunmen want her back.',
     steps: [
-      { kind: 'steal', x: ACCRA_MAKOLA.x + 10, z: ACCRA_MAKOLA.z + 6, vehicle: 'taxi', hour: 16, label: 'Get in the taxi', say: [K, 'Easy job. Pick up a lady in Osu, take her to the airport. What can go wrong?'] },
+      { kind: 'steal', x: ACCRA_MAKOLA.x + 10, z: ACCRA_MAKOLA.z + 6, vehicle: 'taxi', hour: 16, label: 'Get in the taxi' },
       { kind: 'goto', ...ACCRA_OSU, label: 'Pick up the passenger in Osu', vehicle: 'marked' },
-      { kind: 'goto', ...ACCRA_BLACKSTAR, label: 'Drive to Black Star Square', vehicle: 'marked', say: [D, 'Drive. Don\'t look back. Please, just drive!'], hunters: { vehicle: 'cruiser', count: 1, total: 2 } },
-      { kind: 'goto', ...KOTOKA_APRON, label: 'Get her to the airport alive', vehicle: 'marked', timeLimit: 200, hunters: { vehicle: 'cruiser', count: 2, total: 5 }, say: [K, 'Who is shooting at my TAXI? Lean out and shoot back!'] },
+      { kind: 'goto', ...ACCRA_BLACKSTAR, label: 'Drive to Black Star Square', vehicle: 'marked', hunters: { vehicle: 'cruiser', count: 1, total: 2 } },
+      { kind: 'goto', ...KOTOKA_APRON, label: 'Get her to the airport alive', vehicle: 'marked', timeLimit: 200, hunters: { vehicle: 'cruiser', count: 2, total: 5 } },
     ],
     rewardCash: 2500, rewardRep: 25,
   },
@@ -238,9 +229,9 @@ export const CAMPAIGN: CampaignMission[] = [
       const road = highwayPiece('accra', 'kumasi', 1500, 6000);
       const start = road[0];
       return [
-        { kind: 'steal', x: start.x + 6, z: start.z + 6, vehicle: 'superbike', hour: 7, label: 'Take the superbike', say: [D, 'AURORA can steer an asteroid. In the wrong hands it is the worst weapon ever built.'] },
-        { kind: 'destroy', x: road[4].x, z: road[4].z, targets: [road[4], road[5], road[6], road[7]], path: road.slice(4), vehicle: 'trotro', what: 'trucks', label: 'Destroy the convoy', hunters: { vehicle: 'cruiser', count: 2, total: 6 }, say: [K, 'Four trucks. Pull alongside and light them up!'] },
-        { kind: 'fight', x: road[10].x, z: road[10].z, hunters: { vehicle: 'superbike', count: 3, total: 5 }, label: 'Finish off the bikers', say: [V, 'A taxi driver stopped my convoy? Find out who he is. Then bury him.'] },
+        { kind: 'steal', x: start.x + 6, z: start.z + 6, vehicle: 'superbike', hour: 7, label: 'Take the superbike' },
+        { kind: 'destroy', x: road[4].x, z: road[4].z, targets: [road[4], road[5], road[6], road[7]], path: road.slice(4), vehicle: 'trotro', what: 'trucks', label: 'Destroy the convoy', hunters: { vehicle: 'cruiser', count: 2, total: 6 } },
+        { kind: 'fight', x: road[10].x, z: road[10].z, hunters: { vehicle: 'superbike', count: 3, total: 5 }, label: 'Finish off the bikers' },
       ] as MissionStep[];
     })(),
     rewardCash: 4000, rewardRep: 30,
@@ -249,10 +240,10 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm3', act: 1, actTitle: ACT1, title: 'Harbour on Fire', cityId: 'tema', locationName: 'Tema, Ghana',
     brief: 'Crane\'s fuel depot sits on the docks at Tema. Blow every tanker, shake the police, and leave by sea in a storm.',
     steps: [
-      { kind: 'goto', ...at('tema', 30, 30), label: 'Slip into the depot', vehicle: 'any', hour: 22, weather: 'storm', say: [K, 'Six tankers, one bomb each. Or shoot them from far away. FAR away.'] },
+      { kind: 'goto', ...at('tema', 30, 30), label: 'Slip into the depot', vehicle: 'any', hour: 22, weather: 'storm' },
       { kind: 'destroy', ...at('tema'), targets: [...around(at('tema'), 95, 3, 0.6), ...around(at('tema'), 60, 3, 1.6)], vehicle: 'trotro', what: 'fuel tankers', label: 'Blow up the fuel tankers' },
-      { kind: 'lose-wanted', stars: 3, label: 'Lose the police', say: [P, 'All units, the harbour is on fire. Suspect is armed.'] },
-      { kind: 'fight', ...harbour('tema'), mount: { vehicle: 'boat', ...harbour('tema') }, hunters: { vehicle: 'boat', count: 3, total: 5 }, label: 'Sink the speedboats chasing you', say: [M, 'I\'m Maya. I fly for whoever pays me. Survive this and we should talk.'] },
+      { kind: 'lose-wanted', stars: 3, label: 'Lose the police' },
+      { kind: 'fight', ...harbour('tema'), mount: { vehicle: 'boat', ...harbour('tema') }, hunters: { vehicle: 'boat', count: 3, total: 5 }, label: 'Sink the speedboats chasing you' },
     ],
     rewardCash: 6000, rewardRep: 40,
   },
@@ -260,7 +251,7 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm4', act: 1, actTitle: ACT1, title: 'Lagos Midnight Grand Prix', cityId: 'lagos', locationName: 'Lagos, Nigeria',
     brief: 'Five of the fastest drivers in West Africa, three laps of the city, no rules. First place meets Crane\'s fixer.',
     steps: [
-      { kind: 'race', ...at('lagos'), path: cityCircuit('lagos'), laps: 3, vehicle: 'cheetah', rivals: 5, rivalVehicle: 'banshee', hour: 0, label: 'Win the race', say: [K, 'Second place is for people who brake.'] },
+      { kind: 'race', ...at('lagos'), path: cityCircuit('lagos'), laps: 3, vehicle: 'cheetah', rivals: 5, rivalVehicle: 'banshee', hour: 0, label: 'Win the race' },
       { kind: 'chase', ...at('lagos', 20, 20), vehicle: 'banshee', label: 'The fixer is running. Stop his car', hunters: { vehicle: 'superbike', count: 2, total: 4 } },
     ],
     rewardCash: 9000, rewardRep: 50,
@@ -271,7 +262,7 @@ export const CAMPAIGN: CampaignMission[] = [
     steps: (() => {
       const c = at('nairobi', -900, 700);
       return [
-        { kind: 'chase', ...c, mount: { vehicle: 'cruiser', x: c.x + 40, z: c.z + 210 }, vehicle: 'cruiser', path: wildLoop(c, 300), hour: 17, weather: 'storm', label: 'Run down the poachers', hunters: { vehicle: 'cruiser', count: 2, total: 5 }, say: [M, 'No roads out here. Just elephants, lightning and men with rifles.'] },
+        { kind: 'chase', ...c, mount: { vehicle: 'cruiser', x: c.x + 40, z: c.z + 210 }, vehicle: 'cruiser', path: wildLoop(c, 300), hour: 17, weather: 'storm', label: 'Run down the poachers', hunters: { vehicle: 'cruiser', count: 2, total: 5 } },
         { kind: 'collect', ...c, points: around(c, 180, 5, 0.4), item: 'person', vehicle: 'any', label: 'Free the captured rangers', timeLimit: 200, hunters: { vehicle: 'cruiser', count: 1, total: 3 } },
         { kind: 'defend', ...c, waves: 2, count: 4, label: 'Hold the camp until the rangers are safe' },
       ] as MissionStep[];
@@ -284,9 +275,9 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm6', act: 2, actTitle: ACT2, title: 'Siege of Giza', cityId: 'giza', locationName: 'Pyramids of Giza, Egypt',
     brief: 'It was a trap. Crane\'s private army closes in on the Pyramids from every side, led by a man called the Jackal.',
     steps: [
-      { kind: 'goto', ...landmark('giza'), label: 'Meet the seller at the Pyramids', vehicle: 'any', hour: 18, say: [V, 'You came all this way to die in the sand. Kill them.'] },
+      { kind: 'goto', ...landmark('giza'), label: 'Meet the seller at the Pyramids', vehicle: 'any', hour: 18 },
       { kind: 'defend', ...landmark('giza'), waves: 3, count: 5, boss: 'The Jackal', label: 'Survive the siege' },
-      { kind: 'goto', ...at('cairo'), mount: { vehicle: 'cruiser', ...at('giza', 60, 60) }, label: 'Break out to Cairo', vehicle: 'marked', timeLimit: 220, hunters: { vehicle: 'cruiser', count: 3, total: 9 }, barrage: 'missiles', say: [M, 'Rockets! Weave! Don\'t drive in a straight line!'] },
+      { kind: 'goto', ...at('cairo'), mount: { vehicle: 'cruiser', ...at('giza', 60, 60) }, label: 'Break out to Cairo', vehicle: 'marked', timeLimit: 220, hunters: { vehicle: 'cruiser', count: 3, total: 9 }, barrage: 'missiles' },
     ],
     rewardCash: 14000, rewardRep: 60,
   },
@@ -296,8 +287,8 @@ export const CAMPAIGN: CampaignMission[] = [
     steps: (() => {
       const m = canyonMount('Batoka Gorge', 55);
       return [
-        { kind: 'collect', x: m.x, z: m.z, mount: { vehicle: 'airplane', ...m }, points: canyonRings('Batoka Gorge', 8, 26), item: 'ring', vehicle: 'aircraft', inOrder: true, hour: 9, label: 'Fly through the gorge', say: [M, 'Hold up to climb, down to dive. Hit the rings. Miss a wall, that\'s a bonus.'] },
-        { kind: 'fight', x: m.x, z: m.z, hunters: { vehicle: 'airplane', count: 2, total: 3 }, label: 'Shoot down the fighters', say: [M, 'Company! Your guns fire where the nose points. Get behind them!'] },
+        { kind: 'collect', x: m.x, z: m.z, mount: { vehicle: 'airplane', ...m }, points: canyonRings('Batoka Gorge', 8, 26), item: 'ring', vehicle: 'aircraft', inOrder: true, hour: 9, label: 'Fly through the gorge' },
+        { kind: 'fight', x: m.x, z: m.z, hunters: { vehicle: 'airplane', count: 2, total: 3 }, label: 'Shoot down the fighters' },
       ] as MissionStep[];
     })(),
     rewardCash: 13000, rewardRep: 60,
@@ -306,10 +297,10 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm8', act: 2, actTitle: ACT2, title: 'All the Gold in Dubai', cityId: 'dubai', locationName: 'Dubai, UAE',
     brief: 'Crane pays his army with gold. Steal his golden supercar with the ledger inside, and outrun a whole city.',
     steps: [
-      { kind: 'steal', ...at('dubai', 15, 40), vehicle: 'cheetah', color: 0xd4af37, wanted: 4, hour: 20, label: 'Steal the golden car', say: [K, 'Solid gold! If you scratch it I will cry.'] },
+      { kind: 'steal', ...at('dubai', 15, 40), vehicle: 'cheetah', color: 0xd4af37, wanted: 4, hour: 20, label: 'Steal the golden car' },
       { kind: 'goto', ...landmark('dubai'), label: 'Race past the Burj Khalifa', vehicle: 'marked', hunters: { vehicle: 'interceptor', count: 2, total: 6 }, timeLimit: 60 },
       { kind: 'lose-wanted', stars: 4, label: 'Lose four stars' },
-      { kind: 'race', ...at('dubai'), path: cityCircuit('dubai'), laps: 1, vehicle: 'cheetah', rivals: 4, rivalVehicle: 'cheetah', label: 'Beat Crane\'s drivers to the exit', say: [V, 'One lap. You win, you keep the car. You lose, you lose everything.'] },
+      { kind: 'race', ...at('dubai'), path: cityCircuit('dubai'), laps: 1, vehicle: 'cheetah', rivals: 4, rivalVehicle: 'cheetah', label: 'Beat Crane\'s drivers to the exit' },
     ],
     rewardCash: 22000, rewardRep: 70,
   },
@@ -317,7 +308,7 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm9', act: 2, actTitle: ACT2, title: 'Monsoon', cityId: 'mumbai', locationName: 'Mumbai, India',
     brief: 'The ledger names a banker in Mumbai. Follow his car through the monsoon without being seen, then take him.',
     steps: [
-      { kind: 'tail', ...at('mumbai'), mount: { vehicle: 'sedan', ...at('mumbai', 6, 60) }, vehicle: 'taxi', seconds: 45, hour: 19, weather: 'storm', label: 'Follow the banker\'s taxi', say: [D, 'Not too close. If he sees you, he burns the codes.'] },
+      { kind: 'tail', ...at('mumbai'), mount: { vehicle: 'sedan', ...at('mumbai', 6, 60) }, vehicle: 'taxi', seconds: 45, hour: 19, weather: 'storm', label: 'Follow the banker\'s taxi' },
       { kind: 'chase', ...at('mumbai'), vehicle: 'taxi', label: 'He has seen you. Stop him!', hunters: { vehicle: 'superbike', count: 2, total: 5 } },
       { kind: 'lose-wanted', stars: 3, label: 'Lose the police' },
     ],
@@ -332,8 +323,8 @@ export const CAMPAIGN: CampaignMission[] = [
       const rings = peakRings('Mount Everest', 760, 8, 60, 16);
       const start = around(peak('Mount Everest'), 1000, 8, -0.7)[0];
       return [
-        { kind: 'collect', ...start, mount: { vehicle: 'airplane', ...start, alt: 90, heading: face(start, rings[0]) }, points: rings, item: 'ring', vehicle: 'aircraft', inOrder: true, hour: 6, label: 'Climb round Everest', say: [M, 'Thin air. The wings want to stall. Keep the speed up.'] },
-        { kind: 'fight', ...peak('Mount Everest'), hunters: { vehicle: 'airplane', count: 3, total: 5 }, label: 'Win the sky over Everest', say: [V, 'Nobody has ever beaten my pilots at nine thousand metres.'] },
+        { kind: 'collect', ...start, mount: { vehicle: 'airplane', ...start, alt: 90, heading: face(start, rings[0]) }, points: rings, item: 'ring', vehicle: 'aircraft', inOrder: true, hour: 6, label: 'Climb round Everest' },
+        { kind: 'fight', ...peak('Mount Everest'), hunters: { vehicle: 'airplane', count: 3, total: 5 }, label: 'Win the sky over Everest' },
       ] as MissionStep[];
     })(),
     rewardCash: 22000, rewardRep: 75,
@@ -346,7 +337,7 @@ export const CAMPAIGN: CampaignMission[] = [
       const spots = around(c, 460, 6, 0.3);
       const out = around(c, 1000, 6, 0.3)[4];
       return [
-        { kind: 'collect', ...c, mount: { vehicle: 'cruiser', ...around(c, 560, 6, 0.1)[0], heading: face(around(c, 560, 6, 0.1)[0], spots[0]) }, points: spots, item: 'person', vehicle: 'any', timeLimit: 260, barrage: 'lava', hour: 21, label: 'Rescue the villagers', say: [D, 'He is testing it. He did this. Get those people out!'] },
+        { kind: 'collect', ...c, mount: { vehicle: 'cruiser', ...around(c, 560, 6, 0.1)[0], heading: face(around(c, 560, 6, 0.1)[0], spots[0]) }, points: spots, item: 'person', vehicle: 'any', timeLimit: 260, barrage: 'lava', hour: 21, label: 'Rescue the villagers' },
         { kind: 'goto', ...out, label: 'Outrun the eruption', vehicle: 'any', barrage: 'lava', timeLimit: 100, hunters: { vehicle: 'cruiser', count: 1, total: 3 }, radius: 25 },
       ] as MissionStep[];
     })(),
@@ -356,8 +347,8 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm12', act: 3, actTitle: ACT3, title: 'Neon Run', cityId: 'tokyo', locationName: 'Tokyo, Japan',
     brief: 'Three laps of Tokyo at midnight in the rain, against five street legends. The winner gets a map of Crane\'s fleet.',
     steps: [
-      { kind: 'race', ...at('tokyo'), path: cityCircuit('tokyo'), laps: 3, vehicle: 'cheetah', rivals: 5, rivalVehicle: 'cheetah', hour: 1, weather: 'rain', label: 'Win the midnight race', say: [K, 'Tokyo! In the rain! Turn the steering wheel with respect!'] },
-      { kind: 'fight', ...at('tokyo'), hunters: { vehicle: 'superbike', count: 3, total: 7 }, label: 'Fight off the bike gang', say: [V, 'Congratulations. Your prize is on its way. Two wheels each.'] },
+      { kind: 'race', ...at('tokyo'), path: cityCircuit('tokyo'), laps: 3, vehicle: 'cheetah', rivals: 5, rivalVehicle: 'cheetah', hour: 1, weather: 'rain', label: 'Win the midnight race' },
+      { kind: 'fight', ...at('tokyo'), hunters: { vehicle: 'superbike', count: 3, total: 7 }, label: 'Fight off the bike gang' },
       { kind: 'lose-wanted', stars: 3, label: 'Vanish into the city' },
     ],
     rewardCash: 26000, rewardRep: 80,
@@ -368,7 +359,7 @@ export const CAMPAIGN: CampaignMission[] = [
     steps: (() => {
       const h = harbour('hong-kong', 240);
       return [
-        { kind: 'destroy', ...h, mount: { vehicle: 'boat', x: h.x, z: h.z + 190, heading: Math.PI }, targets: around(h, 130, 3, 0.5), vehicle: 'ship', what: 'ships', hour: 5, label: 'Sink the three ships', hunters: { vehicle: 'boat', count: 2, total: 5 }, say: [M, 'Big, slow, full of rocket fuel. My favourite kind of ship.'] },
+        { kind: 'destroy', ...h, mount: { vehicle: 'boat', x: h.x, z: h.z + 190, heading: Math.PI }, targets: around(h, 130, 3, 0.5), vehicle: 'ship', what: 'ships', hour: 5, label: 'Sink the three ships', hunters: { vehicle: 'boat', count: 2, total: 5 } },
         { kind: 'race', ...h, path: around(h, 190, 8), laps: 2, vehicle: 'boat', rivals: 3, rivalVehicle: 'boat', label: 'Beat the crew to the escape channel' },
       ] as MissionStep[];
     })(),
@@ -379,7 +370,7 @@ export const CAMPAIGN: CampaignMission[] = [
     brief: 'Crane locks his missiles on the control room that can jam AURORA. Hold it for ninety seconds under fire.',
     steps: [
       { kind: 'goto', ...landmark('beijing'), label: 'Get to the control room', vehicle: 'any', hour: 14 },
-      { kind: 'defend', ...landmark('beijing'), waves: 2, count: 5, barrage: 'missiles', label: 'Hold the control room', say: [D, 'I need time! Keep them off me!'] },
+      { kind: 'defend', ...landmark('beijing'), waves: 2, count: 5, barrage: 'missiles', label: 'Hold the control room' },
       { kind: 'survive', ...landmark('beijing'), seconds: 60, barrage: 'missiles', hunters: { vehicle: 'cruiser', count: 2, total: 6 }, label: 'Stay alive while she jams the signal' },
     ],
     rewardCash: 30000, rewardRep: 90,
@@ -390,7 +381,7 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm15', act: 4, actTitle: ACT4, title: 'Roman Gladiators', cityId: 'rome', locationName: 'Colosseum, Rome',
     brief: 'The vault courier rides through Rome with four bodyguards. Fight in the shadow of the Colosseum, then ride him down.',
     steps: [
-      { kind: 'eliminate', ...landmark('rome'), count: 5, boss: 'Il Toro', hour: 11, label: 'Defeat Il Toro at the Colosseum', say: [V, 'My man in Rome weighs a hundred and forty kilos. Enjoy.'] },
+      { kind: 'eliminate', ...landmark('rome'), count: 5, boss: 'Il Toro', hour: 11, label: 'Defeat Il Toro at the Colosseum' },
       { kind: 'chase', ...at('rome'), mount: { vehicle: 'superbike', ...at('rome', 6, 40) }, vehicle: 'superbike', label: 'Ride down the courier', hunters: { vehicle: 'superbike', count: 2, total: 6 } },
     ],
     rewardCash: 26000, rewardRep: 80,
@@ -403,9 +394,9 @@ export const CAMPAIGN: CampaignMission[] = [
       const n = ring.length;
       const pick = (t: number) => ring[Math.floor(t * n) % n];
       return [
-        { kind: 'collect', ...at('paris'), mount: { vehicle: 'banshee', ...at('paris', 6, 50) }, points: [pick(0.1), pick(0.32), pick(0.55), pick(0.8), landmark('paris')], item: 'bomb', vehicle: 'any', timeLimit: 230, hour: 21, hunters: { vehicle: 'cruiser', count: 1, total: 4 }, label: 'Defuse the five bombs', say: [V, 'Five gifts for Paris. Tick, tick, tick.'] },
+        { kind: 'collect', ...at('paris'), mount: { vehicle: 'banshee', ...at('paris', 6, 50) }, points: [pick(0.1), pick(0.32), pick(0.55), pick(0.8), landmark('paris')], item: 'bomb', vehicle: 'any', timeLimit: 230, hour: 21, hunters: { vehicle: 'cruiser', count: 1, total: 4 }, label: 'Defuse the five bombs' },
         { kind: 'eliminate', ...landmark('paris'), count: 5, boss: 'The Bombmaker', label: 'Catch the Bombmaker' },
-        { kind: 'lose-wanted', stars: 4, label: 'Escape Paris', say: [P, 'Interpol to all units: they are still at the tower.'] },
+        { kind: 'lose-wanted', stars: 4, label: 'Escape Paris' },
       ] as MissionStep[];
     })(),
     rewardCash: 32000, rewardRep: 95,
@@ -418,8 +409,8 @@ export const CAMPAIGN: CampaignMission[] = [
       const start = around(c, 900, 6, 2.2)[0];
       const rings = peakRings('Matterhorn', 430, 6, 50, 14);
       return [
-        { kind: 'race', ...start, path: rings, laps: 1, vehicle: 'airplane', rivals: 3, rivalVehicle: 'airplane', hour: 8, label: 'Beat his pilots round the Matterhorn', say: [M, 'Whoever is first round the mountain gets the clean shot.'] },
-        { kind: 'chase', ...c, vehicle: 'jetliner', path: around(c, 780, 12), label: 'Bring down Crane\'s jet', hunters: { vehicle: 'airplane', count: 2, total: 4 }, say: [V, 'You are shooting at MY plane? Do you know what it cost?'] },
+        { kind: 'race', ...start, path: rings, laps: 1, vehicle: 'airplane', rivals: 3, rivalVehicle: 'airplane', hour: 8, label: 'Beat his pilots round the Matterhorn' },
+        { kind: 'chase', ...c, vehicle: 'jetliner', path: around(c, 780, 12), label: 'Bring down Crane\'s jet', hunters: { vehicle: 'airplane', count: 2, total: 4 } },
       ] as MissionStep[];
     })(),
     rewardCash: 34000, rewardRep: 95,
@@ -428,9 +419,9 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm18', act: 4, actTitle: ACT4, title: 'London Is Closed', cityId: 'london', locationName: 'Westminster, London',
     brief: 'Crane escaped. His banker has not. Tail him from Big Ben in the rain, and leave a city in lockdown behind you.',
     steps: [
-      { kind: 'tail', ...at('london'), mount: { vehicle: 'sedan', ...at('london', 6, 60) }, vehicle: 'taxi', seconds: 50, hour: 23, weather: 'rain', label: 'Follow the black cab', say: [D, 'He is meeting Crane\'s launch director. Let him lead you there.'] },
+      { kind: 'tail', ...at('london'), mount: { vehicle: 'sedan', ...at('london', 6, 60) }, vehicle: 'taxi', seconds: 50, hour: 23, weather: 'rain', label: 'Follow the black cab' },
       { kind: 'eliminate', ...landmark('london'), count: 6, boss: 'The Launch Director', label: 'Break up the meeting under Big Ben' },
-      { kind: 'survive', ...at('london'), mount: { vehicle: 'cheetah', ...at('london', 10, 40) }, seconds: 75, hunters: { vehicle: 'interceptor', count: 3, total: 12 }, label: 'Outlast the lockdown', say: [P, 'London is closed. Nobody gets out.'] },
+      { kind: 'survive', ...at('london'), mount: { vehicle: 'cheetah', ...at('london', 10, 40) }, seconds: 75, hunters: { vehicle: 'interceptor', count: 3, total: 12 }, label: 'Outlast the lockdown' },
     ],
     rewardCash: 36000, rewardRep: 100,
   },
@@ -444,8 +435,8 @@ export const CAMPAIGN: CampaignMission[] = [
       const c = at('new-york');
       const far = midway(c, h, Math.max(2.2, 2600 / Math.max(1, Math.hypot(h.x - c.x, h.z - c.z))));
       return [
-        { kind: 'survive', ...far, mount: { vehicle: 'jetliner', ...far, alt: 190, heading: face(far, c) }, seconds: 45, weather: 'storm', hour: 4, hunters: { vehicle: 'airplane', count: 2, total: 5 }, label: 'Survive the hurricane', say: [M, 'This thing has guns? Kojo! What did you do to a passenger jet?'] },
-        { kind: 'goto', x: c.x, z: c.z, radius: 900, landed: true, vehicle: 'aircraft', weather: 'storm', label: 'Land the jet by New York', say: [M, 'Any flat ground. Ease off, press Land, and pray.'] },
+        { kind: 'survive', ...far, mount: { vehicle: 'jetliner', ...far, alt: 190, heading: face(far, c) }, seconds: 45, weather: 'storm', hour: 4, hunters: { vehicle: 'airplane', count: 2, total: 5 }, label: 'Survive the hurricane' },
+        { kind: 'goto', x: c.x, z: c.z, radius: 900, landed: true, vehicle: 'aircraft', weather: 'storm', label: 'Land the jet by New York' },
         { kind: 'goto', ...landmark('new-york'), label: 'Get to the Statue of Liberty', vehicle: 'any' },
       ] as MissionStep[];
     })(),
@@ -457,7 +448,7 @@ export const CAMPAIGN: CampaignMission[] = [
     steps: (() => {
       const m = canyonMount('Grand Canyon', 80);
       return [
-        { kind: 'collect', x: m.x, z: m.z, mount: { vehicle: 'airplane', ...m }, points: canyonRings('Grand Canyon', 12, 30), item: 'ring', vehicle: 'aircraft', inOrder: true, hour: 18, hunters: { vehicle: 'airplane', count: 2, total: 4 }, label: 'Fly the Grand Canyon', say: [M, 'Ninety metres of rock on each side. Don\'t sneeze.'] },
+        { kind: 'collect', x: m.x, z: m.z, mount: { vehicle: 'airplane', ...m }, points: canyonRings('Grand Canyon', 12, 30), item: 'ring', vehicle: 'aircraft', inOrder: true, hour: 18, hunters: { vehicle: 'airplane', count: 2, total: 4 }, label: 'Fly the Grand Canyon' },
         { kind: 'fight', x: m.x, z: m.z, hunters: { vehicle: 'airplane', count: 2, total: 3 }, label: 'Turn and fight' },
       ] as MissionStep[];
     })(),
@@ -470,7 +461,7 @@ export const CAMPAIGN: CampaignMission[] = [
       const h = harbour('manaus', 18);
       const camp = at('manaus', 420, -420);
       return [
-        { kind: 'fight', ...h, mount: { vehicle: 'boat', ...h }, hunters: { vehicle: 'boat', count: 2, total: 5 }, hour: 6, weather: 'rain', label: 'Clear the river patrol', say: [K, 'Crocodiles! Piranhas! Men with guns! I am staying in the hotel.'] },
+        { kind: 'fight', ...h, mount: { vehicle: 'boat', ...h }, hunters: { vehicle: 'boat', count: 2, total: 5 }, hour: 6, weather: 'rain', label: 'Clear the river patrol' },
         { kind: 'destroy', ...camp, targets: around(camp, 70, 4, 0.8), vehicle: 'trotro', what: 'engine trucks', label: 'Burn the jungle camp', hunters: { vehicle: 'cruiser', count: 1, total: 3 } },
         { kind: 'eliminate', ...camp, count: 5, boss: 'The Colonel', label: 'Defeat the Colonel' },
       ] as MissionStep[];
@@ -481,7 +472,7 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm22', act: 5, actTitle: ACT5, title: 'Carnival of Bullets', cityId: 'rio', locationName: 'Rio de Janeiro, Brazil',
     brief: 'Dr. Owusu drives AURORA\'s twin across Rio in a minibus. Everyone wants it. You are the escort.',
     steps: [
-      { kind: 'escort', ...at('rio'), mount: { vehicle: 'banshee', ...at('rio', 6, 46) }, vehicle: 'trotro', path: [...cityCircuit('rio'), cityCircuit('rio')[0]], hour: 19, hunters: { vehicle: 'superbike', count: 2, total: 9 }, label: 'Protect the minibus', say: [D, 'I have never driven a bus. Or anything. Stay close!'] },
+      { kind: 'escort', ...at('rio'), mount: { vehicle: 'banshee', ...at('rio', 6, 46) }, vehicle: 'trotro', path: [...cityCircuit('rio'), cityCircuit('rio')[0]], hour: 19, hunters: { vehicle: 'superbike', count: 2, total: 9 }, label: 'Protect the minibus' },
       { kind: 'defend', ...landmark('rio'), waves: 3, count: 5, boss: 'Rei do Morro', label: 'Make a stand at Christ the Redeemer' },
     ],
     rewardCash: 42000, rewardRep: 110,
@@ -490,9 +481,9 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm23', act: 5, actTitle: ACT5, title: 'Countdown at the Cape', cityId: 'cape-canaveral', locationName: 'Cape Canaveral, USA',
     brief: 'Crane has launched. The only other rocket on Earth is on the next pad, and it is being shelled.',
     steps: [
-      { kind: 'destroy', ...at('cape-canaveral'), mount: { vehicle: 'cruiser', ...at('cape-canaveral', -60, 150) }, targets: around(at('cape-canaveral'), 120, 4, 0.8), vehicle: 'interceptor', what: 'missile cars', barrage: 'missiles', hour: 5, label: 'Destroy the missile cars', say: [V, 'See you in orbit, driver. Or not.'] },
+      { kind: 'destroy', ...at('cape-canaveral'), mount: { vehicle: 'cruiser', ...at('cape-canaveral', -60, 150) }, targets: around(at('cape-canaveral'), 120, 4, 0.8), vehicle: 'interceptor', what: 'missile cars', barrage: 'missiles', hour: 5, label: 'Destroy the missile cars' },
       { kind: 'defend', ...at('cape-canaveral', 35, 30), waves: 2, count: 5, label: 'Protect the rocket while it fuels' },
-      { kind: 'goto', ...at('cape-canaveral', 35, 15), label: 'Board the rocket', vehicle: 'rocket', timeLimit: 90, say: [D, 'Get in and hold the launch button. You will dock with the space station.'] },
+      { kind: 'goto', ...at('cape-canaveral', 35, 15), label: 'Board the rocket', vehicle: 'rocket', timeLimit: 90 },
       { kind: 'space', realm: 'iss', label: 'Ride the rocket into orbit' },
     ],
     rewardCash: 50000, rewardRep: 120,
@@ -503,9 +494,9 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm24', act: 6, actTitle: ACT6, title: 'Four Hundred Kilometres Up', cityId: 'iss', locationName: 'International Space Station',
     brief: 'Crane\'s crew has taken the station. No gravity, no way out, and they are coming through both ends of the module.',
     steps: [
-      { kind: 'defend', x: 0, z: -4, waves: 2, count: 3, realm: 'iss', label: 'Take back the station', say: [D, 'Careful what you hit. There is only one wall between you and space.'] },
+      { kind: 'defend', x: 0, z: -4, waves: 2, count: 3, realm: 'iss', label: 'Take back the station' },
       { kind: 'goto', x: 0, z: 6.8, radius: 3, realm: 'iss', label: 'Get to the airlock and use it', vehicle: 'foot' },
-      { kind: 'space', realm: 'moon', label: 'Fly to the Moon', say: [V, 'Follow me, then. It is a lovely place to be buried.'] },
+      { kind: 'space', realm: 'moon', label: 'Fly to the Moon' },
     ],
     rewardCash: 50000, rewardRep: 120,
   },
@@ -513,8 +504,8 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm25', act: 6, actTitle: ACT6, title: 'Meteor Run', cityId: 'moon-tranquility', locationName: 'Sea of Tranquility, the Moon',
     brief: 'Crane pulls rocks out of the sky and drops them on you. Cross the Moon in a rover while it is being bombed.',
     steps: [
-      { kind: 'goto', ...moon('moon-artemis'), realm: 'moon', mount: { vehicle: 'rover', ...moon('moon-tranquility', 12, 14), heading: face(moon('moon-tranquility'), moon('moon-artemis')) }, label: 'Drive to Artemis dome', vehicle: 'rover', barrage: 'meteors', timeLimit: 150, say: [D, 'Rocks that size at that speed... don\'t stop. Whatever you do, don\'t stop.'] },
-      { kind: 'goto', ...moon('moon-xenon'), realm: 'moon', label: 'Cross the basin to Xenon', vehicle: 'rover', barrage: 'meteors', hunters: { vehicle: 'ufo', count: 2, total: 4 }, timeLimit: 200, say: [M, 'Er. Those are flying saucers. Nobody told me about flying saucers.'] },
+      { kind: 'goto', ...moon('moon-artemis'), realm: 'moon', mount: { vehicle: 'rover', ...moon('moon-tranquility', 12, 14), heading: face(moon('moon-tranquility'), moon('moon-artemis')) }, label: 'Drive to Artemis dome', vehicle: 'rover', barrage: 'meteors', timeLimit: 150 },
+      { kind: 'goto', ...moon('moon-xenon'), realm: 'moon', label: 'Cross the basin to Xenon', vehicle: 'rover', barrage: 'meteors', hunters: { vehicle: 'ufo', count: 2, total: 4 }, timeLimit: 200 },
       { kind: 'defend', ...moon('moon-xenon', 0, 30), realm: 'moon', waves: 2, count: 4, label: 'Defend Xenon with the locals' },
     ],
     rewardCash: 60000, rewardRep: 130,
@@ -523,8 +514,8 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm26', act: 6, actTitle: ACT6, title: 'Saucer War', cityId: 'moon-xenon', locationName: 'Xenon, the Moon',
     brief: 'The people of Xenon lend you a flying saucer. Crane has six. It is the first battle ever fought over the Moon.',
     steps: [
-      { kind: 'race', ...moon('moon-xenon'), realm: 'moon', path: around({ x: 120, z: -60 }, 420, 8).map((p) => ({ ...p, alt: 30 })), laps: 1, vehicle: 'ufo', rivals: 2, rivalVehicle: 'ufo', label: 'Prove you can fly it', say: [M, 'Alien steering. No wings, no rules. I am so jealous.'] },
-      { kind: 'fight', x: 120, z: -60, realm: 'moon', hunters: { vehicle: 'ufo', count: 3, total: 6 }, label: 'Win the saucer battle', say: [V, 'All ships. Swat that thing out of my sky.'] },
+      { kind: 'race', ...moon('moon-xenon'), realm: 'moon', path: around({ x: 120, z: -60 }, 420, 8).map((p) => ({ ...p, alt: 30 })), laps: 1, vehicle: 'ufo', rivals: 2, rivalVehicle: 'ufo', label: 'Prove you can fly it' },
+      { kind: 'fight', x: 120, z: -60, realm: 'moon', hunters: { vehicle: 'ufo', count: 3, total: 6 }, label: 'Win the saucer battle' },
     ],
     rewardCash: 70000, rewardRep: 140,
   },
@@ -532,9 +523,9 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm27', act: 6, actTitle: ACT6, title: 'Crane Falls', cityId: 'moon-tycho-spaceport', locationName: 'Tycho Spaceport, the Moon',
     brief: 'Viktor Crane, his last men, and AURORA, already aimed at Earth. 384,000 kilometres from home. End it.',
     steps: [
-      { kind: 'defend', ...moon('moon-tycho-spaceport', 0, -20), realm: 'moon', waves: 2, count: 4, label: 'Break through his guards', say: [V, 'You are a TAXI DRIVER! How are you on the MOON?'] },
+      { kind: 'defend', ...moon('moon-tycho-spaceport', 0, -20), realm: 'moon', waves: 2, count: 4, label: 'Break through his guards' },
       { kind: 'eliminate', ...moon('moon-tycho-spaceport', 0, -20), count: 4, boss: 'Viktor Crane', realm: 'moon', barrage: 'meteors', label: 'Defeat Viktor Crane' },
-      { kind: 'goto', ...moon('moon-tycho-spaceport', -2, -34), realm: 'moon', label: 'Take back AURORA', vehicle: 'foot', say: [D, 'No... he already fired it. There is a swarm on its way to Earth. Come home. NOW.'] },
+      { kind: 'goto', ...moon('moon-tycho-spaceport', -2, -34), realm: 'moon', label: 'Take back AURORA', vehicle: 'foot' },
       { kind: 'goto', x: -2, z: 446, realm: 'moon', label: 'Run to the rocket', vehicle: 'rocket', timeLimit: 90, barrage: 'meteors' },
       { kind: 'space', realm: 'earth', label: 'Race the meteors home' },
     ],
@@ -544,9 +535,9 @@ export const CAMPAIGN: CampaignMission[] = [
     id: 'm28', act: 6, actTitle: ACT6, title: 'The Sky Is Falling', cityId: 'accra', locationName: 'Accra, Ghana',
     brief: 'The swarm is here. Switch on four AURORA beacons across a city under fire and turn the sky around.',
     steps: [
-      { kind: 'collect', ...ACCRA_BLACKSTAR, mount: { vehicle: 'cheetah', x: ACCRA_BLACKSTAR.x - 8, z: ACCRA_BLACKSTAR.z + 8 }, points: [ACCRA_OSU, ACCRA_MAKOLA, core(-148, 6), KOTOKA_APRON], item: 'beacon', vehicle: 'any', barrage: 'meteors', hour: 20, timeLimit: 260, label: 'Switch on the four beacons', say: [E, 'My son! The sky is on fire! Tell me you know how to fix it!'] },
-      { kind: 'defend', ...SPACEPORT, waves: 3, count: 5, boss: 'Crane\'s Last General', barrage: 'meteors', label: 'Protect the control room', say: [D, 'Ninety seconds to turn them all. Don\'t let anyone through that door!'] },
-      { kind: 'goto', ...ACCRA_BLACKSTAR, label: 'Drive home to Black Star Square', vehicle: 'any', hour: 6, weather: 'clear', say: [K, 'They are turning! They are all turning! ...So who is paying for my taxi?'] },
+      { kind: 'collect', ...ACCRA_BLACKSTAR, mount: { vehicle: 'cheetah', x: ACCRA_BLACKSTAR.x - 8, z: ACCRA_BLACKSTAR.z + 8 }, points: [ACCRA_OSU, ACCRA_MAKOLA, core(-148, 6), KOTOKA_APRON], item: 'beacon', vehicle: 'any', barrage: 'meteors', hour: 20, timeLimit: 260, label: 'Switch on the four beacons' },
+      { kind: 'defend', ...SPACEPORT, waves: 3, count: 5, boss: 'Crane\'s Last General', barrage: 'meteors', label: 'Protect the control room' },
+      { kind: 'goto', ...ACCRA_BLACKSTAR, label: 'Drive home to Black Star Square', vehicle: 'any', hour: 6, weather: 'clear' },
     ],
     rewardCash: 250000, rewardRep: 300,
   },
