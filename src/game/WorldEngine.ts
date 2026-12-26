@@ -7341,7 +7341,7 @@ export class GhanaWorldEngine {
         }
         const res = this.autopilot ? null : stepVehiclePhysics(
           activeDriven,
-          { throttle, steer, handbrake },
+          { throttle, steer, handbrake, assist: true },
           dt,
           this.buildings,
           this.props,

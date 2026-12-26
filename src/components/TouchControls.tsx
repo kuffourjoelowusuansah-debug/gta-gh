@@ -184,9 +184,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width * 0.5;
-    const radius = Math.max(32, rect.width * 0.44);
+    // full lock well inside the rim, so a short push of the thumb is enough
+    const radius = Math.max(26, rect.width * 0.31);
     const raw = Math.max(-1, Math.min(1, (clientX - cx) / radius));
-    const deadzoned = Math.abs(raw) < 0.08 ? 0 : raw;
+    // gentle near the middle for holding a lane, full lock at the end
+    const deadzoned = Math.abs(raw) < 0.06 ? 0 : Math.sign(raw) * Math.abs(raw) ** 1.3;
     setWheelSteer(deadzoned);
     onMove(deadzoned, 0);
   };
@@ -386,7 +388,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                 <svg
                   viewBox="-64 -64 128 128"
                   className="w-full h-full pointer-events-none transition-transform duration-75"
-                  style={{ transform: `rotate(${wheelSteer * 75}deg)` }}
+                  style={{ transform: `rotate(${wheelSteer * 95}deg)` }}
                   aria-hidden="true"
                 >
                   <circle r="62" fill="rgba(15,32,41,0.35)" />
