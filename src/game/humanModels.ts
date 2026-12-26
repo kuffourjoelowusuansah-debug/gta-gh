@@ -208,6 +208,7 @@ const _q4 = new THREE.Quaternion();
 const _q5 = new THREE.Quaternion();
 const _q6 = new THREE.Quaternion();
 const _m1 = new THREE.Matrix4();
+const _inv = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 const _s1 = new THREE.Vector3();
 const _eul = new THREE.Euler();
@@ -531,11 +532,22 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   // The renderer refreshes bones before calling us; we place them ourselves and refresh them once, below.
   ownsBones(mesh);
   const skeleton = mesh.skeleton;
-  const refreshBones = skeleton.update.bind(skeleton);
+  // Bones are handed to the graphics chip measured from the body itself, not from the middle of the map:
+  // see recentre.ts. 'detached' means exactly that.
+  mesh.bindMode = THREE.DetachedBindMode;
+  const refreshBones = () => {
+    _inv.copy(mesh.matrixWorld).invert();
+    for (let i = 0; i < nB; i++) {
+      _m1.multiplyMatrices(_inv, bones[i].matrixWorld).multiply(skeleton.boneInverses[i]).toArray(skeleton.boneMatrices!, i * 16);
+    }
+    if (skeleton.boneTexture) skeleton.boneTexture.needsUpdate = true;
+  };
   skeleton.update = () => {};
   let poseFrame = -100;
   const phase = Math.floor(Math.random() * 4);
 
+  // otherwise it would be measured from every vertex and bone, person by person, on first sight
+  mesh.boundingSphere = tpl.geometry[detail].boundingSphere!;
   mesh.onBeforeRender = (renderer, _scene, camera) => {
     const frame = renderer.info.render.frame;
     if (frame === lastFrame) return;

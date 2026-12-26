@@ -256,6 +256,29 @@ export class TerrainRings {
     this.depthMap.minFilter = this.depthMap.magFilter = THREE.LinearFilter;
   }
 
+  /** All the ground around a place, a few rows at a time. */
+  *steps(x: number, z: number): Generator<void> {
+    for (const r of this.rings) {
+      const cx = Math.round(x / r.snap) * r.snap;
+      const cz = Math.round(z / r.snap) * r.snap;
+      if (cx === r.cx && cz === r.cz && !r.job) continue;
+      const job = { cx, cz, row: 0 };
+      r.job = job;
+      while (job.row < r.n) {
+        this.fillRow(r, cx, cz, job.row++);
+        if (job.row % 3 === 0) yield;
+        if (r.job !== job) break; // the running game got here first
+      }
+      while (r.job === job && job.row < r.n * 2) {
+        this.shapeRow(r, job.row++ - r.n);
+        if (job.row % 12 === 0) yield;
+      }
+      if (r.job !== job) continue;
+      this.finish(r);
+      yield;
+    }
+  }
+
   update(x: number, z: number, force = false) {
     const t0 = performance.now();
     for (const r of this.rings) {

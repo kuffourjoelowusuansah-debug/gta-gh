@@ -194,8 +194,13 @@ class Acc {
     return this.pos.length === 0;
   }
 
-  build(): THREE.BufferGeometry {
+  /** Positions come out measured from (ox, oz): see recentre.ts. */
+  build(ox: number, oz: number): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
+    for (let i = 0; i < this.pos.length; i += 3) {
+      this.pos[i] -= ox;
+      this.pos[i + 2] -= oz;
+    }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
@@ -824,17 +829,29 @@ export class Countryside {
   update(px: number, pz: number, active: boolean, now = false) {
     this.group.visible = active;
     if (!active) return;
-    const ccx = Math.floor(px / CELL);
-    const ccz = Math.floor(pz / CELL);
     for (const [key, cell] of this.cells) {
       const mx = (cell.cx + 0.5) * CELL;
       const mz = (cell.cz + 0.5) * CELL;
       if (Math.max(Math.abs(mx - px), Math.abs(mz - pz)) > UNLOAD_R) this.unload(key);
     }
-    if (this.job) {
-      this.work(px, pz, now);
-      return;
+    if (!this.job && !this.pick(px, pz)) return;
+    this.work(px, pz, now);
+  }
+
+  /** The same as fill(), a small piece at a time. */
+  *steps(px: number, pz: number): Generator<void> {
+    this.update(px, pz, this.group.visible);
+    while (this.job || this.pick(px, pz)) {
+      while (this.job && !this.job.steps.next().done) yield;
+      this.job = null;
+      yield;
     }
+  }
+
+  /** Start on the nearest cell that is still missing. */
+  private pick(px: number, pz: number): boolean {
+    const ccx = Math.floor(px / CELL);
+    const ccz = Math.floor(pz / CELL);
     const span = Math.ceil(LOAD_R / CELL);
     let bestKey: [number, number] | null = null;
     let bestD = Infinity;
@@ -854,10 +871,9 @@ export class Countryside {
         }
       }
     }
-    if (bestKey) {
-      this.job = { key: `${bestKey[0]},${bestKey[1]}`, cx: bestKey[0], cz: bestKey[1], steps: this.load(bestKey[0], bestKey[1]) };
-      this.work(px, pz, now);
-    }
+    if (!bestKey) return false;
+    this.job = { key: `${bestKey[0]},${bestKey[1]}`, cx: bestKey[0], cz: bestKey[1], steps: this.load(bestKey[0], bestKey[1]) };
+    return true;
   }
 
   private job: { key: string; cx: number; cz: number; steps: Generator<void> } | null = null;
@@ -1305,7 +1321,8 @@ export class Countryside {
     const shadows = !this.lowEnd;
     yield;
     if (!build.empty) {
-      const m = new THREE.Mesh(gpuOnly(build.build()), this.buildMat);
+      const m = new THREE.Mesh(gpuOnly(build.build(mx, mz)), this.buildMat);
+      m.position.set(mx, 0, mz);
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1313,7 +1330,8 @@ export class Countryside {
     }
     yield;
     if (!urban.empty) {
-      const m = new THREE.Mesh(gpuOnly(urban.build()), this.urbanMat);
+      const m = new THREE.Mesh(gpuOnly(urban.build(mx, mz)), this.urbanMat);
+      m.position.set(mx, 0, mz);
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1321,7 +1339,8 @@ export class Countryside {
     }
     yield;
     if (!plants.empty) {
-      const m = new THREE.Mesh(gpuOnly(plants.build()), this.plantMat);
+      const m = new THREE.Mesh(gpuOnly(plants.build(mx, mz)), this.plantMat);
+      m.position.set(mx, 0, mz);
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1329,7 +1348,8 @@ export class Countryside {
     }
     yield;
     if (!leaves.empty) {
-      const m = new THREE.Mesh(gpuOnly(leaves.build()), leafMaterial());
+      const m = new THREE.Mesh(gpuOnly(leaves.build(mx, mz)), leafMaterial());
+      m.position.set(mx, 0, mz);
       m.castShadow = shadows;
       m.receiveShadow = true;
       this.group.add(m);
@@ -1337,7 +1357,8 @@ export class Countryside {
     }
     yield;
     if (!ground.empty) {
-      const m = new THREE.Mesh(gpuOnly(ground.build()), this.groundMat);
+      const m = new THREE.Mesh(gpuOnly(ground.build(mx, mz)), this.groundMat);
+      m.position.set(mx, 0, mz);
       m.receiveShadow = true;
       this.group.add(m);
       cell.meshes.push(m);

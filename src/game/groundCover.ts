@@ -1,5 +1,6 @@
 // Grass, ferns and low plants around the player. One instance per grid cell; the grid wraps round as you move, so
 // only the cells that come into view are worked out again.
+import { nearby } from './recentre';
 import * as THREE from 'three';
 import { biomeAt, type Biome } from './biomes';
 import { worldToGeo } from './earthGeo';
@@ -89,6 +90,20 @@ export class GroundCover {
         }
       }
     }
+    const { position: o } = this.group;
+    if (Math.max(Math.abs(x - o.x), Math.abs(z - o.z)) > 512) {
+      // measured from a point nearby (see recentre.ts): carry what is already planted over to the new one
+      const dx = o.x - nearby(x);
+      const dz = o.z - nearby(z);
+      for (const { instanceMatrix: m } of [this.grass, this.fern]) {
+        for (let k = 0; k < m.array.length; k += 16) {
+          m.array[k + 12] += dx;
+          m.array[k + 14] += dz;
+        }
+        m.needsUpdate = true;
+      }
+      o.set(nearby(x), 0, nearby(z));
+    }
     if (!this.queue.length) return;
     const t0 = performance.now();
     while (this.queue.length && (all || performance.now() - t0 < 1.6)) {
@@ -126,7 +141,7 @@ export class GroundCover {
     const leafy = !town && hash(i, j, 4) < c.leafy;
     const tall = (c.tall[0] + (c.tall[1] - c.tall[0]) * hash(i, j, 5) * patch) * (town ? 0.42 : 0.85);
     const w = leafy ? 0.5 + tall * 0.6 : (town ? 0.3 : 0.5) + tall * 0.55;
-    _m.compose(_p.set(x, y, z), _q.setFromAxisAngle(_up, hash(i, j, 6) * 6.283), _s.set(w, leafy ? w : tall, w));
+    _m.compose(_p.set(x - this.group.position.x, y, z - this.group.position.z), _q.setFromAxisAngle(_up, hash(i, j, 6) * 6.283), _s.set(w, leafy ? w : tall, w));
     const m = leafy ? this.fern : this.grass;
     m.setMatrixAt(s, _m);
     m.setColorAt(s, _c.setHex(c.tint[0]).lerp(_c2.setHex(c.tint[1]), hash(i, j, 7)));

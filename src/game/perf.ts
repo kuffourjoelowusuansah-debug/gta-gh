@@ -104,12 +104,12 @@ export function mergedVehicle(key: string, group: THREE.Group, skip: (o: THREE.O
       const lit = mat.emissive && mat.emissive.getHex() !== 0 ? 1 : 0;
       const p = g.attributes.position;
       const n = g.attributes.normal;
-      const at = new Map<number, number>();
+      const at = new Int32Array(p.count).fill(-1);
       for (let k = start; k < start + count; k++) {
         const i = g.index ? g.index.getX(k) : k;
-        let to = at.get(i);
-        if (to === undefined) {
-          at.set(i, (to = b.see.length));
+        let to = at[i];
+        if (to < 0) {
+          at[i] = to = b.see.length;
           v.fromBufferAttribute(p, i).applyMatrix4(m);
           b.pos.push(v.x, v.y, v.z);
           v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();

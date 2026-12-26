@@ -1,3 +1,4 @@
+import { recentre } from './recentre';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { relocateCorePoint } from './earthGeo';
@@ -246,7 +247,7 @@ export class AirportScenery {
       geos.push(box(60, 0.1, 120, (hx + rwX) / 2, ty - 0.02, (hz + rwZ) / 2, tAng, 0x52525b));
     }
     if (geos.length) {
-      const m = new THREE.Mesh(mergeGeometries(geos, false)!, this.mat);
+      const m = recentre(new THREE.Mesh(mergeGeometries(geos, false)!, this.mat));
       m.receiveShadow = true;
       m.castShadow = true;
       g.add(m);

@@ -170,15 +170,17 @@ export function planCity(c: { id: string; name: string; x: number; z: number; cu
       if (Math.max(Math.abs(x), Math.abs(z)) < CORE_HALF + 6) break;
       let hit: { x: number; z: number; d: number } | null = null;
       if (d > gap) {
-        for (const s of [...cross, ...segs]) {
+        let beside = false;
+        for (let k = 0; k < cross.length + segs.length; k++) {
+          const s = k < cross.length ? cross[k] : segs[k - cross.length];
+          if (Math.min(s.x1, s.x2) - gap > x || Math.max(s.x1, s.x2) + gap < x || Math.min(s.z1, s.z2) - gap > z || Math.max(s.z1, s.z2) + gap < z) continue;
           const q = nearestOnSegment(x, z, s);
+          if (q.d < gap * 0.7) beside = true;
           // the street we started from does not count until we are well away from it
           if (q.d < gap && Math.hypot(q.x - sx, q.z - sz) > gap * 1.35 && (!hit || q.d < hit.d)) hit = q;
         }
-        if (!hit) {
-          // running alongside the parent street: give up rather than leave a sliver
-          for (const s of [...cross, ...segs]) if (nearestOnSegment(x, z, s).d < gap * 0.7) return null;
-        }
+        // running alongside the parent street: give up rather than leave a sliver
+        if (!hit && beside) return null;
       }
       if (hit) {
         if (Math.max(Math.abs(hit.x), Math.abs(hit.z)) >= CORE_HALF) pts.push([hit.x, hit.z]);
@@ -345,6 +347,7 @@ export const AIRPORT_SITES: AirportSite[] = (() => {
         for (const o of near2) if (nearestOnSegment(px, pz, o).d < 260) score += 200;
         if (CORE_WORLD_BOXES.some((b) => px > b.minX - 200 && px < b.maxX + 200 && pz > b.minZ - 200 && pz < b.maxZ + 200)) score += 1000;
       }
+      if (score >= 1000 || (best && best.score <= score)) return; // already beaten: no need to survey it
       for (let t = -1; t <= 1; t += 0.05) {
         for (const w of [-50, 0, 50]) if (landFactorAt(cx + hx * t + (alongX ? 0 : w), cz + hz * t + (alongX ? w : 0)) < 0.97) score += 1000;
       }
@@ -441,10 +444,27 @@ export const NETWORK_ROADS: RoadSegment[] = [];
 
   // Relative-neighbourhood graph: two towns are joined unless a third lies between them
   const dist = (i: number, j: number) => Math.hypot(NODES[i].x - NODES[j].x, NODES[i].z - NODES[j].z);
+  // A distance that certainly holds each place's 16 nearest, so only those few need sorting
+  const reach = NODES.map((_, i) => {
+    const best = new Float64Array(17).fill(Infinity);
+    for (let j = 0; j < NODES.length; j++) {
+      if (Math.abs(NODES[i].x - NODES[j].x) >= best[16] || Math.abs(NODES[i].z - NODES[j].z) >= best[16]) continue;
+      const d = dist(i, j);
+      if (d >= best[16]) continue;
+      let k = 16;
+      while (k > 0 && best[k - 1] > d) {
+        best[k] = best[k - 1];
+        k--;
+      }
+      best[k] = d;
+    }
+    return best[16] + 1;
+  });
   const near = NODES.map((_, i) =>
     NODES.map((__, j) => j)
-      .filter((j) => j !== i)
+      .filter((j) => j !== i && Math.abs(NODES[i].x - NODES[j].x) < reach[i] && Math.abs(NODES[i].z - NODES[j].z) < reach[i])
       .map((j) => [j, dist(i, j)] as Pt)
+      .filter((p) => p[1] < reach[i])
       .sort((p, q) => p[1] - q[1])
       .slice(0, 16),
   );
@@ -456,8 +476,8 @@ export const NETWORK_ROADS: RoadSegment[] = [];
     for (const [j, d] of list) {
       if (j < i && near[j].some(([k]) => k === i)) continue;
       const blocked = list.some(([k, dk]) => dk < d && dist(j, k) < d);
-      if (seaRun(NODES[i], NODES[j]) > 1500) continue;
       if (blocked) spare.push([i, j, d]);
+      else if (seaRun(NODES[i], NODES[j]) > 1500) continue;
       else {
         links.push([i, j]);
         parent[find(i)] = find(j);
@@ -466,7 +486,7 @@ export const NETWORK_ROADS: RoadSegment[] = [];
   });
   spare.sort((p, q) => p[2] - q[2]);
   for (const [i, j] of spare) {
-    if (find(i) === find(j)) continue;
+    if (find(i) === find(j) || seaRun(NODES[i], NODES[j]) > 1500) continue;
     links.push([i, j]);
     parent[find(i)] = find(j);
   }

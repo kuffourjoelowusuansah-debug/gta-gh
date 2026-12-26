@@ -234,8 +234,13 @@ export class LeafAcc {
     return this.pos.length === 0;
   }
 
-  build(): THREE.BufferGeometry {
+  /** Positions come out measured from (ox, oz): see recentre.ts. */
+  build(ox = 0, oz = 0): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
+    for (let i = 0; i < this.pos.length; i += 3) {
+      this.pos[i] -= ox;
+      this.pos[i + 2] -= oz;
+    }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));

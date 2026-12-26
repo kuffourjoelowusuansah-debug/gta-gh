@@ -70,7 +70,9 @@ function configureTex(
   return tex;
 }
 
-export function createWorldTextures(maxAniso: number): WorldTextureSet {
+/** Paint the world's surfaces, pausing between them. */
+export function* textureSteps(done: (t: WorldTextureSet) => void, maxAniso: number): Generator<void> {
+  yield;
   // 1. High-detail Coastal Asphalt
   const [aspC, aspCtx] = makeCanvas(512, 512);
   aspCtx.fillStyle = '#20242d';
@@ -117,6 +119,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const asphaltBump = configureTex(new THREE.CanvasTexture(bumpC), false, maxAniso, 5, 28);
 
+  yield;
   // 1b. Organic Earth / Grass / Pebble Terrain Map & Bump
   const [terC, terCtx] = makeCanvas(512, 512);
   const [terBC, terBCtx] = makeCanvas(512, 512);
@@ -148,6 +151,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   const terrainMap = configureTex(new THREE.CanvasTexture(terC), true, maxAniso, 48, 48);
   const terrainBump = configureTex(new THREE.CanvasTexture(terBC), false, maxAniso, 48, 48);
 
+  yield;
   // 1c. Seamless Periodic Tangent-Space Water Normal Map
   const wnSize = 256;
   const [wnC, wnCtx] = makeCanvas(wnSize, wnSize);
@@ -181,6 +185,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   wnCtx.putImageData(wnImg, 0, 0);
   const waterNormalMap = configureTex(new THREE.CanvasTexture(wnC), false, maxAniso, 10, 320);
 
+  yield;
   // 1d. Fine Masonry / Stucco Bump Map
   const [stC, stCtx] = makeCanvas(256, 256);
   stCtx.fillStyle = '#808080';
@@ -196,6 +201,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const stuccoBump = configureTex(new THREE.CanvasTexture(stC), false, maxAniso, 3, 2);
 
+  yield;
   // 1e. Airport Runway Tarmac with Threshold Piano Keys, Tire Skid Marks & Centerline
   const [rwC, rwCtx] = makeCanvas(512, 512);
   rwCtx.fillStyle = '#252a34';
@@ -231,6 +237,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const runwayMap = configureTex(new THREE.CanvasTexture(rwC), true, maxAniso, 1, 1);
 
+  yield;
   // 2. Limestone Sidewalk
   const [swC, swCtx] = makeCanvas(256, 256);
   swCtx.fillStyle = '#cec7bb';
@@ -254,6 +261,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const sidewalkMap = configureTex(new THREE.CanvasTexture(swC), true, maxAniso, 40, 40);
 
+  yield;
   // 3. Golden Beach Sand
   const [sandC, sandCtx] = makeCanvas(256, 256);
   sandCtx.fillStyle = '#e7cfa2';
@@ -270,6 +278,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const sandMap = configureTex(new THREE.CanvasTexture(sandC), true, maxAniso, 18, 36);
 
+  yield;
   // 4. Downtown Skyscraper Curtain-Wall Glass
   const [skyC, skyCtx] = makeCanvas(512, 512);
   const [skyEmC, skyEmCtx] = makeCanvas(512, 512);
@@ -318,6 +327,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   const skyscraperEmissive = configureTex(new THREE.CanvasTexture(skyEmC), true, maxAniso, 2, 3);
   const skyscraperBump = configureTex(new THREE.CanvasTexture(skyBC), false, maxAniso, 2, 3);
 
+  yield;
   // 5. Art Deco Limestone Stucco
   const [adC, adCtx] = makeCanvas(512, 512);
   const [adBC, adBCtx] = makeCanvas(512, 512);
@@ -375,6 +385,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   const artDecoMap = configureTex(new THREE.CanvasTexture(adC), true, maxAniso, 2, 1);
   const artDecoBump = configureTex(new THREE.CanvasTexture(adBC), false, maxAniso, 2, 1);
 
+  yield;
   // 6. Pier Wood Planks
   const [wdC, wdCtx] = makeCanvas(256, 256);
   wdCtx.fillStyle = '#8b6844';
@@ -388,6 +399,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const woodDeckMap = configureTex(new THREE.CanvasTexture(wdC), true, maxAniso, 3, 12);
 
+  yield;
   // 7. Ringed Palm Bark
   const [pbC, pbCtx] = makeCanvas(128, 256);
   pbCtx.fillStyle = '#6f533c';
@@ -400,6 +412,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const palmBarkMap = configureTex(new THREE.CanvasTexture(pbC), true, maxAniso, 1, 5);
 
+  yield;
   // 8. Terracotta Roof
   const [tcC, tcCtx] = makeCanvas(256, 256);
   tcCtx.fillStyle = '#a84722';
@@ -415,6 +428,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const terracottaMap = configureTex(new THREE.CanvasTexture(tcC), true, maxAniso, 3, 3);
 
+  yield;
   // 9. Crosswalk Stripes
   const [cwC, cwCtx] = makeCanvas(256, 128);
   cwCtx.clearRect(0, 0, 256, 128);
@@ -427,6 +441,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   crosswalkMap.anisotropy = maxAniso;
   crosswalkMap.needsUpdate = true;
 
+  yield;
   // 10. Radial Contact Shadow Disc
   const [csC, csCtx] = makeCanvas(128, 128);
   const grad = csCtx.createRadialGradient(64, 64, 6, 64, 64, 62);
@@ -438,6 +453,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   const contactShadowMap = new THREE.CanvasTexture(csC);
   contactShadowMap.needsUpdate = true;
 
+  yield;
   // 11. Redrock Sandstone Strata Texture (for canyon mesas)
   const [rrC, rrCtx] = makeCanvas(256, 256);
   rrCtx.fillStyle = '#b45309';
@@ -454,6 +470,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const redrockMap = configureTex(new THREE.CanvasTexture(rrC), true, maxAniso, 2, 2);
 
+  yield;
   // 12. Corrugated Shipping Container Texture
   const [ctC, ctCtx] = makeCanvas(256, 128);
   ctCtx.fillStyle = '#e2e8f0';
@@ -466,6 +483,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const containerMap = configureTex(new THREE.CanvasTexture(ctC), true, maxAniso, 2, 1);
 
+  yield;
   // 13. Alpine Pine Bark
   const [pnC, pnCtx] = makeCanvas(128, 256);
   pnCtx.fillStyle = '#4a3222';
@@ -476,6 +494,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const pineBarkMap = configureTex(new THREE.CanvasTexture(pnC), true, maxAniso, 1, 3);
 
+  yield;
   // 14. Ghanaian Kente Cloth Pattern (gold, crimson, emerald, ebony geometric stripes)
   const [ktC, ktCtx] = makeCanvas(256, 256);
   ktCtx.fillStyle = '#d97706';
@@ -500,6 +519,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   }
   const kenteMap = configureTex(new THREE.CanvasTexture(ktC), true, maxAniso, 2, 2);
 
+  yield;
   // 13. Lunar Regolith & Crater Surface + Bump
   const [moonC, moonCtx] = makeCanvas(512, 512);
   const [moonBC, moonBCtx] = makeCanvas(512, 512);
@@ -538,6 +558,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   const moonSurfaceMap = configureTex(new THREE.CanvasTexture(moonC), true, maxAniso, 16, 16);
   const moonBumpMap = configureTex(new THREE.CanvasTexture(moonBC), false, maxAniso, 16, 16);
 
+  yield;
   // 14. ISS Golden / Photovoltaic Solar Array Texture
   const [solC, solCtx] = makeCanvas(256, 256);
   solCtx.fillStyle = '#0c2340';
@@ -555,6 +576,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   solCtx.strokeRect(2, 2, 252, 252);
   const solarPanelMap = configureTex(new THREE.CanvasTexture(solC), true, maxAniso, 4, 2);
 
+  yield;
   // 15. Planet Earth textures drawn from real continent outlines (surface, clouds, composite)
   const [surfC, surfCtx] = makeCanvas(2048, 1024);
   drawEarthSurface(surfCtx, 2048, 1024);
@@ -571,6 +593,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   earthCloudsMap.wrapT = THREE.ClampToEdgeWrapping;
   const earthGlobeMap = configureTex(new THREE.CanvasTexture(ethC), true, maxAniso, 1, 1);
 
+  yield;
   // 16. ISS / Spacecraft Titanium Hull Plating
   const [issC, issCtx] = makeCanvas(256, 256);
   issCtx.fillStyle = '#d1d5db';
@@ -695,7 +718,7 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
   const shopfrontMap = configureTex(new THREE.CanvasTexture(shopC), true, maxAniso);
   const shopfrontEmissive = configureTex(new THREE.CanvasTexture(shopEmC), true, maxAniso);
 
-  return {
+  done({
     asphaltMap,
     asphaltBump,
     sidewalkMap,
@@ -768,5 +791,5 @@ export function createWorldTextures(maxAniso: number): WorldTextureSet {
       shopfrontMap.dispose();
       shopfrontEmissive.dispose();
     },
-  };
+  });
 }

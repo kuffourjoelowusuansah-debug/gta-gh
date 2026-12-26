@@ -644,22 +644,30 @@ const LAND_ROWS = Math.ceil((LAND_MAX_Z - LAND_MIN_Z) / LAND_CELL) + 1;
 
 const LAND_GRID: Uint8Array = (() => {
   const grid = new Uint8Array(LAND_COLS * LAND_ROWS);
-  const xs: number[] = [];
-  for (let row = 0; row < LAND_ROWS; row++) {
-    const z = LAND_MIN_Z + row * LAND_CELL;
-    for (const l of EARTH_LANDMASSES) {
-      const ring = l.ring;
-      xs.length = 0;
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const [xi, zi] = ring[i];
-        const [xj, zj] = ring[j];
-        if (zi > z !== zj > z) xs.push(((xj - xi) * (z - zi)) / (zj - zi) + xi);
+  // Each stretch of coast only touches the rows it crosses
+  for (const l of EARTH_LANDMASSES) {
+    const ring = l.ring;
+    const rows = new Map<number, number[]>();
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, zi] = ring[i];
+      const [xj, zj] = ring[j];
+      const lo = Math.max(0, Math.floor((Math.min(zi, zj) - LAND_MIN_Z) / LAND_CELL));
+      const hi = Math.min(LAND_ROWS - 1, Math.ceil((Math.max(zi, zj) - LAND_MIN_Z) / LAND_CELL));
+      for (let row = lo; row <= hi; row++) {
+        const z = LAND_MIN_Z + row * LAND_CELL;
+        if (zi > z === zj > z) continue;
+        const x = ((xj - xi) * (z - zi)) / (zj - zi) + xi;
+        const xs = rows.get(row);
+        if (xs) xs.push(x);
+        else rows.set(row, [x]);
       }
+    }
+    for (const [row, xs] of rows) {
       xs.sort((a, b) => a - b);
       for (let k = 0; k + 1 < xs.length; k += 2) {
         const c0 = Math.max(0, Math.ceil((xs[k] - LAND_MIN_X) / LAND_CELL));
         const c1 = Math.min(LAND_COLS - 1, Math.floor((xs[k + 1] - LAND_MIN_X) / LAND_CELL));
-        for (let c = c0; c <= c1; c++) grid[row * LAND_COLS + c] = 1;
+        if (c1 >= c0) grid.fill(1, row * LAND_COLS + c0, row * LAND_COLS + c1 + 1);
       }
     }
   }
@@ -724,11 +732,25 @@ const RIVER_CELL = 600;
 /** River courses in world metres (also drawn on the map). */
 export const RIVER_COURSES: Array<{ name: string; half: number; pts: Array<[number, number]> }> = [];
 const RIVER_GRID: Map<string, RiverLink[]> = (() => {
+  /** Only the towns a course comes anywhere near. */
+  const townsAlong = (pts: Array<[number, number]>, pad: number) => {
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const [x, z] of pts) {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      z0 = Math.min(z0, z);
+      z1 = Math.max(z1, z);
+    }
+    return PLACED_GEO_CITIES.filter((c) => c.x > x0 - pad && c.x < x1 + pad && c.z > z0 - pad && c.z < z1 + pad);
+  };
   /** Lead a course around each town it would run through, along the nearer side. */
   const around = (pts: Array<[number, number]>, half: number): Array<[number, number]> => {
     const R = Math.SQRT2 * CITY_FOOTPRINT_HALF + half + RIVER_BANK + 6;
     let out = pts;
-    for (const c of PLACED_GEO_CITIES) {
+    for (const c of townsAlong(pts, R * 6)) {
       const inside = (p: [number, number]) => Math.abs(p[0] - c.x) < R && Math.abs(p[1] - c.z) < R && Math.hypot(p[0] - c.x, p[1] - c.z) < R;
       let i = out.findIndex(inside);
       let guard = 0;
@@ -791,12 +813,13 @@ const RIVER_GRID: Map<string, RiverLink[]> = (() => {
   const grid = new Map<string, RiverLink[]>();
   for (const c of courses) {
     RIVER_COURSES.push(c);
+    const towns = townsAlong(c.pts, 2000);
     for (let i = 0; i < c.pts.length - 1; i++) {
       const link: RiverLink = { x1: c.pts[i][0], z1: c.pts[i][1], x2: c.pts[i + 1][0], z2: c.pts[i + 1][1], half: c.half };
       const mx = (link.x1 + link.x2) / 2;
       const mz = (link.z1 + link.z2) / 2;
       const edge = CITY_FOOTPRINT_HALF + c.half + RIVER_BANK;
-      if (PLACED_GEO_CITIES.some((t) => Math.abs(t.x - mx) < edge && Math.abs(t.z - mz) < edge)) continue; // underground through twin cities
+      if (towns.some((t) => Math.abs(t.x - mx) < edge && Math.abs(t.z - mz) < edge)) continue; // underground through twin cities
       const pad = c.half + RIVER_BANK;
       for (let cx = Math.floor((Math.min(link.x1, link.x2) - pad) / RIVER_CELL); cx <= Math.floor((Math.max(link.x1, link.x2) + pad) / RIVER_CELL); cx++) {
         for (let cz = Math.floor((Math.min(link.z1, link.z2) - pad) / RIVER_CELL); cz <= Math.floor((Math.max(link.z1, link.z2) + pad) / RIVER_CELL); cz++) {

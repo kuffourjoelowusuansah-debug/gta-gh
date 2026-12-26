@@ -1,3 +1,4 @@
+import { nearby, recentre } from './recentre';
 import { freeze, mergedLamps, mergedVehicle, useFastSceneWalk } from './perf';
 import { GroundCover } from './groundCover';
 import { ISS_AXIS, buildEvaSuit, clampToIss, createIssStage, insideIss, pushOutOfIss, type IssStage } from './issModel';
@@ -53,7 +54,7 @@ import {
 } from './models';
 import { doorLabel, interiorFor, nearestDoor } from './architecture';
 import { createRoomStage, isRoomKind } from './interiors';
-import { createWorldTextures, WorldTextureSet } from './textures';
+import { textureSteps, WorldTextureSet } from './textures';
 import type {
   VehicleKind,
   ActiveInteriorState,
@@ -622,6 +623,16 @@ function nearestCityName(x: number, z: number): string {
   return best.name;
 }
 
+/** Give the page a moment to draw and to answer the player. */
+const breathe = () => new Promise<void>((r) => {
+  const c = new MessageChannel();
+  c.port1.onmessage = () => {
+    c.port1.close();
+    r();
+  };
+  c.port2.postMessage(0);
+});
+
 export class GhanaWorldEngine {
   private container: HTMLElement;
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -1068,13 +1079,88 @@ export class GhanaWorldEngine {
     this.onPhaseChange = onPhaseChange;
     this.phase = initialPhase;
 
+  }
+
+  /** Set once the world is standing and the first picture has been drawn. */
+  private booted = false;
+
+  /**
+   * Build the world a little at a time, so the loading screen keeps moving and the phone keeps
+   * answering. `onProgress` gets 0..1. Resolves to false if the engine was thrown away meanwhile.
+   */
+  public async start(onProgress?: (done: number) => void): Promise<boolean> {
+    const steps = this.bootSteps();
+    for (;;) {
+      await breathe();
+      if (this.disposed) return false;
+      const t0 = performance.now();
+      let r = steps.next();
+      while (!r.done && performance.now() - t0 < 14) r = steps.next();
+      onProgress?.(this.bootDone);
+      if (r.done) break;
+    }
+    if (!this.isSoftwareGl) {
+      // let the phone prepare every surface in the background rather than on first sight of it
+      let t0 = performance.now();
+      for (const child of [...this.scene.children, ...this.worldGroup.children]) {
+        if (child === this.worldGroup || child === this.issGroup || child === this.moonGroup) continue;
+        this.renderer.compile(child, this.camera, this.scene);
+        if (performance.now() - t0 < 14) continue;
+        await breathe();
+        if (this.disposed) return false;
+        t0 = performance.now();
+      }
+      for (const t1 = performance.now(); performance.now() - t1 < 9000; ) {
+        const programs = (this.renderer.info.programs ?? []) as unknown as Array<{ isReady(): boolean }>;
+        if (programs.every((q) => q.isReady())) break;
+        await new Promise((r) => setTimeout(r, 30));
+        if (this.disposed) return false;
+      }
+      // and its pictures, one by one
+      const maps = new Set<THREE.Texture>();
+      this.worldGroup.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (!m) return;
+        for (const q of (Array.isArray(m) ? m : [m]) as THREE.MeshStandardMaterial[])
+          for (const t of [q.map, q.bumpMap, q.normalMap, q.emissiveMap, q.roughnessMap]) if (t?.image) maps.add(t);
+      });
+      for (const t of maps) {
+        this.renderer.initTexture(t);
+        await breathe();
+        if (this.disposed) return false;
+      }
+    }
+    onProgress?.(0.97);
+    await breathe();
+    if (this.disposed) return false;
+    this.booted = true;
+    this.emitHud();
+    this.lastTimeMs = performance.now();
+    this.tick();
+    await breathe();
+    return !this.disposed;
+  }
+
+  private bootDone = 0;
+  private *bootSteps(): Generator<void> {
     this.initRendererAndScene();
+    this.bootDone = 0.05;
+    yield;
+    yield* textureSteps((t) => (this.textures = t), this.renderer.capabilities.getMaxAnisotropy());
+    this.bootDone = 0.12;
+    yield;
     this.buildEnvironment();
-    this.buildWorldGeometry();
-    this.buildActors();
+    yield;
+    yield* this.buildWorldGeometry();
+    this.bootDone = 0.6;
+    yield* this.buildActors();
+    this.bootDone = 0.86;
+    yield;
     this.buildIssWorld();
-    this.buildMoonWorld();
+    this.scene.add(this.moonGroup);
+    this.moonGroup.visible = false;
     this.buildProjectiles();
+    yield;
     {
       let saved: string | null = null;
       try {
@@ -1087,18 +1173,64 @@ export class GhanaWorldEngine {
     }
     this.applyTimeOfDay(this.timeOfDay);
     this.bindEvents();
-
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
+    yield;
+    // The one-piece versions of the vehicles that are shown further off
+    for (const v of this.vehicles) {
+      const rig = this.vehicleRigs.get(v.id);
+      if (rig) this.bakeFar(v, rig);
+      yield;
     }
-
+    this.bootDone = 0.92;
     if (this.phase === 'playing') {
       this.camState.yaw = this.player.heading;
       this.snapCameraBehindPlayer();
     }
-    this.emitHud();
-    this.lastTimeMs = performance.now();
-    this.tick();
+  }
+
+  /** Everything standing around a place on Earth, a small piece at a time. */
+  private *worldSteps(x: number, z: number): Generator<void> {
+    yield* this.terrain.steps(x, z);
+    yield* this.countryside.steps(x, z);
+    yield* this.roadSteps(x, z);
+    yield* this.buildingSteps(x, z);
+  }
+
+  /** The world stands still while the next place is being put up behind the loading screen. */
+  private holding = false;
+  private async warmArea(x: number, z: number) {
+    if (!this.booted || this.disposed) return;
+    this.holding = true;
+    this.streamJob = this.roadJob = null;
+    try {
+      const steps = this.worldSteps(x, z);
+      for (let done = false; !done; ) {
+        await breathe();
+        if (this.disposed) return;
+        const t0 = performance.now();
+        while (!done && performance.now() - t0 < 14) done = Boolean(steps.next().done);
+      }
+    } finally {
+      this.holding = false;
+    }
+  }
+
+  /** Get a place ready ahead of a jump there, so the jump itself does not freeze the game. */
+  public async prepareCity(cityId: string) {
+    const c = WORLD_CITIES.find((q) => q.id === cityId);
+    if (c) await this.warmArea(c.x, c.z);
+  }
+
+  public async prepareLevel(level: number, lifePath = this.story.lifePathId) {
+    if (!isLevelUnlocked(this.progress, level)) return;
+    const m = getPoliceMission(level, lifePath);
+    const st = m.steps?.[0];
+    if (!st || (st.realm && st.kind !== 'space' && st.realm !== 'earth')) return;
+    const at = st.mount ?? stepTarget(st) ?? { x: m.targetX, z: m.targetZ };
+    await this.warmArea(at.x, at.z);
+  }
+
+  public async prepareCharacter(charId: CharacterId) {
+    await this.prepareLevel(this.progress.currentLevel, CHARACTER_PROFILES[charId].lifePathId);
   }
 
   private snapCameraBehindPlayer() {
@@ -1124,18 +1256,30 @@ export class GhanaWorldEngine {
     }
   }
 
-  private detectSoftwareGl(): boolean {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  /** The drawing surface, and whether a real graphics chip is behind it. */
+  private openGl(): { canvas: HTMLCanvasElement; context: WebGL2RenderingContext } | null {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('webgl2', {
+      alpha: true,
+      depth: true,
+      stencil: false,
+      antialias: true,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
+    });
+    this.isSoftwareGl = true;
+    if (!context) return null;
+    const ext = context.getExtension('WEBGL_debug_renderer_info');
+    const gpu = String(context.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : context.RENDERER));
+    this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    if (!this.isSoftwareGl) return { canvas, context };
+    context.getExtension('WEBGL_lose_context')?.loseContext();
+    return null;
   }
 
   private initRendererAndScene() {
-    this.isSoftwareGl = this.detectSoftwareGl();
+    const surface = this.openGl();
     this.isMobileGpu =
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches ?? false) &&
@@ -1147,7 +1291,10 @@ export class GhanaWorldEngine {
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
+      ...surface,
     });
+    // Checking each shader for typing mistakes makes the phone stop and wait; that is for development
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.setSize(w, h, false);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.4));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1193,8 +1340,6 @@ export class GhanaWorldEngine {
 
     this.lightEnvironment();
 
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.textures = createWorldTextures(maxAniso);
   }
 
   /** The soft light from all round. Made on the graphics card, so it has to be made again if that is reset. */
@@ -1334,9 +1479,11 @@ export class GhanaWorldEngine {
     this.scene.add(this.spaceStars);
   }
 
-  private buildWorldGeometry() {
+  private *buildWorldGeometry(): Generator<void> {
     this.buildings = createWorldBuildings();
+    yield;
     this.props = createWorldProps();
+    yield;
     this.spatialIndex = buildSpatialIndex(this.buildings, this.props);
     this.earthBuildings = this.buildings;
     this.earthProps = this.props;
@@ -1347,6 +1494,7 @@ export class GhanaWorldEngine {
       emissive: this.textures.facadeEmissive,
     });
     this.worldGroup.add(this.countryside.group);
+    yield;
     this.borderScenery = new BorderScenery(() => this.earthSpatialIndex);
     this.worldGroup.add(this.borderScenery.group);
     this.airportScenery = new AirportScenery();
@@ -1396,7 +1544,9 @@ export class GhanaWorldEngine {
     this.groundCover = new GroundCover(this.isSoftwareGl ? 34 : this.isMobileGpu ? 46 : 60);
     this.worldGroup.add(this.groundCover.group);
     this.worldGroup.add(this.terrain.group);
-    this.terrain.update(0, 0, true);
+    this.bootDone = 0.2;
+    yield* this.terrain.steps(this.player.x, this.player.z);
+    this.bootDone = 0.3;
     const lowFx = this.isMobileGpu || this.isSoftwareGl;
     this.water = new Water(this.terrain.depthMap, this.terrain.depthRect, lowFx);
     this.worldGroup.add(this.water.mesh);
@@ -1521,7 +1671,8 @@ export class GhanaWorldEngine {
       geo.computeVertexNormals();
 
       const mat = isRunway ? this.runwayMat : isApron ? apronMat : isNorthSouth ? this.roadMatNS : this.roadMatEW;
-      const mesh = new THREE.Mesh(geo, mat);
+      yield;
+      const mesh = recentre(new THREE.Mesh(geo, mat));
       mesh.renderOrder = isRunway ? 3 : isNorthSouth ? 2 : 1;
       mesh.receiveShadow = true;
       this.worldGroup.add(mesh);
@@ -1588,8 +1739,11 @@ export class GhanaWorldEngine {
     // 5. Tema Port Gantry Cranes & Volta Boat Marina Pier
     this.buildTemaCranes();
     this.buildVoltaMarinaPier();
+    yield;
 
     // 6. Streamed Buildings across all 56 Cities (Mounts buildings within 440m radius cleanly)
+    yield* this.worldSteps(this.player.x, this.player.z);
+    this.bootDone = 0.5;
     this.streamWorldAround(this.player.x, this.player.z, true);
 
     // 7. Stunt Ramps & Collectibles
@@ -1609,12 +1763,19 @@ export class GhanaWorldEngine {
     }
 
     // 8. Instanced Market Stalls, MoMo Kiosks, Baobabs, Palms, Pines, Boulders, Street Details
+    yield;
     this.buildPalmTrees();
+    yield;
     this.buildPineTrees();
+    yield;
     this.buildBaobabsAndBoulders();
+    yield;
     this.buildMarketStallsAndKiosks();
+    yield;
     this.buildStreetLamps();
+    yield;
     this.buildStreetDetails();
+    yield;
     this.registerNearInstances();
 
     this.waypointBeacon = createWaypointBeacon();
@@ -1646,7 +1807,10 @@ export class GhanaWorldEngine {
 
   private cullInstancesAround(x: number, z: number) {
     const r2 = 1050 * 1050;
+    const ox = nearby(x);
+    const oz = nearby(z);
     for (const e of this.nearInstanced) {
+      e.mesh.position.set(ox, 0, oz);
       const dst = e.mesh.instanceMatrix.array as Float32Array;
       const dcol = e.mesh.instanceColor ? (e.mesh.instanceColor.array as Float32Array) : null;
       let n = 0;
@@ -1655,6 +1819,8 @@ export class GhanaWorldEngine {
         const tz = e.mats[i * 16 + 14];
         if ((tx - x) * (tx - x) + (tz - z) * (tz - z) > r2) continue;
         dst.set(e.mats.subarray(i * 16, i * 16 + 16), n * 16);
+        dst[n * 16 + 12] = tx - ox;
+        dst[n * 16 + 14] = tz - oz;
         if (dcol && e.cols) dcol.set(e.cols.subarray(i * 3, i * 3 + 3), n * 3);
         n++;
       }
@@ -1666,13 +1832,16 @@ export class GhanaWorldEngine {
   }
 
   private streamWorldAround(focusX: number, focusZ: number, force = false) {
-    if (this.realm !== 'earth') {
+    if (this.realm !== 'earth' || (this.holding && !force)) {
       return;
     }
     this.terrain.update(focusX, focusZ, force);
+    // buildings one frame, countryside the next, so the two never pile up in the same one
+    const mine = !force && (this.streamJob || this.roadJob) && (this.streamTurn = !this.streamTurn);
+    if (mine) this.streamSome();
     if (this.countryside) {
       if (force) this.countryside.fill(focusX, focusZ);
-      else this.countryside.update(focusX, focusZ, true);
+      else if (!mine) this.countryside.update(focusX, focusZ, true);
     }
     this.borderScenery?.update(focusX, focusZ, force);
     this.airportScenery?.update(focusX, focusZ);
@@ -1688,11 +1857,7 @@ export class GhanaWorldEngine {
       this.cullInstancesAround(focusX, focusZ);
     }
 
-    const mountDistSq = 440 * 440;
     const unmountDistSq = 540 * 540;
-
-    // Landmarks are visible from much further away than ordinary blocks
-    const landmarkMountSq = 1800 * 1800;
     const landmarkUnmountSq = 2000 * 2000;
     for (const [id, group] of this.activeBuildingGroups.entries()) {
       const b = group.userData.building as BuildingCollider;
@@ -1705,7 +1870,31 @@ export class GhanaWorldEngine {
         this.activeBuildingGroups.delete(id);
       }
     }
+    if (force) {
+      this.streamJob = null;
+      for (const _ of this.buildingSteps(focusX, focusZ));
+    } else this.streamJob = this.buildingSteps(focusX, focusZ);
+  }
 
+  /** Buildings and roads still being put up around you: a few milliseconds of it in each frame. */
+  private streamJob: Generator<void> | null = null;
+  private roadJob: Generator<void> | null = null;
+  private lastStreamWork = 0;
+  private streamTurn = false;
+  private streamSome() {
+    const t0 = performance.now();
+    // several simulation steps can share one frame: only the first does any building
+    if (t0 - this.lastStreamWork < 7) return;
+    while (this.roadJob && performance.now() - t0 < 2.5) if (this.roadJob.next().done) this.roadJob = null;
+    while (this.streamJob && performance.now() - t0 < 4) if (this.streamJob.next().done) this.streamJob = null;
+    this.lastStreamWork = performance.now();
+  }
+
+  /** Put up the buildings around a place that are not standing yet, nearest first. */
+  private *buildingSteps(focusX: number, focusZ: number): Generator<void> {
+    const mountDistSq = 440 * 440;
+    // Landmarks are visible from much further away than ordinary blocks
+    const landmarkMountSq = 1800 * 1800;
     if (!this.buildingBuckets) {
       this.buildingBuckets = new Map();
       for (const b of this.buildings) {
@@ -1715,21 +1904,26 @@ export class GhanaWorldEngine {
         else this.buildingBuckets.set(k, [b]);
       }
     }
+    const want: Array<{ b: BuildingCollider; d: number }> = [];
     for (let bx = Math.floor((focusX - 1800) / 1000); bx <= Math.floor((focusX + 1800) / 1000); bx++) {
       for (let bz = Math.floor((focusZ - 1800) / 1000); bz <= Math.floor((focusZ + 1800) / 1000); bz++) {
         for (const b of this.buildingBuckets.get(`${bx},${bz}`) ?? []) {
           if (this.activeBuildingGroups.has(b.id)) continue;
-          const cx = (b.minX + b.maxX) * 0.5;
-          const cz = (b.minZ + b.maxZ) * 0.5;
-          if ((cx - focusX) ** 2 + (cz - focusZ) ** 2 > (b.style === 'landmark' ? landmarkMountSq : mountDistSq)) continue;
-          const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
-          mergeStaticGroup(group);
-          freeze(group);
-          group.userData.building = b;
-          this.worldGroup.add(group);
-          this.activeBuildingGroups.set(b.id, group);
+          const d = ((b.minX + b.maxX) * 0.5 - focusX) ** 2 + ((b.minZ + b.maxZ) * 0.5 - focusZ) ** 2;
+          if (d <= (b.style === 'landmark' ? landmarkMountSq : mountDistSq)) want.push({ b, d });
         }
       }
+    }
+    want.sort((p, q) => p.d - q.d);
+    for (const { b } of want) {
+      if (this.activeBuildingGroups.has(b.id)) continue;
+      const group = createBuildingGroup(b, this.textures, this.isSoftwareGl);
+      mergeStaticGroup(group);
+      freeze(group);
+      group.userData.building = b;
+      this.worldGroup.add(group);
+      this.activeBuildingGroups.set(b.id, group);
+      yield;
     }
   }
 
@@ -1741,8 +1935,29 @@ export class GhanaWorldEngine {
   private static roadChunkIndex: Map<string, RoadSegment[]> | null = null;
 
   /** Lay the roads and pavements within about a kilometre; take up the ones left behind. */
+  private roadAt = { x: 1e9, z: 1e9 };
   private streamRoadsAround(x: number, z: number, force: boolean) {
     const S = GhanaWorldEngine.ROAD_CHUNK;
+    if (force) {
+      this.roadJob = null;
+      for (const _ of this.roadSteps(x, z));
+    } else if (Math.hypot(x - this.roadAt.x, z - this.roadAt.z) > 60) this.roadJob ??= this.roadSteps(x, z);
+    else return;
+    this.roadAt = { x, z };
+    const far = GhanaWorldEngine.ROAD_FAR;
+    for (const [k, g] of this.roadChunks) {
+      const [c, r] = k.split(',').map(Number);
+      if (Math.abs((c + 0.5) * S - x) < far + S && Math.abs((r + 0.5) * S - z) < far + S) continue;
+      this.worldGroup.remove(g);
+      g.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      this.roadChunks.delete(k);
+    }
+  }
+
+  private static readonly ROAD_FAR = 1500;
+  private *roadSteps(x: number, z: number): Generator<void> {
+    const S = GhanaWorldEngine.ROAD_CHUNK;
+    const far = GhanaWorldEngine.ROAD_FAR;
     if (!GhanaWorldEngine.roadChunkIndex) {
       const index = new Map<string, RoadSegment[]>();
       for (const s of ROAD_SEGMENTS) {
@@ -1754,14 +1969,6 @@ export class GhanaWorldEngine {
       }
       GhanaWorldEngine.roadChunkIndex = index;
     }
-    const far = 1500;
-    for (const [k, g] of this.roadChunks) {
-      const [c, r] = k.split(',').map(Number);
-      if (Math.abs((c + 0.5) * S - x) < far + S && Math.abs((r + 0.5) * S - z) < far + S) continue;
-      this.worldGroup.remove(g);
-      g.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-      this.roadChunks.delete(k);
-    }
     const want: Array<{ k: string; d: number }> = [];
     for (let c = Math.floor((x - far) / S); c <= Math.floor((x + far) / S); c++) {
       for (let r = Math.floor((z - far) / S); r <= Math.floor((z + far) / S); r++) {
@@ -1771,15 +1978,14 @@ export class GhanaWorldEngine {
       }
     }
     want.sort((p, q) => p.d - q.d);
-    // nearest first, two chunks a frame unless we have just arrived
-    for (const { k } of force ? want : want.slice(0, 2)) {
-      const g = this.buildRoadChunk(GhanaWorldEngine.roadChunkIndex.get(k)!);
+    for (const { k } of want) {
+      const g = yield* this.buildRoadChunk(GhanaWorldEngine.roadChunkIndex.get(k)!);
       this.roadChunks.set(k, g);
       this.worldGroup.add(g);
     }
   }
 
-  private buildRoadChunk(segs: RoadSegment[]): THREE.Group {
+  private *buildRoadChunk(segs: RoadSegment[]): Generator<void, THREE.Group> {
     const group = new THREE.Group();
     const layers: Array<{ mat: THREE.Material; order: number; geos: THREE.BufferGeometry[] }> = [
       { mat: this.pavementMat, order: 0, geos: [] },
@@ -1788,26 +1994,29 @@ export class GhanaWorldEngine {
     ];
     const rails: THREE.BufferGeometry[] = [];
     const piers: THREE.BufferGeometry[] = [];
-    segs.forEach((s, i) => {
+    for (const [i, s] of segs.entries()) {
+      yield;
       const main = s.width >= 14;
       const lift = (main ? 0.092 : 0.06) + (i % 5) * 0.003;
       layers[main ? 2 : 1].geos.push(roadStrip(s, 0, lift));
       this.bridgeWork(s, rails, piers);
       if (!s.name.endsWith('Highway')) layers[0].geos.push(roadStrip(s, 2.4, 0.03));
-    });
+    }
+    yield;
     for (const l of layers) {
       if (!l.geos.length) continue;
       const merged = mergeGeometries(l.geos, false);
       for (const g of l.geos) g.dispose();
       if (!merged) continue;
-      const m = new THREE.Mesh(merged, l.mat);
+      const m = recentre(new THREE.Mesh(merged, l.mat));
       m.renderOrder = l.order;
       m.receiveShadow = true;
       group.add(m);
+      yield;
     }
     for (const [list, mat] of [[rails, _railMat], [piers, _pierMat]] as Array<[THREE.BufferGeometry[], THREE.Material]>) {
       if (!list.length) continue;
-      const m = new THREE.Mesh(mergeGeometries(list, false)!, mat);
+      const m = recentre(new THREE.Mesh(mergeGeometries(list, false)!, mat));
       m.castShadow = !this.isSoftwareGl;
       group.add(m);
       for (const g of list) g.dispose();
@@ -2904,6 +3113,8 @@ export class GhanaWorldEngine {
     }
 
     const from = this.realm as FlightBody;
+    // before the engines light: the station is one big model (the Moon is put up during the climb)
+    if (dest === 'iss') this.ensureIssStage();
     const geo = (this.ensureSpaceScene(), this.spaceGeometry!);
     const launchLatLon = this.rocketLatLon(rocket?.id ?? null);
     const segments = planFlight(from, dest as FlightBody, launchLatLon, geo);
@@ -3134,6 +3345,8 @@ export class GhanaWorldEngine {
   }
 
   private switchRealm(targetRealm: WorldRealm, cityId?: string) {
+    if (targetRealm === 'moon') this.buildMoonSome(Infinity);
+    if (targetRealm === 'iss') this.ensureIssStage();
     if (this.player.drivenVehicleId) {
       const cur = this.vehicles.find((v) => v.id === this.player.drivenVehicleId);
       if (cur) cur.isPlayerDriven = false;
@@ -3166,11 +3379,6 @@ export class GhanaWorldEngine {
       this.peds = this.earthPeds;
       this.enterableMinimapCache = this.earthEnterableMinimapCache;
     } else if (targetRealm === 'iss') {
-      // built on the first visit: it is a big model, and most of the time nobody is there
-      if (!this.issStage) {
-        this.issStage = createIssStage(this.textures.earthSurfaceMap, _issSun);
-        this.issGroup.add(this.issStage.group);
-      }
       this.buildings = this.issBuildings;
       this.props = [];
       this.spatialIndex = this.issSpatialIndex;
@@ -3868,7 +4076,7 @@ export class GhanaWorldEngine {
     this.emitHud();
   }
 
-  private buildActors() {
+  private *buildActors(): Generator<void> {
     this.playerRig = this.createPlayerRig(this.characterId);
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
     this.playerRig.group.rotation.y = this.player.heading;
@@ -3885,7 +4093,9 @@ export class GhanaWorldEngine {
       rig.driverHead.visible = v.hasDriver && !v.driverEliminated;
       this.worldGroup.add(rig.group);
       this.vehicleRigs.set(v.id, rig);
+      yield;
     }
+    this.bootDone = 0.72;
 
     // Populated Ghanaian Citizens, Street Traders, Armed Crews & GPS Police across all 6 Cities!
     const pedConfigs: Array<{
@@ -3969,7 +4179,8 @@ export class GhanaWorldEngine {
       cfg.route = cfg.route.map(([x, z]) => [x + dx, z + dz] as [number, number]);
     }
 
-    pedConfigs.forEach((cfg, idx) => {
+    for (const [idx, cfg] of pedConfigs.entries()) {
+      yield;
       const person = randomPerson(idx + 1, 'west-africa');
       const uniformed = cfg.personality === 'police' || cfg.personality === 'enforcer';
       const rig = createCharacterMesh(
@@ -4027,10 +4238,11 @@ export class GhanaWorldEngine {
         meleeTimer: 0,
         respawnTimer: 0,
       });
-    });
+    }
 
     // 72 Dense Diverse Global Citizens recycled dynamically around whichever of the 95+ Earth cities the player visits!
     for (let i = 0; i < 72; i++) {
+      yield;
       const pers: PedActor['personality'] = 'civilian';
       const person = randomPerson(1000 + i, 'west-africa');
       const rig = createCharacterMesh(
@@ -4094,6 +4306,7 @@ export class GhanaWorldEngine {
     for (let i = 0; i < 14; i++) {
       const kind = ambVehKinds[i % ambVehKinds.length];
       const spec = VEHICLE_SPECS[kind];
+      yield;
       const ang = (i / 14) * Math.PI * 2;
       const vx = this.player.x + Math.cos(ang) * (55 + (i % 3) * 38);
       const vz = this.player.z + Math.sin(ang) * (55 + (i % 3) * 38);
@@ -4146,6 +4359,13 @@ export class GhanaWorldEngine {
     this.earthVehicleRigs = this.vehicleRigs;
     this.earthPeds = this.peds;
     this.spawnPoliceMission(this.progress.currentLevel);
+  }
+
+  /** Built for the first visit: it is a big model, and most of the time nobody is there. */
+  private ensureIssStage() {
+    if (this.issStage) return;
+    this.issStage = createIssStage(this.textures.earthSurfaceMap, _issSun);
+    this.issGroup.add(this.issStage.group);
   }
 
   private buildIssWorld() {
@@ -4212,9 +4432,23 @@ export class GhanaWorldEngine {
     });
   }
 
-  private buildMoonWorld() {
-    this.moonGroup.visible = false;
-    this.scene.add(this.moonGroup);
+  /** The Moon is only built when someone sets off for it. */
+  private moonJob: Generator<void> | null = null;
+  private moonReady = false;
+  private buildMoonSome(ms: number) {
+    if (this.moonReady) return;
+    this.moonJob ??= this.buildMoonWorld();
+    const t0 = performance.now();
+    do {
+      if (this.moonJob.next().done) {
+        this.moonReady = true;
+        this.moonJob = null;
+        return;
+      }
+    } while (performance.now() - t0 < ms);
+  }
+
+  private *buildMoonWorld(): Generator<void> {
     this.moonBuildings = createMoonBuildings();
     this.moonProps = createMoonProps();
     this.moonSpatialIndex = buildSpatialIndex(this.moonBuildings, this.moonProps);
@@ -4262,6 +4496,7 @@ export class GhanaWorldEngine {
     this.moonLocalTerrainMesh.receiveShadow = true;
     this.moonGroup.add(this.moonLocalTerrainMesh);
     this.rebuildMoonTerrain(0, 0);
+    yield;
 
     // Planet Earth hanging magnificently in the black lunar sky!
     this.moonEarthGlobe = new THREE.Mesh(
@@ -4333,6 +4568,7 @@ export class GhanaWorldEngine {
 
     // Moon bio-domes, alien crystal spires, lunar shops, & Tycho return launchpad
     for (const b of this.moonBuildings) {
+      yield;
       const g = createBuildingGroup(b, this.textures, this.isSoftwareGl);
       this.moonGroup.add(g);
     }
@@ -4350,6 +4586,7 @@ export class GhanaWorldEngine {
     const beaconGlowMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 1.8 });
 
     for (const p of this.moonProps) {
+      yield;
       const y = moonGroundHeightAt(p.x, p.z);
       if (p.kind === 'crystal') {
         const g = new THREE.Group();
@@ -4394,6 +4631,7 @@ export class GhanaWorldEngine {
       if (v.spec.spacecraftRole === 'rocket') this.rocketPads.set(v.id, { x: v.x, z: v.z, heading: v.heading, realm: 'moon' });
     }
     for (const v of this.moonVehicles) {
+      yield;
       const rig = createVehicleMesh(v.spec, this.textures.contactShadowMap, this.isSoftwareGl);
       rig.group.position.set(v.x, v.y, v.z);
       rig.group.rotation.y = v.heading;
@@ -4451,7 +4689,8 @@ export class GhanaWorldEngine {
       });
     }
 
-    moonCitizenConfigs.forEach((mc, idx) => {
+    for (const [idx, mc] of moonCitizenConfigs.entries()) {
+      yield;
       const rig = createCharacterMesh(this.textures.contactShadowMap, mc.suit, 0x1e293b, mc.skin, 0x0f172a, false, 0x22d3ee);
       rig.applyProfile({
         shirtColor: mc.suit,
@@ -4502,7 +4741,7 @@ export class GhanaWorldEngine {
         isAlien: mc.isAlien,
         isAmbient: mc.isAmbient,
       });
-    });
+    }
   }
 
   private rebuildMoonTerrain(focusX: number, focusZ: number) {
@@ -5622,15 +5861,24 @@ export class GhanaWorldEngine {
     if (!rig.far) {
       if (this.farBuilds >= 1) return; // at most one baked per frame
       this.farBuilds++;
+      this.bakeFar(v, rig);
+    }
+    rig.far!.visible = true;
+    for (const o of rig.nearParts!) o.visible = false;
+  }
+
+  /** The vehicle in one piece, for showing further off. */
+  private bakeFar(v: VehicleState, rig: VehicleRig) {
+    if (rig.far) return;
+    {
       const keep = new Set<THREE.Object3D | undefined>([rig.targetMarker, rig.lockMarker, rig.headlightBeam]);
       const parts = rig.group.children.filter((o) => !keep.has(o) && o.visible && !((o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined)?.isMeshBasicMaterial);
       const { name, kind, bodyColor, accentColor, length, width, height } = v.spec;
       rig.far = mergedVehicle([kind, name, bodyColor, accentColor, length, width, height].join('|'), rig.group, (o) => o === rig.driverHead || keep.has(o));
       rig.nearParts = parts;
+      rig.far.visible = false;
       rig.group.add(rig.far);
     }
-    rig.far.visible = true;
-    for (const o of rig.nearParts!) o.visible = false;
   }
 
   private updateShadowFrustumCenter() {
@@ -6900,7 +7148,7 @@ export class GhanaWorldEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    this.renderer.render(this.scene, this.camera);
+    if (this.booted) this.renderer.render(this.scene, this.camera);
   };
 
   private handleBlur = () => {
@@ -11867,9 +12115,12 @@ export class GhanaWorldEngine {
     this.pollGamepadInputs();
     if (this.cine && this.cine.t > 0.6 && (this.pendingGamepadEdges.a || this.pendingGamepadEdges.b)) this.skipCine();
 
-    if (this.phase !== 'paused' && this.phase !== 'story-choice' && this.phase !== 'gameover') {
+    if (this.holding) {
+      this.audio.updateContinuous(false, 0, false, [], true, this.elapsedSec);
+    } else if (this.phase !== 'paused' && this.phase !== 'story-choice' && this.phase !== 'gameover') {
       this.elapsedSec += dt;
       if (this.phase === 'playing' && this.spaceTrip) {
+        if (!this.moonReady && this.spaceTrip.to === 'moon') this.buildMoonSome(3);
         this.inSpaceView = this.updateSpaceTrip(dt);
       } else {
         this.inSpaceView = false;
@@ -12051,14 +12302,13 @@ export class GhanaWorldEngine {
     if (this.isSoftwareGl || this.phase !== 'playing' || rawDt <= 0 || rawDt > 0.5) return;
     this.frameMsAvg += (rawDt * 1000 - this.frameMsAvg) * 0.05;
     this.dynTimer += rawDt;
-    if (this.dynTimer < 1.5) return;
-    this.dynTimer = 0;
+    // Each change makes the phone set up its picture afresh, which is itself a small stutter:
+    // one step down when it is needed, and back up only after a long smooth spell
+    if (this.dynTimer < (this.dynScale === 1 ? 4 : 25)) return;
     let next = this.dynScale;
-    if (this.frameMsAvg > 26) next -= 0.06;
-    else if (this.frameMsAvg > 21) next -= 0.03;
-    else if (this.frameMsAvg < 17.5) next += 0.04;
-    // Only ever a sliver of sharpness, too little to see; nothing else in the picture is reduced
-    next = THREE.MathUtils.clamp(next, 0.9, 1);
+    if (this.frameMsAvg > 22) next = 0.9;
+    else if (this.frameMsAvg < 17.3) next = 1;
+    this.dynTimer = 0;
     if (Math.abs(next - this.dynScale) < 0.01) return;
     this.dynScale = next;
     this.renderer.setPixelRatio(this.basePixelRatio() * this.dynScale);
@@ -12066,6 +12316,13 @@ export class GhanaWorldEngine {
 
   public dispose() {
     this.disposed = true;
+    if (!this.booted) {
+      // thrown away while still being built
+      this.resizeObserver?.disconnect();
+      this.renderer?.dispose();
+      this.renderer?.domElement.remove();
+      return;
+    }
     this.touchWheel?.dispose();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);

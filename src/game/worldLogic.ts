@@ -828,6 +828,9 @@ export function footprintClearOfRoads(x: number, z: number, hx: number, hz: numb
 export function distanceToNearestRoadEdge(x: number, z: number): number {
   let best = Infinity;
   for (const seg of roadSegmentsNear(x, z)) {
+    // far outside this road's bounds: it cannot be the nearest
+    const reach = best + seg.width * 0.5;
+    if (Math.min(seg.x1, seg.x2) - x > reach || x - Math.max(seg.x1, seg.x2) > reach || Math.min(seg.z1, seg.z2) - z > reach || z - Math.max(seg.z1, seg.z2) > reach) continue;
     const sdx = seg.x2 - seg.x1;
     const sdz = seg.z2 - seg.z1;
     const lenSq = sdx * sdx + sdz * sdz || 1;
@@ -843,7 +846,12 @@ export function distanceToNearestRoadEdge(x: number, z: number): number {
 const SEABED_Y = -4.2;
 const OCEAN_SURFACE_Y = -0.36;
 
+const HOME_MIN_X = Math.min(...CORE_WORLD_BOXES.map((b) => b.minX));
+const HOME_MAX_X = Math.max(...CORE_WORLD_BOXES.map((b) => b.maxX));
+const HOME_MIN_Z = Math.min(...CORE_WORLD_BOXES.map((b) => b.minZ));
+const HOME_MAX_Z = Math.max(...CORE_WORLD_BOXES.map((b) => b.maxZ));
 function isInHomeRegion(x: number, z: number): boolean {
+  if (x < HOME_MIN_X || x > HOME_MAX_X || z < HOME_MIN_Z || z > HOME_MAX_Z) return false;
   for (const b of CORE_WORLD_BOXES) if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
   return false;
 }

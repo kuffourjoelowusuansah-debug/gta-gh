@@ -1,3 +1,4 @@
+import { nearby } from './recentre';
 import * as THREE from 'three';
 import { groundHeightAt } from './worldLogic';
 import { landFactorAt } from './earthGeo';
@@ -604,6 +605,8 @@ export class WildlifeSystem {
     if (!enabled) return;
     const counts = new Map<SpeciesMesh, number>();
     const visR2 = 230 * 230;
+    const ox = nearby(px);
+    const oz = nearby(pz);
     for (const a of this.animals) {
       if (a.follow && !a.dead) a.hidden = !a.follow();
       const dx = a.x - px;
@@ -625,7 +628,7 @@ export class WildlifeSystem {
       if (a.dead) {
         // lying on its side
         const fall = Math.min(1, (a.deadTimer ?? 0) * 2.5);
-        this.dummy.position.set(a.x, a.y + 0.02, a.z);
+        this.dummy.position.set(a.x - ox, a.y + 0.02, a.z - oz);
         this.dummy.rotation.set(0, a.heading, fall * Math.PI * 0.5, 'YXZ');
         this.dummy.scale.setScalar(a.scale);
         this.dummy.updateMatrix();
@@ -633,7 +636,7 @@ export class WildlifeSystem {
         sm.anim.setXYZW(n, 0, 0, 0.3, 0);
         continue;
       }
-      this.dummy.position.set(a.x, a.y + hop, a.z);
+      this.dummy.position.set(a.x - ox, a.y + hop, a.z - oz);
       this.dummy.rotation.set(0, a.heading, 0);
       this.dummy.scale.setScalar(a.scale);
       this.dummy.updateMatrix();
@@ -642,6 +645,7 @@ export class WildlifeSystem {
       sm.anim.setXYZW(n, a.phase, a.speed > 0.05 ? swing : 0, a.head, a.tailPhase);
     }
     for (const sm of this.meshes.values()) {
+      sm.mesh.position.set(ox, 0, oz);
       sm.mesh.count = counts.get(sm) ?? 0;
       sm.mesh.instanceMatrix.needsUpdate = true;
       sm.anim.needsUpdate = true;

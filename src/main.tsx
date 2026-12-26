@@ -1,32 +1,27 @@
-import { Component, type ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
+import './index.css';
 import '@fontsource-variable/overpass';
 import '@fontsource-variable/sofia-sans-extra-condensed';
-import './index.css';
 
-/** If a screen fails to draw, say so and offer a way back instead of leaving the page empty. */
-class Safety extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <div className="fixed inset-0 bg-night text-white flex flex-col items-center justify-center gap-5 p-6 text-center">
-        <p className="font-display text-5xl leading-none">Something broke</p>
-        <p className="text-lg text-mist">Your progress is saved.</p>
-        <button type="button" className="btn btn-main px-8" onClick={() => window.location.reload()}>
-          <span className="pt-0.5">Carry on</span>
-        </button>
-      </div>
-    );
-  }
-}
+/** Let the loading picture in index.html reach the screen, and keep answering between the big pieces. */
+const picture = () =>
+  new Promise<void>((done) => {
+    window.setTimeout(done, 250); // hidden pages get no animation frames
+    requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(done, 0)));
+  });
 
-createRoot(document.getElementById('root')!).render(
-  <Safety>
-    <App />
-  </Safety>,
-);
+void (async () => {
+  await picture();
+  await import('./game/earthGeo.ts');
+  await picture();
+  await import('./game/roadNet.ts');
+  await picture();
+  await import('./game/worldLogic.ts');
+  await picture();
+  await import('./boot.tsx');
+})().catch(() => {
+  // a piece went missing on the way (connection dropped, or a new version just landed): try once more
+  const last = Number(sessionStorage.getItem('ow.retry') ?? 0);
+  if (Date.now() - last < 15000) return;
+  sessionStorage.setItem('ow.retry', String(Date.now()));
+  window.location.reload();
+});

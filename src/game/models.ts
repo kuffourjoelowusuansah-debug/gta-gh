@@ -233,10 +233,73 @@ export function shareShapes(root: THREE.Object3D) {
   });
 }
 
+/** One finished vehicle of each make and colour. Sculpting one takes many times longer than copying it. */
+const vehicleMoulds = new WeakMap<THREE.Texture, Map<string, VehicleRig>>();
+
 export function createVehicleMesh(spec: VehicleSpec, shadowTex: THREE.CanvasTexture, isSoftwareGl: boolean): VehicleRig {
-  const rig = buildVehicleMesh(spec, shadowTex, isSoftwareGl);
-  shareShapes(rig.group);
-  return rig;
+  let moulds = vehicleMoulds.get(shadowTex);
+  if (!moulds) vehicleMoulds.set(shadowTex, (moulds = new Map()));
+  const key = `${isSoftwareGl}${JSON.stringify(spec)}`;
+  let mould = moulds.get(key);
+  if (!mould) {
+    mould = buildVehicleMesh(spec, shadowTex, isSoftwareGl);
+    shareShapes(mould.group);
+    moulds.set(key, mould);
+  }
+  return copyRig(mould);
+}
+
+/** The same vehicle again: shapes are shared, paint and lights are its own. */
+function copyRig(rig: VehicleRig): VehicleRig {
+  const group = rig.group.clone(true);
+  const twin = new Map<THREE.Object3D, THREE.Object3D>();
+  const pair = (a: THREE.Object3D, b: THREE.Object3D) => {
+    twin.set(a, b);
+    for (let i = 0; i < a.children.length; i++) pair(a.children[i], b.children[i]);
+  };
+  pair(rig.group, group);
+  const mats = new Map<THREE.Material, THREE.Material>();
+  const own = (m: THREE.Material): THREE.Material => {
+    if (m === beamMat) return m;
+    let c = mats.get(m);
+    if (!c) {
+      c = m.clone();
+      if (Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) {
+        c.onBeforeCompile = m.onBeforeCompile;
+        c.customProgramCacheKey = m.customProgramCacheKey;
+      }
+      const tones = m.userData.tones as number[] | undefined;
+      if (tones) (c as THREE.MeshStandardMaterial).color.setHex(tones[Math.floor(Math.random() * tones.length)]);
+      mats.set(m, c);
+    }
+    return c;
+  };
+  group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.material) return;
+    m.material = Array.isArray(m.material) ? m.material.map(own) : own(m.material);
+  });
+  const of = <T extends THREE.Object3D | undefined>(o: T): T => (o ? (twin.get(o) as T) : o);
+  return {
+    ...rig,
+    group,
+    wheels: rig.wheels.map(of),
+    frontSteerPivots: rig.frontSteerPivots.map(of),
+    headlightMeshes: rig.headlightMeshes.map(of),
+    headlightBeam: of(rig.headlightBeam),
+    taillightMat: own(rig.taillightMat) as THREE.MeshStandardMaterial,
+    paintMat: own(rig.paintMat) as THREE.MeshPhysicalMaterial,
+    sirenRed: of(rig.sirenRed),
+    sirenBlue: of(rig.sirenBlue),
+    driverHead: of(rig.driverHead),
+    chassisGroup: of(rig.chassisGroup),
+    targetMarker: of(rig.targetMarker),
+    lockMarker: of(rig.lockMarker),
+    propeller: of(rig.propeller),
+    flameCone: of(rig.flameCone),
+    gear: of(rig.gear),
+    legs: rig.legs?.map(of),
+  };
 }
 
 function buildVehicleMesh(
@@ -519,14 +582,17 @@ function buildVehicleMesh(
   const driverHead = new THREE.Group();
   const driverSkinTones = [0x3b2219, 0x5c3a24, 0x7d4a2b, 0xa0673f, 0xc68642, 0xe0ac69, 0xf1c27d, 0xffdbac];
   const driverSkin = new THREE.MeshStandardMaterial({
-    color: driverSkinTones[Math.floor(Math.random() * driverSkinTones.length)],
+    color: driverSkinTones[0],
     roughness: 0.6,
   });
+  driverSkin.userData.tones = driverSkinTones;
   const driverShirt = new THREE.MeshStandardMaterial({
-    color: spec.isPolice ? 0x1e3a8a : [0xf5f5f4, 0x1e3a8a, 0x6b7280, 0x111827, 0x7f1d1d, 0x93c5fd][Math.floor(Math.random() * 6)],
+    color: 0x1e3a8a,
     roughness: 0.75,
   });
-  const driverHair = new THREE.MeshStandardMaterial({ color: [0x0b0b0b, 0x2b1a10, 0x4a2f1b, 0x9ca3af][Math.floor(Math.random() * 4)], roughness: 0.8 });
+  if (!spec.isPolice) driverShirt.userData.tones = [0xf5f5f4, 0x1e3a8a, 0x6b7280, 0x111827, 0x7f1d1d, 0x93c5fd];
+  const driverHair = new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.8 });
+  driverHair.userData.tones = [0x0b0b0b, 0x2b1a10, 0x4a2f1b, 0x9ca3af];
   const dTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.48, 10), driverShirt);
   dTorso.scale.set(1, 1, 0.62);
   dTorso.position.y = 0.06;

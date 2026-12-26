@@ -194,13 +194,18 @@ export default function App() {
   }, [steerStyle, controlSize]);
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
   const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
-  const [bootLoading, setBootLoading] = useState<boolean>(!autostart);
+  const [bootLoading, setBootLoading] = useState<boolean>(true);
+  const [bootProgress, setBootProgress] = useState(0);
+  const [bootError, setBootError] = useState<unknown>(null);
+  // shown by the Safety screen, like any other failure to draw
+  if (bootError) throw bootError;
   const [transitionLoader, setTransitionLoader] = useState<{
     title: string;
     subtitle: string;
     backdrop: LoaderBackdropKind;
   } | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
+  const transitionTurn = useRef(0);
   const [viewportRect, setViewportRect] = useState<{ top: number; height: number; width: number }>(() => {
     if (typeof window === 'undefined') return { top: 0, height: 800, width: 1280 };
     const vv = window.visualViewport;
@@ -240,12 +245,6 @@ export default function App() {
     window.addEventListener('pointerdown', goLandscape, { once: true });
     return () => window.removeEventListener('pointerdown', goLandscape);
   }, [isAutoTouch]);
-
-  useEffect(() => {
-    if (!bootLoading) return;
-    const t = window.setTimeout(() => setBootLoading(false), 1100);
-    return () => window.clearTimeout(t);
-  }, [bootLoading]);
 
   useEffect(() => {
     return () => {
@@ -318,14 +317,25 @@ export default function App() {
       (nextPhase) => setPhase(nextPhase),
       autostart ? 'playing' : 'title',
     );
-    engineRef.current = engine;
-    // The phone closed the page in the middle of a game: carry on from there, paused
-    const resume = autostart ? null : takeResume();
-    if (resume) {
-      setSelectedCharacter(resume.characterId as CharacterId);
-      engine.resumeAfterCrash(resume);
-    }
-    if (import.meta.env.DEV) (window as unknown as { __engine?: GhanaWorldEngine }).__engine = engine;
+    let shown = 0;
+    void engine
+      .start((done) => {
+        const pct = Math.floor(done * 100);
+        if (pct !== shown) setBootProgress((shown = pct));
+      })
+      .then((ready) => {
+        if (!ready) return;
+        engineRef.current = engine;
+        // The phone closed the page in the middle of a game: carry on from there, paused
+        const resume = autostart ? null : takeResume();
+        if (resume) {
+          setSelectedCharacter(resume.characterId as CharacterId);
+          engine.resumeAfterCrash(resume);
+        }
+        if (import.meta.env.DEV) (window as unknown as { __engine?: GhanaWorldEngine }).__engine = engine;
+        setBootLoading(false);
+      })
+      .catch((e) => setBootError(e));
 
     return () => {
       engine.dispose();
@@ -337,17 +347,24 @@ export default function App() {
   const runWithTransitionLoader = (
     meta: { title: string; subtitle: string; backdrop: LoaderBackdropKind },
     action: () => void,
+    prepare?: () => Promise<void> | undefined,
   ) => {
     for (const id of transitionTimersRef.current) clearTimeout(id);
     transitionTimersRef.current = [];
     setTransitionLoader(meta);
-    const execId = window.setTimeout(() => {
-      action();
-    }, 180);
-    const clearId = window.setTimeout(() => {
-      setTransitionLoader(null);
-    }, 680);
-    transitionTimersRef.current = [execId, clearId];
+    const turn = ++transitionTurn.current;
+    // let the loading screen appear, put the new place up behind it, then go there
+    const execId = window.setTimeout(async () => {
+      try {
+        await prepare?.();
+      } finally {
+        if (turn === transitionTurn.current) {
+          action();
+          transitionTimersRef.current = [window.setTimeout(() => setTransitionLoader(null), 260)];
+        }
+      }
+    }, 60);
+    transitionTimersRef.current = [execId];
   };
 
   const handleStartCharacter = (charId: CharacterId) => {
@@ -360,6 +377,7 @@ export default function App() {
         backdrop: 'splash',
       },
       () => engineRef.current?.selectCharacter(charId, true),
+      () => engineRef.current?.prepareCharacter(charId),
     );
   };
 
@@ -374,6 +392,7 @@ export default function App() {
           backdrop: 'splash',
         },
         () => engineRef.current?.selectCharacter(charId, true),
+      () => engineRef.current?.prepareCharacter(charId),
       );
       return;
     }
@@ -431,8 +450,17 @@ export default function App() {
         backdrop: 'city',
       },
       () => engineRef.current?.fastTravelToCity(cityId),
+      () => engineRef.current?.prepareCity(cityId),
     );
   };
+
+  /** On to a mission, with its corner of the world put up behind the loading screen. */
+  const goToLevel = (lvl: number, begin: () => void) =>
+    runWithTransitionLoader(
+      { title: getCampaignMission(lvl).title, subtitle: getCampaignMission(lvl).brief, backdrop: 'police' },
+      begin,
+      () => engineRef.current?.prepareLevel(lvl),
+    );
 
   const handleTogglePause = () => {
     engineRef.current?.setPhase(phase === 'paused' ? 'playing' : 'paused');
@@ -493,7 +521,7 @@ export default function App() {
       {/* Isolated WebGL Viewport Container */}
       <div ref={canvasMountRef} data-testid="ghana-canvas-container" className="w-full h-full touch-none" />
 
-      {(phase === 'title' || phase === 'paused') && (
+      {(!bootLoading || bootProgress >= 97) && (phase === 'title' || phase === 'paused') && (
         <GameMenuHub
           mode={phase}
           hud={hud}
@@ -516,6 +544,7 @@ export default function App() {
                 setActiveTutorial(null);
                 engineRef.current?.startPoliceLevel(lvl);
               },
+              () => engineRef.current?.prepareLevel(lvl),
             );
           }}
           onStartTutorial={handleStartTutorial}
@@ -616,9 +645,9 @@ export default function App() {
       {phase === 'mission-complete' && (
         <MissionCompleteModal
           story={hud.story}
-          onNext={() => engineRef.current?.continueAfterMission(true)}
+          onNext={() => (hud.story.pendingBeat ? engineRef.current?.continueAfterMission(true) : goToLevel(hud.story.levelNumber, () => engineRef.current?.continueAfterMission(true)))}
           onExplore={() => engineRef.current?.continueAfterMission()}
-          onReplay={() => engineRef.current?.startPoliceLevel(hud.story.lastCompletedLevel)}
+          onReplay={() => goToLevel(hud.story.lastCompletedLevel, () => engineRef.current?.startPoliceLevel(hud.story.lastCompletedLevel))}
         />
       )}
 
@@ -695,6 +724,7 @@ export default function App() {
               ? 'From Accra to the Moon'
               : transitionLoader?.subtitle ?? ''
           }
+          progress={bootLoading ? bootProgress : undefined}
           backdrop={bootLoading ? 'splash' : transitionLoader?.backdrop ?? 'splash'}
         />
       )}
