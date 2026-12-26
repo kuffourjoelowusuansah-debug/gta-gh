@@ -29,6 +29,7 @@ export interface BodySurfaceUniforms {
   uSeed: { value: number };
   uBrow: { value: THREE.Color };
   uFemale: { value: number };
+  uStraight: { value: number };
 }
 
 export function makeSurfaceUniforms(m: BodyLandmarks): BodySurfaceUniforms {
@@ -43,6 +44,7 @@ export function makeSurfaceUniforms(m: BodyLandmarks): BodySurfaceUniforms {
     uSeed: { value: 0 },
     uBrow: { value: new THREE.Color(0.05, 0.04, 0.035) },
     uFemale: { value: 0 },
+    uStraight: { value: 0 },
   };
 }
 
@@ -72,6 +74,7 @@ uniform vec3 uPat2;
 uniform float uSeed;
 uniform vec3 uBrow;
 uniform float uFemale;
+uniform float uStraight;
 float bodyH = 0.0;
 float bodyRough = 0.6;
 
@@ -181,8 +184,8 @@ const FRAG_SURFACE = /* glsl */ `
         bodyH += jaw * dots * uBeard * 0.4;
       }
     }
-  } else if (cls == 1 || (cls == 2 && vRough > 0.7)) {
-    // ---- knitted top (and long sleeves)
+  } else if (cls == 1 || cls == 2 || cls == 8) {
+    // ---- knitted top, the shirt under a jacket, hats and scarves
     float knit = (sin(P.y * 1400.0) * 0.5 + 0.5) * bAA(1400.0, fw);
     float rib = (sin((P.x + P.z) * 900.0) * 0.5 + 0.5) * bAA(900.0, fw);
     float creases = bFbm(P * vec3(7.0, 16.0, 7.0) + uSeed);
@@ -191,7 +194,9 @@ const FRAG_SURFACE = /* glsl */ `
     bodyH = knit * 0.25 + rib * 0.15 + creases * (0.9 + bunch * 0.9);
     col *= 0.9 + creases * 0.18 + knit * 0.04;
     vec3 alt = uPat2;
-    if (uPattern > 0.5 && uPattern < 1.5) {
+    if (cls != 1) {
+      // plain cloth
+    } else if (uPattern > 0.5 && uPattern < 1.5) {
       // horizontal stripes
       col = mix(col, alt * (0.9 + creases * 0.18), step(0.55, fract(P.y * 11.0)));
     } else if (uPattern > 1.5 && uPattern < 2.5) {
@@ -240,9 +245,11 @@ const FRAG_SURFACE = /* glsl */ `
     float laces = step(0.6, fract(P.z * 70.0)) * bAA(70.0, fw);
     col = mix(col, vec3(0.95), top * laces * 0.8);
   } else if (cls == 5) {
-    // ---- hair: tight coils with strand variation
-    float coil = bNoise(P * 900.0) * bAA(900.0, fw);
-    float clump = bNoise(P * 160.0 + uSeed);
+    // ---- hair: tight coils, or long fine strands
+    vec3 fine = uStraight > 0.5 ? vec3(900.0, 45.0, 900.0) : vec3(900.0);
+    vec3 lock_ = uStraight > 0.5 ? vec3(170.0, 14.0, 170.0) : vec3(160.0);
+    float coil = bNoise(P * fine) * bAA(900.0, fw);
+    float clump = bNoise(P * lock_ + uSeed);
     col *= 0.7 + clump * 0.45 + coil * 0.15;
     bodyH = coil * 0.6 + clump * 0.5;
   } else if (cls == 6) {

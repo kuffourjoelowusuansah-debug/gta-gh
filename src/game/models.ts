@@ -1008,6 +1008,12 @@ export interface CharacterLook {
   longSleeves?: boolean;
   hasBeard?: boolean;
   eyeColor?: number;
+  /** Which person of the crowd: the same number always gives the same one. */
+  seed?: number;
+  culture?: string;
+  role?: 'civilian' | 'uniform' | 'tough';
+  /** One particular person, by the id in scripts/build-human-models.mjs. */
+  body?: string;
   /** Mesh detail for the realistic body: 'hi' for leads, 'lo' for crowds. */
   detail?: 'hi' | 'lo';
 }
@@ -1643,9 +1649,11 @@ export function createCharacterMesh(
     attachRealisticBody(rig, {
       female,
       detail: look.detail ?? 'lo',
-      longSleeves: look.longSleeves ?? true,
       shoeColor: look.shoeColor,
-      height: (look.height ?? 1) / (female ? 0.95 : 1),
+      body: look.body,
+      seed: look.seed,
+      culture: look.culture,
+      role: look.role ?? 'tough',
       skip: () => alienRigs.has(rig),
     });
   });

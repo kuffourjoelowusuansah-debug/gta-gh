@@ -3,12 +3,7 @@
 
 import type { CityCulture } from './earthGeo';
 import type { CharacterLook, HairStyle } from './models';
-
-/** Natural human skin tones, darkest to lightest. */
-export const SKIN_TONES = [
-  0x3b2219, 0x4a2c1d, 0x5c3a24, 0x6f4329, 0x7d4a2b, 0x8d5524, 0xa0673f, 0xb57b4f, 0xc68642, 0xd8a47f, 0xe0ac69, 0xeac09a,
-  0xf1c27d, 0xf3d1b8, 0xffdbac,
-];
+import { SKIN_TONES } from './skinTones';
 
 const HAIR_DARK = [0x0b0b0b, 0x16110d, 0x2b1a10, 0x3b2614];
 const HAIR_ANY = [0x0b0b0b, 0x2b1a10, 0x4a2f1b, 0x7a5230, 0xa6814f, 0xc8a165, 0x7c2d12];
@@ -17,7 +12,6 @@ const HAIR_GREY = [0x6b7280, 0x9ca3af, 0xd1d5db];
 const TOPS_WARM = [0xf5f5f4, 0x93c5fd, 0x1e3a8a, 0x6b7280, 0x111827, 0x556b2f, 0x7f1d1d, 0xd6c7a1, 0xca8a04, 0x0f766e, 0xf9a8d4, 0xb91c1c, 0xfde68a, 0x059669, 0xea580c];
 const TOPS_COOL = [0x1f2937, 0x374151, 0x111827, 0x3f3f46, 0x1e3a8a, 0x78350f, 0x4b5563, 0x7f1d1d, 0x14532d, 0x9ca3af, 0xd6c7a1];
 const BOTTOMS = [0x1e3a5f, 0x2b4a6f, 0x22344d, 0x111111, 0xa89270, 0x4b5563, 0x5b4636, 0xd6c7a1, 0x1f2937];
-const SKIRTS = [0x1f2937, 0x7f1d1d, 0x1e3a8a, 0xca8a04, 0x0f766e, 0x6b21a8, 0xd6c7a1, 0xb45309];
 const SHOES = [0x111111, 0x2b211b, 0x4a3426, 0xf5f5f4, 0x6b7280, 0x7c2d12, 0x1e3a8a];
 const EYES = [0x2b1a10, 0x2b1a10, 0x3b2614, 0x4a3426, 0x3f6212, 0x1e40af, 0x6b7280];
 
@@ -99,11 +93,14 @@ export function randomPerson(seed: number, culture: CityCulture = 'west-africa')
 
   return {
     shirt: pick(rng, cool ? TOPS_COOL : TOPS_WARM),
-    pants: skirt ? pick(rng, SKIRTS) : pick(rng, BOTTOMS),
+    pants: pick(rng, BOTTOMS),
     skin,
     hair,
     sunglasses: !cool && rng() < 0.14,
     look: {
+      seed: rng(),
+      culture,
+      role: 'civilian',
       female,
       height,
       build,

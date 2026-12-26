@@ -168,7 +168,8 @@ import {
 } from './spaceFlight';
 import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './spaceFlight';
 import type { CityCulture } from './earthGeo';
-import { mulberry32, pickHairColor, pickSkinTone, randomPerson } from './people';
+import { mulberry32, randomPerson } from './people';
+import { changeBody } from './humanModels';
 import { SPEECH_LINES, applyGesture, createSpeechBubble, pickLine, setBubbleText, setSpeechCulture, tickBubble } from './pedSocial';
 import { clearProgress, isLevelUnlocked, loadProgress, medalFor, recordLevelPass, clearResume, saveProgress, saveResume, type ResumePoint, type SavedProgress } from './progress';
 import { getCampaignMission, parTime, stepTarget } from './campaign';
@@ -3965,14 +3966,16 @@ export class GhanaWorldEngine {
       const col = resolveCircleRectCollisions(rawX, rawZ, 0.5, this.buildings, this.props, this.spatialIndex);
 
       const shirt = isBoss ? 0x991b1b : palette[i % palette.length];
+      const thug = randomPerson(Math.floor(Math.random() * 1e6), nearestCityCulture(cx, cz));
       const rig = createCharacterMesh(
         this.textures.contactShadowMap,
         shirt,
         0x090d16,
-        i % 2 === 0 ? 0x5d3720 : 0x7a482b,
-        0x111827,
+        thug.skin,
+        thug.hair,
         true,
         isBoss ? 0xfacc15 : 0xf43f5e,
+        { seed: thug.look.seed, shoeColor: thug.look.shoeColor, female: !isBoss && Boolean(thug.look.female) && i % 3 === 1, role: 'tough' },
       );
       if (isBoss) {
         // Crime bosses dress local: kente & crown only in West Africa, a dark tunic elsewhere
@@ -4283,12 +4286,12 @@ export class GhanaWorldEngine {
       const rig = createCharacterMesh(
         this.textures.contactShadowMap,
         cfg.shirt,
-        uniformed ? cfg.pants : person.look.skirt ? person.pants : cfg.pants,
+        cfg.pants,
         person.skin,
         person.hair,
         uniformed || person.sunglasses,
         cfg.personality === 'trader' ? 0xfacc15 : cfg.shirt,
-        uniformed ? { ...person.look, skirt: false, hairStyle: 'buzz', shoeColor: 0x111111, longSleeves: true } : person.look,
+        uniformed ? { ...person.look, skirt: false, role: 'uniform', shoeColor: 0x111111 } : person.look,
       );
       const isArmored = cfg.personality === 'enforcer' || cfg.personality === 'police';
       rig.armorVest.visible = isArmored;
@@ -5471,15 +5474,12 @@ export class GhanaWorldEngine {
     const culture: CityCulture = nearestCityCulture(x, z);
     if (this.ambientPedCulture.get(p.id) === culture) return;
     this.ambientPedCulture.set(p.id, culture);
-    const rng = mulberry32((p.id + 1) * 7919 + culture.length * 104729);
     const person = randomPerson(p.id * 31 + culture.length, culture);
-    const skin = pickSkinTone(rng, culture);
-    p.rig.skinMat.color.setHex(skin);
-    const lips = p.rig.headGroup.getObjectByName('lips') as THREE.Mesh | undefined;
-    if (lips) (lips.material as THREE.MeshStandardMaterial).color.setHex(skin).lerp(new THREE.Color(0x7f1d1d), 0.35);
-    p.rig.hairMat.color.setHex(pickHairColor(rng, skin, rng() < 0.15));
+    p.rig.skinMat.color.setHex(person.skin);
+    p.rig.hairMat.color.setHex(person.hair);
     p.rig.shirtMat.color.setHex(person.shirt);
     p.rig.pantsMat.color.setHex(person.pants);
+    changeBody(p.rig, { ...person.look, female: Boolean(person.look.female), detail: 'lo' });
   }
 
   private spawnVehicleDriverPed(v: VehicleState) {
@@ -5521,14 +5521,16 @@ export class GhanaWorldEngine {
           : v.spec.kind === 'trotro'
             ? 0xdc2626
             : 0x0ea5e9;
+    const driver = randomPerson([...v.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7), nearestCityCulture(col.x, col.z));
     const rig = createCharacterMesh(
       this.textures.contactShadowMap,
       shirt,
       0x111827,
-      0x6f4329,
-      0x111827,
+      driver.skin,
+      driver.hair,
       v.driverPersonality === 'police',
       0xf59e0b,
+      { ...driver.look, height: 1, role: v.driverPersonality === 'police' ? 'uniform' : driver.look.role },
     );
     rig.setWeapon(wep);
     rig.armorVest.visible = v.driverPersonality === 'police';
@@ -5652,6 +5654,23 @@ export class GhanaWorldEngine {
   }
 
   /** What your shoes land on here. */
+  /** Tarmac and paving are laid a few centimetres above the ground; without this, shoes sink into the road. */
+  private pavingLift = new WeakMap<object, { x: number; z: number; to: number; y: number }>();
+  private standOnPaving(who: object, x: number, z: number): number {
+    if (this.realm !== 'earth') return 0;
+    let l = this.pavingLift.get(who);
+    if (!l) this.pavingLift.set(who, (l = { x: Infinity, z: 0, to: 0, y: -1 }));
+    if (Math.abs(l.x - x) + Math.abs(l.z - z) > 0.25) {
+      if (Math.abs(l.x - x) + Math.abs(l.z - z) > 5) l.y = -1;
+      l.x = x;
+      l.z = z;
+      const edge = distanceToNearestRoadEdge(x, z);
+      l.to = edge <= 0 ? 0.095 : edge < 2.4 ? 0.03 : 0;
+    }
+    l.y = l.y < 0 ? l.to : l.y + (l.to - l.y) * 0.25;
+    return l.y;
+  }
+
   private stepGroundAt(x: number, z: number): StepGround {
     if (this.activeInterior || this.realm === 'iss') return 'wood';
     if (this.realm === 'moon') return 'sand';
@@ -11304,7 +11323,7 @@ export class GhanaWorldEngine {
           continue;
         }
         ped.rig.group.rotation.x = 0;
-        ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + (this.realm === 'iss' ? 0.32 + Math.sin(this.elapsedSec * 0.5 + ped.id) * 0.08 : 0), ped.z);
+        ped.rig.group.position.set(ped.x, this.activeGroundY(ped.x, ped.z) + (this.realm === 'iss' ? 0.32 + Math.sin(this.elapsedSec * 0.5 + ped.id) * 0.08 : distSq < 60 * 60 ? this.standOnPaving(ped, ped.x, ped.z) : 0), ped.z);
         ped.rig.group.rotation.y = ped.heading;
 
         const isMissionTarget = ped.missionLevel === this.missionState.levelNumber;
@@ -11488,6 +11507,7 @@ export class GhanaWorldEngine {
     // The old box-shaped vest doesn't fit the realistic body; armour is shown in the HUD instead
     this.playerRig.armorVest.visible = false;
     this.playerRig.group.position.set(this.player.x, this.player.y, this.player.z);
+    if (Math.abs(this.player.y - this.activeGroundY(this.player.x, this.player.z)) < 0.05) this.playerRig.group.position.y += this.standOnPaving(this.player, this.player.x, this.player.z);
     this.playerRig.group.rotation.set(0, this.player.heading, 0);
     const invXZ = 1 / Math.sqrt(this.player.squashY);
     this.playerRig.group.scale.set(invXZ, this.player.squashY, invXZ);

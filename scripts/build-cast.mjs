@@ -1,5 +1,6 @@
 // Pictures of the people who talk in the story, taken of the game's own characters.
-// Start the dev server (npx vite --port 3000), then: node scripts/build-cast.mjs
+// Run scripts/build-human-models.mjs once (it leaves detailed copies in the cache), start the dev
+// server (npx vite --port 3000), then: node scripts/build-cast.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -47,20 +48,26 @@ const CAST = {
 
 // what they wear on their heads or faces
 const EXTRAS = {
-  kojo: 'cap:27445e', esi: 'wrap:ffc928', owusu: 'glasses:111111', maya: 'headset:20262b', crane: 'none', 'Ranger Achieng': 'hat:5a5a30',
-  'Mr. Rao': 'glasses:3a2a1a', 'Village head Sari': 'scarf:f3e3b0', 'Professor Lin': 'glasses:222222', 'Il Toro': 'bald', 'The Bombmaker': 'goggles:8a5a2a', 'The Launch Director': 'glasses:9aa3ad',
-  'Engineer Reyes': 'hard:f5f5f4', 'Guide Iara': 'band:e2553a', 'The Colonel': 'beret:7a1420', 'Rei do Morro': 'shades', 'Commander Sato': 'headset:e8edf0', 'The Gang Leader': 'bald shades',
-  Silas: 'bald shades', Nadia: 'band:f5f5f4', Tomas: 'cap:2a3b2a', Amara: 'wrap:7f1d1d', Farah: 'scarf:8b2f45', Ingrid: 'beanie:27445e', Sunil: 'glasses:222222', Yusuf: 'kufi:f5f5f4', Claire: 'glasses:7a1420',
-  Anton: 'beanie:33383d', Lee: 'cap:b91c1c', Rosa: 'glasses:0b3b37', Haruka: 'none', Mateo: 'capback:1e3a8a', 'Elder of Xenon': 'alien',
+  kojo: 'cap:27445e', maya: 'headset:20262b', 'Ranger Achieng': 'hat:5a5a30', 'Mr. Rao': 'glasses:3a2a1a', 'The Bombmaker': 'goggles:8a5a2a', 'The Launch Director': 'glasses:9aa3ad',
+  'Engineer Reyes': 'hard:f5f5f4', 'Guide Iara': 'band:e2553a', 'The Colonel': 'beret:7a1420', 'Rei do Morro': 'shades', 'Commander Sato': 'headset:e8edf0', 'The Gang Leader': 'shades', Silas: 'shades', 'Elder of Xenon': 'alien',
+};
+// whose body each of them has (see scripts/build-human-models.mjs), and a number that picks scarf and shirt colours
+const BODY = {
+  kwame: ['kwame', 0], abena: ['abena', 0], kojo: ['m-stocky', 0.2], esi: ['f-wrap', 0.31], owusu: ['f-office', 0.4], maya: ['f-pony', 0.52], crane: ['m-silver', 0.61], Silas: ['m-bald', 0.1],
+  'Ranger Achieng': ['f-crop', 0.2], 'Mr. Rao': ['m-silver', 0.35], 'Village head Sari': ['f-hijab', 0.44], Haruka: ['f-bob', 0.5], 'Professor Lin': ['m-grandad', 0.6], 'Il Toro': ['m-bald', 0.7],
+  'The Bombmaker': ['m-swept', 0.8], 'The Launch Director': ['m-bear', 0.9], 'Engineer Reyes': ['f-pony', 0.15], 'Guide Iara': ['f-long', 0.25], 'The Colonel': ['m-stocky', 0.33], 'Rei do Morro': ['m-twists', 0.45],
+  'Commander Sato': ['f-granny', 0.55], 'The Gang Leader': ['m-bald', 0.65], Nadia: ['f-braids', 0.75], Tomas: ['m-wavy', 0.85], Amara: ['f-afro', 0.95], Lee: ['m-fringe', 0.12], Farah: ['f-hijab', 0.62], Mateo: ['m-cap', 0.32],
+  Ingrid: ['f-waves', 0.42], Sunil: ['m-wavy', 0.57], Rosa: ['f-curvy', 0.66], Yusuf: ['m-elder', 0.77], Claire: ['f-silver', 0.88], 'Elder of Xenon': ['m-bald', 0.99], Anton: ['m-beanie', 0.22],
 };
 const only = process.argv.slice(2);
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage();
 p.on('pageerror', (e) => console.log(String(e).slice(0, 300)));
 await p.route('**/cast.html', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+await p.route('**/models/people.bin', (r) => r.fulfill({ path: 'node_modules/.cache/makehuman/people-hi.bin' }));
 await p.goto('http://127.0.0.1:3000/cast.html');
 const list = Object.entries(CAST).filter(([id]) => !only.length || only.includes(id));
-const out = await p.evaluate(async ([list, EXTRAS]) => {
+const out = await p.evaluate(async ([list, EXTRAS, BODY]) => {
   const [THREE, models, human] = await Promise.all([import('/node_modules/.vite/deps/three.js'), import('/src/game/models.ts'), import('/src/game/humanModels.ts')]);
   await human.loadHumanModels();
   const surf = await import('/src/game/bodyShader.ts');
@@ -76,7 +83,7 @@ const out = await p.evaluate(async ([list, EXTRAS]) => {
   c.imageSmoothingQuality = 'high';
   const blank = new THREE.CanvasTexture(document.createElement('canvas'));
   const done = {};
-  for (const [id, [female, skin, hair, style, top, accent, beard, shades, build, back]] of list) {
+  for (const [id, [female, skin, hair, , top, accent, beard, shades, , back]] of list) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(back);
     scene.add(new THREE.HemisphereLight(0xe8f1ff, 0x5a4636, 1.25));
@@ -85,15 +92,12 @@ const out = await p.evaluate(async ([list, EXTRAS]) => {
     const rim = new THREE.DirectionalLight(0xbfe0ff, 2.2);
     rim.position.set(-2.2, 2.4, -2);
     scene.add(key, rim);
-    const rig = models.createCharacterMesh(blank, top, 0x1f2937, skin, hair, Boolean(shades), accent, { female, hairStyle: style, build, longSleeves: true, hasBeard: Boolean(beard), detail: 'hi', height: 1 });
+    const rig = models.createCharacterMesh(blank, top, 0x1f2937, skin, hair, Boolean(shades), accent, { female, hasBeard: Boolean(beard), detail: 'hi', height: 1, body: BODY[id][0], seed: BODY[id][1] });
     rig.setWeapon('fists');
     scene.add(rig.group);
     rig.headGroup.rotation.set(0.02, -0.12, 0.03);
     rig.torso.rotation.y = 0.28;
     await new Promise((f) => setTimeout(f, 30));
-    // everybody has their own head
-    let seed = [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
-    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
     const extras = EXTRAS[id] ?? '';
     const alien = extras === 'alien';
     let mesh = null;
@@ -108,18 +112,16 @@ const out = await p.evaluate(async ([list, EXTRAS]) => {
     const cls = mesh.geometry.attributes.bodyClass;
     let hy = 0;
     mesh.skeleton.bones.forEach((o) => { if (o.name === 'head') { let q = o; hy = 0; while (q && q.isBone) { hy += q.position.y; q = q.parent; } } });
-    const sx = alien ? 1.1 : 1 + rnd() * 0.06 + (build - 1) * 0.55;
-    const sy = alien ? 1.22 : 1 + rnd() * 0.05;
-    const jaw = alien ? -0.28 : rnd() * 0.09 + (female ? -0.03 : 0.04) + (build - 1) * 0.4;
-    const bald = /bald|alien|scarf/.test(extras);
-    const cropped = female && (style === 'short' || style === 'buzz' || style === 'bun' || style === 'afro');
+    const sx = alien ? 1.1 : 1;
+    const sy = alien ? 1.22 : 1;
+    const jaw = alien ? -0.28 : 0;
     const box = new THREE.Box3();
     const v = new THREE.Vector3();
     const chin = hy + 0.01;
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       const hair = Math.round(cls.getX(i)) === 5;
-      if (hair && (bald || (cropped && v.y < chin + 0.035))) {
+      if (hair && alien) {
         // tucked out of sight inside the neck
         pos.setXYZ(i, 0, hy - 0.02, 0);
         continue;
@@ -133,6 +135,7 @@ const out = await p.evaluate(async ([list, EXTRAS]) => {
       if (v.y > chin && !hair) box.expandByPoint(v);
     }
     mesh.geometry.computeVertexNormals();
+    if (/cap|hat|hard|beret/.test(extras)) for (let i = 0; i < pos.count; i++) if (Math.round(cls.getX(i)) === 5) box.max.y = Math.max(box.max.y, pos.getY(i));
     box.min.multiplyScalar(mesh.scale.x);
     box.max.multiplyScalar(mesh.scale.x);
     const gear = new THREE.Group();
@@ -197,10 +200,6 @@ const out = await p.evaluate(async ([list, EXTRAS]) => {
         for (const q of [-1, 1]) { const eye = add(new THREE.SphereGeometry(1, 28, 20), m, q * 0.036, -0.034, half.z * 0.86); eye.scale.set(0.027, 0.018, 0.016); eye.rotation.z = q * 0.4; }
       }
     }
-    if (style === 'bun' || style === 'afro') {
-      const q = add(new THREE.SphereGeometry(1, 24, 18), mat(hair, 0.95), 0, half.y * (style === 'bun' ? 0.75 : 0.3), style === 'bun' ? -0.1 : -0.03);
-      q.scale.setScalar(style === 'bun' ? 0.045 : 0.112);
-    }
     const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
     cam.fov = alien ? 18.5 : 16;
     cam.updateProjectionMatrix();
@@ -212,7 +211,7 @@ const out = await p.evaluate(async ([list, EXTRAS]) => {
     rig.group.removeFromParent();
   }
   return done;
-}, [list, EXTRAS]);
+}, [list, EXTRAS, BODY]);
 mkdirSync('src/assets/cast', { recursive: true });
 let total = 0;
 for (const [id, url] of Object.entries(out)) {

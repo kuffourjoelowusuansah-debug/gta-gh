@@ -3,58 +3,82 @@ import type { CharacterRig } from './models';
 import { BUTT_POINTS, GRIP_POINTS, SUPPORT_POINTS } from './weaponModels';
 import { kenteRegionOn, makeSurfaceUniforms, patchBodyShader, patternForColor } from './bodyShader';
 import { ownsBones } from './perf';
+import { SKIN_TONES } from './skinTones';
 import type { BodyLandmarks } from './bodyShader';
 
 /**
- * Realistic skinned human bodies built from the MakeHuman base mesh (CC0) by
- * scripts/build-human-models.mjs.
+ * Realistic skinned people built from the MakeHuman base mesh (CC0) by
+ * scripts/build-human-models.mjs: different men and women, each with their own face, age, build,
+ * hair and clothes.
  *
- * File layout (little endian): u32 header length, JSON header, then 4-byte aligned arrays:
- * position f32×3, colour u8×3, joints u8×4, weights u8×4 (normalised) and, per LOD and per
- * clothing class, a u16 index list.
+ * people.bin (little endian): u32 count, one u32 byte length per person, then the people. Each is
+ * u32 header length, JSON header, then 4-byte aligned arrays: position i16×3 (tenths of a
+ * millimetre), colour u8×3, joints u8×4, weights u8×4 (normalised) and, per LOD and per class, a
+ * u16 index list. A person is only unpacked when somebody first wears that body.
  *
  * The game still animates its jointed rig (hips, torso, head, legs, arms). A body attached
  * here hides the rig's block meshes and copies those joint rotations onto its skeleton every
  * time it is drawn, so walking, aiming, swimming, melee and death poses all carry over.
  */
 
-type Gender = 'male' | 'female';
 type Detail = 'hi' | 'lo';
+interface Span {
+  offset: number;
+  length: number;
+}
 
 interface Header {
-  version: number;
-  gender: Gender;
+  id: string;
+  /** One of the two playable characters. */
+  lead: boolean;
+  gender: 'male' | 'female';
   height: number;
+  /** 0 young adult .. 1 old. */
+  age: number;
+  beard: number;
+  grey: boolean;
+  straight: boolean;
+  gear: 'cap' | 'beanie' | 'kufi' | 'wrap' | 'hijab' | 'headcloth' | null;
+  top: string;
+  bottom: string;
+  /** Which skin tones suit this person (positions in SKIN_TONES), and where they live if not everywhere. */
+  skin: [number, number];
+  only: string[] | null;
   classes: string[];
   vertexCount: number;
   bones: Array<{ name: string; parent: number; head: [number, number, number] }>;
-  position: { offset: number; length: number };
-  color: { offset: number; length: number };
-  joints: { offset: number; length: number };
-  weights: { offset: number; length: number };
-  lods: Record<Detail, Array<{ offset: number; length: number }>>;
+  position: Span;
+  color: Span;
+  joints: Span;
+  weights: Span;
+  lods: Partial<Record<Detail, Span[]>>;
 }
 
 interface Template {
   header: Header;
-  geometry: Record<Detail, THREE.BufferGeometry>;
-  /** Classes present in each LOD's groups, in group order. */
-  groupClasses: Record<Detail, string[]>;
-  marks: BodyLandmarks;
+  buf: ArrayBuffer;
+  /** Where this person's arrays start in the file. */
+  data: number;
+  unpacked?: { geometry: Record<Detail, THREE.BufferGeometry>; marks: BodyLandmarks };
 }
 
-const templates: Partial<Record<Gender, Template>> = {};
+let people: Template[] = [];
 let loading: Promise<void> | null = null;
 let failed = false;
-const pending: Array<{ rig: CharacterRig; opts: BodyOptions }> = [];
+const pending = new Map<CharacterRig, BodyOptions>();
 
 export interface BodyOptions {
   female: boolean;
   detail?: Detail;
-  longSleeves?: boolean;
   shoeColor?: number;
-  /** Height multiplier relative to the model's own height. */
-  height?: number;
+  /** A particular person, by id. */
+  body?: string;
+  /** Same number, same person. */
+  seed?: number;
+  /** Where they are from; decides who fits. */
+  culture?: string;
+  /** Civilians can be anybody; uniformed and tough people wear something practical. */
+  role?: 'civilian' | 'uniform' | 'tough';
   /** Checked again when the models finish loading; true skips the upgrade. */
   skip?: () => boolean;
 }
@@ -67,72 +91,69 @@ function baseUrl(): string {
   }
 }
 
-async function loadTemplate(gender: Gender): Promise<Template> {
-  const res = await fetch(`${baseUrl()}models/human-${gender}.bin`);
-  if (!res.ok) throw new Error(`human-${gender}.bin: HTTP ${res.status}`);
+async function loadPeople(): Promise<Template[]> {
+  const res = await fetch(`${baseUrl()}models/people.bin`);
+  if (!res.ok) throw new Error(`people.bin: HTTP ${res.status}`);
   const buf = await res.arrayBuffer();
   const view = new DataView(buf);
-  const hlen = view.getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hlen))) as Header;
-  const data = 4 + hlen;
-  const f32 = (e: { offset: number; length: number }) => new Float32Array(buf, data + e.offset, e.length);
-  const u8 = (e: { offset: number; length: number }) => new Uint8Array(buf, data + e.offset, e.length);
-  const u16 = (e: { offset: number; length: number }) => new Uint16Array(buf, data + e.offset, e.length);
-
-  const position = new THREE.BufferAttribute(f32(header.position), 3);
-  const color = new THREE.BufferAttribute(u8(header.color), 3, true);
-  const skinIndex = new THREE.BufferAttribute(u8(header.joints), 4);
-  const skinWeight = new THREE.BufferAttribute(u8(header.weights), 4, true);
-
-  const geometry = {} as Record<Detail, THREE.BufferGeometry>;
-  const groupClasses = {} as Record<Detail, string[]>;
-  for (const detail of ['hi', 'lo'] as Detail[]) {
-    const lists = header.lods[detail].map(u16);
-    const total = lists.reduce((a, l) => a + l.length, 0);
-    const index = new Uint16Array(total);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', position);
-    g.setAttribute('color', color);
-    g.setAttribute('skinIndex', skinIndex);
-    g.setAttribute('skinWeight', skinWeight);
-    let at = 0;
-    groupClasses[detail] = [];
-    lists.forEach((l, cls) => {
-      if (l.length === 0) return;
-      index.set(l, at);
-      g.addGroup(at, l.length, groupClasses[detail].length);
-      groupClasses[detail].push(header.classes[cls]);
-      at += l.length;
-    });
-    g.setIndex(new THREE.BufferAttribute(index, 1));
-    geometry[detail] = g;
+  const count = view.getUint32(0, true);
+  const out: Template[] = [];
+  let at = 4 + count * 4;
+  for (let i = 0; i < count; i++) {
+    const hlen = view.getUint32(at, true);
+    const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, at + 4, hlen))) as Header;
+    out.push({ header, buf, data: at + 4 + hlen });
+    at += view.getUint32(4 + i * 4, true);
   }
-  // Per-vertex clothing class so one material can tint skin, clothes and hair in one draw.
-  const cls = new Float32Array(header.vertexCount);
-  header.lods.hi.forEach((e, c) => {
-    for (const i of u16(e)) cls[i] = c;
-  });
-  header.lods.lo.forEach((e, c) => {
-    for (const i of u16(e)) cls[i] = c;
-  });
-  const clsAttr = new THREE.BufferAttribute(cls, 1);
-  geometry.hi.setAttribute('bodyClass', clsAttr);
-  geometry.lo.setAttribute('bodyClass', clsAttr);
-  // Smooth normals per LOD (each LOD references its own subset of the shared vertices).
-  geometry.hi.computeVertexNormals();
-  geometry.lo.computeVertexNormals();
-  const sphere = new THREE.Sphere(new THREE.Vector3(0, header.height * 0.5, 0), header.height * 0.75);
-  geometry.hi.boundingSphere = sphere;
-  geometry.lo.boundingSphere = sphere.clone();
+  return out;
+}
+
+function unpack(t: Template) {
+  if (t.unpacked) return t.unpacked;
+  const { header, buf, data } = t;
+  const u8 = (e: Span) => new Uint8Array(buf, data + e.offset, e.length);
+  const u16 = (e: Span) => new Uint16Array(buf, data + e.offset, e.length);
+  const packed = new Int16Array(buf, data + header.position.offset, header.position.length);
+  const posArr = new Float32Array(packed.length);
+  for (let i = 0; i < packed.length; i++) posArr[i] = packed[i] / 10000;
+
+  // Per-vertex class so one material can tint skin, clothes and hair in one draw.
+  const cls = new Uint8Array(header.vertexCount);
+  for (const lists of Object.values(header.lods)) lists!.forEach((e, c) => u16(e).forEach((i) => (cls[i] = c)));
+  const shared: Array<[string, THREE.BufferAttribute]> = [
+    ['position', new THREE.BufferAttribute(posArr, 3)],
+    ['color', new THREE.BufferAttribute(u8(header.color), 3, true)],
+    ['skinIndex', new THREE.BufferAttribute(u8(header.joints), 4)],
+    ['skinWeight', new THREE.BufferAttribute(u8(header.weights), 4, true)],
+    ['bodyClass', new THREE.BufferAttribute(cls, 1)],
+  ];
+  const make = (spans: Span[]) => {
+    const index = new Uint16Array(spans.reduce((a, e) => a + e.length, 0));
+    let at = 0;
+    for (const e of spans) {
+      index.set(u16(e), at);
+      at += e.length;
+    }
+    const g = new THREE.BufferGeometry();
+    for (const [name, attr] of shared) g.setAttribute(name, attr);
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    // Smooth normals per LOD (each LOD uses its own subset of the shared vertices).
+    g.computeVertexNormals();
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, header.height * 0.5, 0), header.height * 0.75);
+    return g;
+  };
+  const lo = make(header.lods.lo!);
+  const geometry = { lo, hi: header.lods.hi ? make(header.lods.hi) : lo };
+
   // Face and body landmarks for the procedural surface shader.
-  const posArr = position.array as ArrayLike<number>;
   const eyeL = new THREE.Vector3();
   const eyeR = new THREE.Vector3();
   let nL = 0;
   let nR = 0;
+  const v = new THREE.Vector3();
   for (let i = 0; i < header.vertexCount; i++) {
     if (cls[i] !== 6) continue;
-    const v = new THREE.Vector3(posArr[i * 3], posArr[i * 3 + 1], posArr[i * 3 + 2]);
+    v.fromArray(posArr, i * 3);
     if (v.x > 0) {
       eyeL.add(v);
       nL++;
@@ -146,10 +167,8 @@ async function loadTemplate(gender: Gender): Promise<Template> {
   const noseTip = new THREE.Vector3(0, eyeL.y - 0.04, -1);
   for (let i = 0; i < header.vertexCount; i++) {
     if (cls[i] !== 0) continue;
-    const x = posArr[i * 3];
-    const y = posArr[i * 3 + 1];
-    const z = posArr[i * 3 + 2];
-    if (Math.abs(x) < 0.015 && y < eyeL.y - 0.01 && y > eyeL.y - 0.07 && z > noseTip.z) noseTip.set(x, y, z);
+    v.fromArray(posArr, i * 3);
+    if (Math.abs(v.x) < 0.015 && v.y < eyeL.y - 0.01 && v.y > eyeL.y - 0.07 && v.z > noseTip.z) noseTip.copy(v);
   }
   const boneY = (n: string, fallback: number) => header.bones.find((b) => b.name === n)?.head[1] ?? fallback;
   const marks: BodyLandmarks = {
@@ -160,21 +179,54 @@ async function loadTemplate(gender: Gender): Promise<Template> {
     hipY: boneY('root', header.height * 0.53),
     kneeY: boneY('lowerleg01.L', header.height * 0.28),
   };
-  return { header, geometry, groupClasses, marks };
+  t.unpacked = { geometry, marks };
+  return t.unpacked;
 }
 
-/** Start loading both bodies (safe to call many times). */
+/** The person whose body suits these wishes. */
+function choose(opts: BodyOptions, skin: THREE.Color): Template | undefined {
+  if (opts.body) {
+    const named = people.find((t) => t.header.id === opts.body);
+    if (named) return named;
+  }
+  const same = people.filter((t) => (t.header.gender === 'female') === opts.female);
+  if (opts.detail === 'hi') return same.find((t) => t.header.lead);
+  const crowd = same.filter((t) => !t.header.lead);
+  let tone = 0;
+  let best = 9;
+  SKIN_TONES.forEach((hex, i) => {
+    _col.setHex(hex);
+    const d = Math.abs(_col.r - skin.r) + Math.abs(_col.g - skin.g) + Math.abs(_col.b - skin.b);
+    if (d < best) {
+      best = d;
+      tone = i;
+    }
+  });
+  const role = opts.role ?? 'civilian';
+  const fits = ({ header: h }: Template) => {
+    if (tone < h.skin[0] || tone > h.skin[1]) return false;
+    if (role === 'civilian') return !h.only || h.only.includes(opts.culture ?? '');
+    if (h.age > 0.6 || /robe|skirt/.test(h.bottom)) return false;
+    return role === 'tough' ? !h.only : !h.gear && /shirt|jacket|tee/.test(h.top) && h.bottom !== 'shorts';
+  };
+  // people who only live around here are twice as likely to be met here
+  const list = crowd.filter(fits).flatMap((t) => (t.header.only ? [t, t] : [t]));
+  const from = list.length ? list : crowd.filter((t) => !t.header.only);
+  return from[Math.floor((opts.seed ?? Math.random()) * from.length) % from.length];
+}
+
+/** Start loading the people (safe to call many times). */
 export function loadHumanModels(): Promise<void> {
   if (!loading) {
-    loading = Promise.all([loadTemplate('male'), loadTemplate('female')])
-      .then(([m, f]) => {
-        templates.male = m;
-        templates.female = f;
-        for (const p of pending.splice(0)) attachNow(p.rig, p.opts);
+    loading = loadPeople()
+      .then((list) => {
+        people = list;
+        for (const [rig, opts] of pending) attachNow(rig, opts);
+        pending.clear();
       })
       .catch((err) => {
         failed = true;
-        pending.length = 0;
+        pending.clear();
         console.warn('Realistic bodies unavailable, keeping simple rigs:', err);
       });
   }
@@ -184,14 +236,29 @@ export function loadHumanModels(): Promise<void> {
 /** Give a rig a realistic body now, or as soon as the models have loaded. */
 export function attachRealisticBody(rig: CharacterRig, opts: BodyOptions) {
   if (failed || typeof window === 'undefined' || typeof fetch === 'undefined') return;
-  if (templates.male && templates.female) attachNow(rig, opts);
+  if (people.length) attachNow(rig, opts);
   else {
-    pending.push({ rig, opts });
+    pending.set(rig, opts);
     void loadHumanModels();
   }
 }
 
+/** Turn somebody in the crowd into somebody else, e.g. when they turn up in another country. */
+export function changeBody(rig: CharacterRig, opts: BodyOptions) {
+  const body = realisticBodyOf(rig);
+  if (body) {
+    // the same person again only needs new colours, which are read from the rig every frame
+    if (choose(opts, rig.skinMat.color)?.header.id === body.id) return;
+    body.remove();
+  }
+  attachRealisticBody(rig, opts);
+}
+
 export interface RealisticBody {
+  /** Which person this is. */
+  id: string;
+  /** Take the body off again and free what it used. */
+  remove: () => void;
   mesh: THREE.SkinnedMesh;
   /** Re-hide the rig's block meshes after something toggled their visibility. */
   hideBlocks: () => void;
@@ -214,15 +281,36 @@ const _s1 = new THREE.Vector3();
 const _eul = new THREE.Euler();
 const _hsl = { h: 0, s: 0, l: 0 };
 
+const _col = new THREE.Color();
+const GREYS = [0x6b7280, 0x9ca3af, 0xd1d5db];
+const INNERS = [0xf5f5f4, 0xf5f5f4, 0x1f2937, 0x9ca3af, 0x111827, 0xd6c7a1];
+/** Hats, wraps and scarves come in the colours they are really worn in. */
+const GEAR_COLOURS: Record<string, number[]> = {
+  cap: [0x111827, 0xb91c1c, 0x1e3a8a, 0xf5f5f4, 0x14532d, 0xca8a04],
+  beanie: [0x1f2937, 0x374151, 0x7f1d1d, 0x14532d, 0xca8a04],
+  kufi: [0xf5f5f4, 0x111827, 0x7f1d1d, 0x1e3a8a, 0xd6c7a1],
+  wrap: [0xca8a04, 0xb91c1c, 0x1d4ed8, 0x0f766e, 0xc2410c, 0x6b21a8, 0xdb2777],
+  hijab: [0x1f2937, 0xd6c7a1, 0x7a8ea3, 0x7f1d1d, 0x5b6b4f, 0xc9a0a0, 0xf0ece4, 0x111111],
+  headcloth: [0xf5f5f4, 0xf5f5f4, 0xe8d9c0, 0xb4534b],
+};
+const SKIRTS = [0x1f2937, 0x7f1d1d, 0x1e3a8a, 0xca8a04, 0x0f766e, 0x6b21a8, 0xd6c7a1, 0xb45309, 0x111827, 0x4b5563];
+const ROBES = [0xf5f5f4, 0xf5f5f4, 0xe7e0d0, 0xcfc3a8, 0x8d949c];
+/** The weapon's resting turn in the hand, kept from before any body moved it. */
+const restingWeapon = new WeakMap<CharacterRig, THREE.Quaternion>();
+
 const NOTHING = new THREE.BufferGeometry();
 
 function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const existing = (rig as CharacterRig & { realBody?: RealisticBody }).realBody;
   if (existing || opts.skip?.()) return;
-  const tpl = templates[opts.female ? 'female' : 'male'];
+  const tpl = choose(opts, rig.skinMat.color);
   if (!tpl) return;
   const detail = opts.detail ?? 'lo';
   const { header } = tpl;
+  const { geometry, marks } = unpack(tpl);
+  const seed = opts.seed ?? Math.random();
+  /** A steady choice for this person. */
+  const pick = <T>(list: T[], salt: number) => list[Math.floor((seed * 7919 * salt) % list.length)];
 
   // ---- skeleton (identity rest rotations, so character space = bone space)
   const bones = header.bones.map((b) => {
@@ -238,20 +326,24 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const rootBone = bones[header.bones.findIndex((b) => b.parent < 0)];
 
   // ---- one material per body: class tints chosen per vertex in the shader (one draw call)
-  // class order matches the build script: skin, top, forearm, bottom, shoes, hair, eye, lash
-  const tints = Array.from({ length: 8 }, () => new THREE.Color(1, 1, 1));
+  // class order matches the build script: skin, top, inner, bottom, shoes, hair, eye, dark, gear
+  const tints = Array.from({ length: 9 }, () => new THREE.Color(1, 1, 1));
+  tints[2].setHex(pick(INNERS, 3));
   tints[4].setHex(opts.shoeColor ?? 0x2a211c);
   tints[7].setHex(0x0b0908);
-  const longSleeves = opts.longSleeves ?? true;
+  if (header.gear) tints[8].setHex(pick(GEAR_COLOURS[header.gear], 5));
+  const robe = header.id === 'm-thobe' ? new THREE.Color(pick(ROBES, 11)) : null;
+  const skirt = /skirt/.test(header.bottom) ? new THREE.Color(pick(SKIRTS, 17)) : null;
+  const grey = header.grey ? new THREE.Color(pick(GREYS, 13)) : null;
   // skin has a soft sheen, cotton and denim are matte, shoes and eyes are glossier
-  const roughByClass = [0.5, 0.86, longSleeves ? 0.86 : 0.5, 0.9, 0.42, 0.62, 0.12, 0.8];
+  const roughByClass = [0.5, 0.86, 0.86, 0.9, 0.42, header.straight ? 0.45 : 0.62, 0.12, 0.6, 0.86];
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.68,
     metalness: 0,
     side: THREE.DoubleSide,
   });
-  const surface = makeSurfaceUniforms(tpl.marks);
+  const surface = makeSurfaceUniforms(marks);
   if (detail === 'lo') material.defines = { BODY_LITE: '' };
   material.onBeforeCompile = (sh) => {
     sh.uniforms.uTints = { value: tints };
@@ -259,7 +351,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     sh.vertexShader = sh.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float bodyClass;\nuniform vec3 uTints[8];\nuniform float uRough[8];\nvarying vec3 vTint;\nvarying float vRough;',
+        '#include <common>\nattribute float bodyClass;\nuniform vec3 uTints[9];\nuniform float uRough[9];\nvarying vec3 vTint;\nvarying float vRough;',
       )
       .replace('#include <color_vertex>', '#include <color_vertex>\nvTint = uTints[int(bodyClass + 0.5)];\nvRough = uRough[int(bodyClass + 0.5)];');
     sh.fragmentShader = sh.fragmentShader
@@ -268,9 +360,9 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRough;');
     patchBodyShader(sh, surface);
   };
-  material.customProgramCacheKey = () => `realistic-body-v3-${detail}`;
+  material.customProgramCacheKey = () => `realistic-body-v4-${detail}`;
 
-  const mesh = new THREE.SkinnedMesh(tpl.geometry[detail], material);
+  const mesh = new THREE.SkinnedMesh(geometry[detail], material);
   mesh.name = 'realistic-body';
   mesh.castShadow = detail === 'hi';
   mesh.add(rootBone);
@@ -278,7 +370,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
 
   // Model is already life size; undo the rig's own height scaling, apply the requested one.
   const rigScale = rig.group.scale.y || 1;
-  const want = opts.height ?? 1;
+  const want = header.lead ? 1 : 0.97 + ((seed * 613) % 1) * 0.06;
   mesh.scale.setScalar(want / rigScale);
   rig.group.add(mesh);
 
@@ -421,7 +513,8 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const iWristP = idx(`wrist.${plusX}`);
   const sideMinus = Math.sign(restHead[iUpperM].x) || -1;
   const sidePlus = -sideMinus;
-  const defaultWeaponQ = rig.weaponGroup.quaternion.clone();
+  const defaultWeaponQ = restingWeapon.get(rig) ?? rig.weaponGroup.quaternion.clone();
+  restingWeapon.set(rig, defaultWeaponQ);
   const rTarget = new THREE.Vector3();
   const rAxis = new THREE.Vector3();
   const lTarget = new THREE.Vector3();
@@ -486,10 +579,10 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   let lastFrame = -1;
   let lastShirt = -1;
   // light stubble on some men; a full beard when the outfit asks for one
-  const seed = Math.random();
   surface.uSeed.value = seed * 100;
   surface.uFemale.value = opts.female ? 1 : 0;
-  if (!opts.female) surface.uBeard.value = seed < 0.55 ? 0.35 + seed * 0.6 : 0;
+  surface.uStraight.value = header.straight ? 1 : 0;
+  if (!opts.female) surface.uBeard.value = header.beard ? Math.min(0.85, 0.35 + header.beard * 0.5) : (seed * 17) % 1 < 0.35 ? 0.35 : 0;
 
   // The blocks are never drawn again, and nothing needs to look through them or the bones each frame.
   const loose = blocks
@@ -547,7 +640,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   const phase = Math.floor(Math.random() * 4);
 
   // otherwise it would be measured from every vertex and bone, person by person, on first sight
-  mesh.boundingSphere = tpl.geometry[detail].boundingSphere!;
+  mesh.boundingSphere = geometry[detail].boundingSphere!;
   mesh.onBeforeRender = (renderer, _scene, camera) => {
     const frame = renderer.info.render.frame;
     if (frame === lastFrame) return;
@@ -568,15 +661,16 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
     hideBlocks();
 
     tints[0].copy(skinSrc);
-    tints[1].copy(shirtSrc);
-    tints[2].copy(longSleeves ? shirtSrc : skinSrc);
-    tints[3].copy(pantsSrc);
-    tints[5].copy(hairSrc);
+    tints[1].copy(robe ?? shirtSrc);
+    tints[3].copy(skirt ?? pantsSrc);
+    tints[5].copy(grey ?? hairSrc);
     const shirtHex = shirtSrc.getHex();
     const shirtKey = shirtHex * 2 + (kenteRegionOn() ? 1 : 0);
     if (shirtKey !== lastShirt) {
       lastShirt = shirtKey;
-      surface.uPattern.value = patternForColor(shirtHex);
+      const pattern = robe ? 0 : patternForColor(shirtHex);
+      // stripes and two-tone sports tops make no sense on a robe or a jacket
+      surface.uPattern.value = (pattern === 4 && header.bottom === 'robe') || (header.top === 'jacket' && (pattern === 1 || pattern === 4)) ? 0 : pattern;
       // second colour: the outfit's accent, or a contrasting shade of the shirt
       const acc = rig.accentMat.color;
       const diff = Math.abs(acc.r - shirtSrc.r) + Math.abs(acc.g - shirtSrc.g) + Math.abs(acc.b - shirtSrc.b);
@@ -584,7 +678,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
       else surface.uPat2.value.copy(shirtSrc).offsetHSL(0, 0, shirtSrc.getHSL(_hsl).l > 0.5 ? -0.35 : 0.35);
     }
     if (beardFlag) surface.uBeard.value = 1;
-    surface.uBrow.value.copy(hairSrc).multiplyScalar(0.55);
+    surface.uBrow.value.copy(tints[5]).multiplyScalar(0.55);
 
     qHips.copy(rig.hips.quaternion);
     qTorso.copy(qHips).multiply(rig.torso.quaternion);
@@ -787,7 +881,14 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
   }
 
   const body: RealisticBody = {
+    id: header.id,
     mesh,
+    remove: () => {
+      mesh.removeFromParent();
+      skeleton.dispose();
+      material.dispose();
+      delete (rig as CharacterRig & { realBody?: RealisticBody }).realBody;
+    },
     hideBlocks,
     setEnabled: (on: boolean) => {
       enabled = on;
