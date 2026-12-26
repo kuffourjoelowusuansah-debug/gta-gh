@@ -102,7 +102,12 @@
   input[type='range']::-webkit-slider-runnable-track {
     height: 6px;
     border-radius: 3px;
-    background: var(--color-raised);
+    background: linear-gradient(to right, var(--color-mint) var(--fill, 0%), var(--color-raised) var(--fill, 0%));
+  }
+  input[type='range']::-moz-range-progress {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--color-mint);
   }
   input[type='range']::-moz-range-track {
     height: 6px;
@@ -195,7 +200,7 @@
     background: #2c5866;
   }
   .btn:active:not(:disabled) {
-    transform: translateY(1px);
+    transform: scale(0.96);
   }
   .btn:disabled {
     opacity: 0.42;
@@ -232,7 +237,10 @@
     line-height: 1.2;
     color: #dbe7ea;
     background: rgba(255, 255, 255, 0.06);
-    transition: background-color 0.12s;
+    transition: background-color 0.12s, transform 0.08s;
+  }
+  .opt:active:not(:disabled):not([aria-disabled='true']) {
+    transform: scale(0.975);
   }
   .opt:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.13);
@@ -259,6 +267,9 @@
     font-family: 'Sofia Sans Extra Condensed Variable', sans-serif;
     font-weight: 800;
     line-height: 1;
+  }
+  .menu-row:active {
+    transform: scale(0.98);
   }
   .menu-row[data-active='true'] {
     background: var(--color-paper);
@@ -398,6 +409,12 @@
   border-radius: 12px 12px 16px 16px;
   background-image: repeating-linear-gradient(180deg, transparent 0 9px, rgba(255, 255, 255, 0.16) 9px 12px);
 }
+
+/* Pages slide in from the side you are heading to */
+@keyframes pageIn {
+  from { opacity: 0; transform: translateX(14px); }
+}
+.page-in { animation: pageIn 0.16s ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -21,7 +21,7 @@ export const TUTORIAL_MODES: TutorialModeConfig[] = [
     id: 'patrol-combat',
     title: '1. Patrol & Combat',
     badge: 'Basic Training',
-    summary: 'Learn movement, sprinting, switching weapons, and taking down street suspects.',
+    summary: 'Move, run, change weapon and win a street fight.',
     spawnHint: 'Osu Oxford St Patrol Zone',
     steps: [
       {
@@ -54,7 +54,7 @@ export const TUTORIAL_MODES: TutorialModeConfig[] = [
     id: 'driving-pursuit',
     title: '2. Pursuit Driving',
     badge: 'Car & Siren School',
-    summary: 'Enter or hijack cars, use pedals/steering, drift corners, and toggle police sirens.',
+    summary: 'Take a car, steer, drift round corners and use a police siren.',
     spawnHint: 'Accra Police Cruiser Lot',
     steps: [
       {
@@ -87,7 +87,7 @@ export const TUTORIAL_MODES: TutorialModeConfig[] = [
     id: 'heist-dining',
     title: '3. Buildings & Heists',
     badge: 'Bank & Restaurant',
-    summary: 'Walk inside real Ghanaian restaurants to eat or relax, or breach a bank vault.',
+    summary: 'Go inside to eat or rest, or crack a bank vault.',
     spawnHint: 'Bank of Ghana & Osu Jollof Plaza',
     steps: [
       {

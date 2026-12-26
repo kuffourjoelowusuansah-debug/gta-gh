@@ -59,6 +59,7 @@ export class SoundBank {
   /** Everything that must play the instant something happens. */
   async loadShots() {
     const names = Object.keys(SOUND_FILES).filter((n) => !/^(engine|bed)-/.test(n));
+    names.sort((a, b) => Number(b.startsWith('ui-')) - Number(a.startsWith('ui-'))); // the menu is first to need any
     for (let i = 0; i < names.length; i += 6) await Promise.all(names.slice(i, i + 6).map((n) => this.load(n)));
   }
 

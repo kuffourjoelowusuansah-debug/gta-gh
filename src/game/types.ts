@@ -521,6 +521,9 @@ export interface HudSnapshot {
   bloodOn: boolean;
   cameraFov: number;
   cameraSensitivity: number;
+  /** How hard vehicles turn for the player: 0.5 to 2. */
+  steerSensitivity: number;
+  uiSounds: boolean;
   masterVolume: number;
   musicVolume: number;
   speedMph: number;

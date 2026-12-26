@@ -1,3 +1,4 @@
+import type { UiSound } from '../uiSound';
 import { carThreat, clearToCross, fleeHeading, pavementWalk, reactionTo, type Mover } from './pedBrain';
 import { DEFAULT_LEG, cyclePerMetre, footPhase, hipDrop, legPose, legScale, solveLeg, type LegPose } from './gait';
 import type { RigMotion } from './models';
@@ -742,6 +743,7 @@ export class GhanaWorldEngine {
   private shadowsEnabled = true;
   private cameraFov = 60;
   private cameraSensitivity = 1.0;
+  private steerSensitivity = 1.0;
 
   private audio = new GhanaAudioEngine();
   private phase: GamePhase = 'title';
@@ -1674,6 +1676,7 @@ export class GhanaWorldEngine {
     } catch {
       // nothing saved: blood stays on
     }
+    this.loadPrefs();
     this.fx.onBlood = (x, z, size) => {
       if (Math.random() < 0.5) this.stain(x, z, 0.1 + size * 5 * Math.random(), 'splash');
     };
@@ -6425,12 +6428,64 @@ export class GhanaWorldEngine {
 
   public setCameraFov(fov: number) {
     this.cameraFov = THREE.MathUtils.clamp(Math.round(fov), 52, 80);
+    this.savePrefs();
     this.emitHud();
   }
 
   public setCameraSensitivity(sens: number) {
     this.cameraSensitivity = THREE.MathUtils.clamp(sens, 0.4, 2.0);
+    this.savePrefs();
     this.emitHud();
+  }
+
+  public setSteerSensitivity(sens: number) {
+    this.steerSensitivity = THREE.MathUtils.clamp(sens, 0.5, 2.0);
+    this.savePrefs();
+    this.emitHud();
+  }
+
+  public setUiSounds(on: boolean) {
+    this.audio.uiOn = on;
+    this.savePrefs();
+    this.emitHud();
+  }
+
+  public playUi(kind: UiSound) {
+    this.audio.playUi(kind);
+  }
+
+  /** Choices from Settings that should still be there next time. */
+  private savePrefs() {
+    try {
+      localStorage.setItem(
+        'ow.prefs',
+        JSON.stringify({
+          look: this.cameraSensitivity,
+          steer: this.steerSensitivity,
+          fov: this.cameraFov,
+          volume: this.audio.masterVolume,
+          muted: this.audio.muted,
+          ui: this.audio.uiOn,
+        }),
+      );
+    } catch {
+      // private browsing: they last until the page closes
+    }
+  }
+
+  private loadPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem('ow.prefs') ?? '{}');
+      const num = (v: unknown, lo: number, hi: number, or: number) => (typeof v === 'number' && Number.isFinite(v) ? THREE.MathUtils.clamp(v, lo, hi) : or);
+      this.cameraSensitivity = num(p.look, 0.4, 2, 1);
+      this.steerSensitivity = num(p.steer, 0.5, 2, 1);
+      this.cameraFov = num(p.fov, 52, 80, this.cameraFov);
+      this.audio.setVolume(num(p.volume, 0, 1, this.audio.masterVolume));
+      if (p.muted === true) this.audio.setMuted(true);
+      if (p.ui === false) this.audio.uiOn = false;
+    } catch {
+      // nothing saved, or not readable: the usual settings
+    }
   }
 
   public setMusicVolume(vol: number) {
@@ -6440,6 +6495,7 @@ export class GhanaWorldEngine {
 
   public setMasterVolume(vol: number) {
     this.audio.setVolume(vol);
+    this.savePrefs();
     this.emitHud();
   }
 
@@ -6476,6 +6532,7 @@ export class GhanaWorldEngine {
 
   public toggleMute() {
     this.audio.setMuted(!this.audio.muted);
+    this.savePrefs();
     this.emitHud();
   }
 
@@ -8253,7 +8310,7 @@ export class GhanaWorldEngine {
         }
         const res = this.autopilot ? null : stepVehiclePhysics(
           activeDriven,
-          { throttle, steer, handbrake, assist: true },
+          { throttle, steer, handbrake, assist: true, sensitivity: this.steerSensitivity },
           dt,
           this.buildings,
           this.props,
@@ -12720,6 +12777,8 @@ export class GhanaWorldEngine {
       bloodOn: this.fx.bloodOn,
       cameraFov: this.cameraFov,
       cameraSensitivity: this.cameraSensitivity,
+      steerSensitivity: this.steerSensitivity,
+      uiSounds: this.audio.uiOn,
       speedMph,
       gear: activeDriven ? speedToGear(speedMph, activeDriven.speed < -0.5) : 'N',
       vehicleName: activeDriven ? activeDriven.spec.name : null,

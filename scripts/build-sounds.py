@@ -338,9 +338,23 @@ def wounds(snd, src):
     save('scream-1', punch(read(snd('opengameart/scream-1')), 1.3) * 0.7, 80)
 
 
-def only_wounds():
+def buttons(snd):
+    """Menu sounds, from Kenney's Interface Sounds."""
+    for name, src, peak in [('tap', 'select_002', 0.5), ('pick', 'select_005', 0.5), ('back', 'back_002', 0.6), ('switch', 'switch_002', 0.5), ('go', 'confirmation_001', 0.6), ('move', 'tick_004', 0.3), ('no', 'error_004', 0.5)]:
+        x = read(snd(f'interface-sounds/{src}'))
+        x = x[max(0, onset(x, 0.05) - 20):][:int(0.4 * SR)].copy()
+        x[-300:] *= np.linspace(1, 0, 300)[:, None]
+        save(f'ui-{name}', x * peak / np.abs(x).max(), 80)
+
+
+def only(part):
+    """Rebuild one group of sounds and leave the rest alone."""
     path = os.path.join(ROOT, 'src', 'game', 'soundManifest.ts')
-    wounds(lambda p: os.path.join(sys.argv[2], 'public', 'sounds', p + '.mp3'), sys.argv[3])
+    snd = lambda p: os.path.join(sys.argv[2], 'public', 'sounds', p + '.mp3')
+    if part == '--wounds':
+        wounds(snd, sys.argv[3])
+    else:
+        buttons(snd)
     text = open(path).read()
     head, rest = text.split('};', 1)
     lines = [l for l in head.rstrip().split('\n') if not any(l.strip().startswith(f"'{n}'") for n in manifest)]
@@ -351,8 +365,8 @@ def only_wounds():
 
 
 def main():
-    if sys.argv[1] == '--wounds':
-        return only_wounds()
+    if sys.argv[1] in ('--wounds', '--ui'):
+        return only(sys.argv[1])
     guns, pack, cars, places, nature = sys.argv[1:6]
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
@@ -453,6 +467,7 @@ def main():
 
     surroundings(snd, places, nature)
     wounds(snd, sys.argv[6])
+    buttons(snd)
 
     table = {}
     recorded = seamless(read(os.path.join(cars, 'car_engine_loop_2_0.ogg'))[int(0.1 * SR):-int(0.1 * SR)], 0.4)[:, 0]

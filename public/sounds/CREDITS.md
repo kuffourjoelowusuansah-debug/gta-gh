@@ -22,3 +22,4 @@ credit required. They are listed anyway. `scripts/build-sounds.py` cuts them and
 | `death-man-*` | OpenGameArt, CC0: "Grunts, male, death and pain" by thebardofblasphemy, opengameart.org/content/grunts-male-death-and-pain |
 | `pain-woman-*`, `death-woman-*` | OpenGameArt, CC0: "Female hurt grunts & groans" by nocturnalvanguard (AuraVoice), opengameart.org/content/female-hurt-grunts-groans |
 | `scream-1` | npm package game-sound-effects 0.2.6, CC0 |
+| `ui-*` | Kenney, Interface Sounds (kenney.nl) |

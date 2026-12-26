@@ -1,3 +1,4 @@
+import type { UiSound } from '../uiSound';
 import { EngineVoice, SoundBank, type EngineKind, type SoundPlace, SirenVoice, type SirenStyle } from './soundBank';
 import { Ambience, type Caller, type Surroundings } from './ambience';
 import { MusicPlayer, RADIO_STATIONS, type MusicMood } from './music';
@@ -778,6 +779,22 @@ export class GhanaAudioEngine {
   public playScream(at?: SoundPlace, who = 0) {
     if (!this.ensureContext() || this.muted) return;
     if (!this.playOne('scream', 1, 24, 0.4, at, 0.88 + ((who * 53) % 100) / 400)) this.playPersonShout('panic');
+  }
+
+  /** Menu sounds, on unless switched off in Settings. */
+  public uiOn = true;
+  private uiAt = 0;
+  public playUi(kind: UiSound, tries = 6) {
+    if (!this.uiOn || this.muted || !this.ensureContext() || !this.bank) return;
+    const now = performance.now();
+    if (kind === 'move' && now - this.uiAt < 45) return;
+    const file = kind === 'on' || kind === 'off' ? 'switch' : kind;
+    // the very first tap of all is what lets the phone load sounds, so give it a moment
+    if (!this.bank.play(`ui-${file}`, { gain: 0.8, rate: kind === 'off' ? 0.78 : 1 })) {
+      if (tries > 0) window.setTimeout(() => this.playUi(kind, tries - 1), 70);
+      return;
+    }
+    this.uiAt = now;
   }
 
   private playOne(name: string, takes: number, reach: number, gain: number, at?: SoundPlace, rate = 0.96 + Math.random() * 0.08, late = 0): boolean {

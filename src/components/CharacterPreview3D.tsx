@@ -227,6 +227,14 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
     let curYaw = targetYawRef.current;
     let curPitch = targetPitchRef.current;
 
+    // start already holding the pose, not swinging into it with the gun trailing behind
+    const holds = weaponRef.current !== 'fists';
+    rig.rightArm.rotation.x = holds ? -0.92 : 0.08;
+    rig.rightForearm.rotation.x = holds ? -0.35 : -0.22;
+    rig.leftArm.rotation.x = holds ? -0.45 : -0.06;
+    rig.leftForearm.rotation.x = holds ? -0.7 : -0.22;
+    rig.torso.rotation.y = holds ? 0.16 : 0;
+
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       const now = performance.now();

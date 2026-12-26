@@ -641,7 +641,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
         {!flying && (
           <div className="text-right hud-shadow">
-            {!touch && <div className="num font-display text-[46px] leading-none text-mint pt-1.5">{money(hud.cash)}</div>}
+            {!touch && <div className="num font-display text-[44px] leading-none text-mint pt-3">{money(hud.cash)}</div>}
             {hud.wantedLevel > 0 && (
               <div className="flex justify-end py-0.5">
                 <WantedStars level={hud.wantedLevel} className={touch ? 'w-[22px] h-[22px]' : 'w-8 h-8'} />
@@ -711,11 +711,11 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
       )}
-      {hud.stuntBanner && !missionCard && !flying && (
+      {hud.stuntBanner && !missionCard && !flying && plainCaps(hud.stuntBanner).toLowerCase() !== story.objective.toLowerCase() && (
         <div
           data-testid="combat-alert-banner"
           className={`absolute left-1/2 -translate-x-1/2 text-center font-display text-road hud-shadow leading-none ${
-            touch ? `!left-[43%] max-w-[40%] text-2xl ${story.dialogue ? 'top-[128px]' : 'top-[78px]'}` : 'top-[19%] max-w-[820px] text-5xl'
+            touch ? `!left-[43%] max-w-[40%] text-2xl ${story.dialogue ? 'top-[172px]' : 'top-[78px]'}` : 'top-[19%] max-w-[820px] text-5xl'
           }`}
         >
           {plainCaps(placeName(hud.stuntBanner))}

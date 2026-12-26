@@ -1,3 +1,5 @@
+import { listenForButtons, setUiSoundPlayer } from './uiSound';
+import { startOffline } from './updates';
 import { setForcedLandscape } from './forceLandscape';
 import { useEffect, useRef, useState } from 'react';
 import { GameHud, TouchModePref } from './components/GameHud';
@@ -34,6 +36,8 @@ const INITIAL_HUD: HudSnapshot = {
   bloodOn: true,
   cameraFov: 60,
   cameraSensitivity: 1.0,
+  steerSensitivity: 1.0,
+  uiSounds: true,
   speedMph: 0,
   gear: 'N',
   vehicleName: null,
@@ -169,7 +173,14 @@ export default function App() {
     ...INITIAL_HUD,
     phase: autostart ? 'playing' : 'title',
   });
-  const [touchModePref, setTouchModePref] = useState<TouchModePref>('auto');
+  const [touchModePref, setTouchModePref] = useState<TouchModePref>(() => {
+    try {
+      const v = localStorage.getItem('ow.playWith');
+      return v === 'on' || v === 'off' ? v : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
   const [steerStyle, setSteerStyle] = useState<'wheel' | 'arrows'>(() => {
     try {
       return localStorage.getItem('ow.steerStyle') === 'arrows' ? 'arrows' : 'wheel';
@@ -189,10 +200,11 @@ export default function App() {
     try {
       localStorage.setItem('ow.steerStyle', steerStyle);
       localStorage.setItem('ow.controlSize', controlSize);
+      localStorage.setItem('ow.playWith', touchModePref);
     } catch {
       // private mode
     }
-  }, [steerStyle, controlSize]);
+  }, [steerStyle, controlSize, touchModePref]);
   const [isAutoTouch, setIsAutoTouch] = useState<boolean>(detectPhoneOrTouchViewport);
   const [activeTutorial, setActiveTutorial] = useState<TutorialModeId | null>(null);
   const [bootLoading, setBootLoading] = useState<boolean>(true);
@@ -295,6 +307,16 @@ export default function App() {
     };
   }, []);
 
+  // Every button in the menus makes a sound; Settings can turn them off
+  useEffect(() => {
+    setUiSoundPlayer((kind) => engineRef.current?.playUi(kind));
+    const stop = listenForButtons();
+    return () => {
+      stop();
+      setUiSoundPlayer(null);
+    };
+  }, []);
+
   useEffect(() => {
     document.body.dataset.state = phase;
     document.body.dataset.mode = hud.mode;
@@ -339,6 +361,7 @@ export default function App() {
         }
         if (import.meta.env.DEV) (window as unknown as { __engine?: GhanaWorldEngine }).__engine = engine;
         setBootLoading(false);
+        void startOffline();
       })
       .catch((e) => setBootError(e));
 
@@ -573,6 +596,8 @@ export default function App() {
           onSetCameraFov={(fov) => engineRef.current?.setCameraFov(fov)}
           onSetCameraSensitivity={(s) => engineRef.current?.setCameraSensitivity(s)}
           onCycleTime={handleCycleTime}
+          onSetSteerSensitivity={(s) => engineRef.current?.setSteerSensitivity(s)}
+          onSetUiSounds={(on) => engineRef.current?.setUiSounds(on)}
           onSetMasterVolume={(v) => engineRef.current?.setMasterVolume(v)}
           onSetMusicVolume={(v) => engineRef.current?.setMusicVolume(v)}
           onToggleMute={() => engineRef.current?.toggleMute()}

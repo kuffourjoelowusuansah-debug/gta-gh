@@ -159,7 +159,14 @@ export const SOUND_FILES: Record<string, number> = {
   'death-woman-1': 0,
   'death-woman-2': 0,
   'death-woman-3': 0,
-  'scream-1': 0
+  'scream-1': 0,
+  'ui-tap': 0,
+  'ui-pick': 0,
+  'ui-back': 0,
+  'ui-switch': 0,
+  'ui-go': 0,
+  'ui-move': 0,
+  'ui-no': 0
 };
 
 /** Engine speeds, in revs per minute, that the numbered loops of each engine were made at. */

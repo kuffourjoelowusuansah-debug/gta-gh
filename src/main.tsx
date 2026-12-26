@@ -1,6 +1,7 @@
 import './index.css';
 import '@fontsource-variable/overpass';
 import '@fontsource-variable/sofia-sans-extra-condensed';
+import { openNewest } from './updates.ts';
 
 /** Let the loading picture in index.html reach the screen, and keep answering between the big pieces. */
 const picture = () =>
@@ -11,6 +12,7 @@ const picture = () =>
 
 void (async () => {
   await picture();
+  await openNewest();
   await import('./game/earthGeo.ts');
   await picture();
   await import('./game/roadNet.ts');

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import type { HudSnapshot } from '../game/types';
 import { CHARACTER_PROFILES } from '../game/storyData';
-import { Meter, metres, money, placeName, SignArrow, WantedStars } from './ui';
+import { uiSound } from '../uiSound';
+import { Confirm, Meter, metres, money, placeName, SignArrow, WantedStars } from './ui';
 
 export type PauseTarget = 'missions' | 'loadout' | 'cities' | 'settings';
 
@@ -21,6 +22,7 @@ interface PauseScreenProps {
 /** Paused: menu on a solid plate at the left, the frozen world and your current job at the right. */
 export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenMap, onRespawn, onRetryMission, onOpenPage, onPlanFlight, registerNav }) => {
   const profile = CHARACTER_PROFILES[hud.characterId];
+  const [leaving, setLeaving] = useState(false);
   const items: Array<{ id: string; label: string; run: () => void }> = [
     { id: 'resume', label: 'Resume', run: onResume },
     { id: 'map', label: 'Map', run: onOpenMap },
@@ -33,13 +35,14 @@ export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenM
     {
       id: 'respawn',
       label: hud.story.canRetry ? 'Leave the mission' : hud.realm === 'iss' ? 'Go to the docking hub' : 'Go to the nearest city',
-      run: onRespawn,
+      run: hud.story.canRetry ? () => setLeaving(true) : onRespawn,
     },
   ];
   const [idx, setIdx] = useState(0);
 
   // Keyboard: arrows or W/S to move, Enter to choose, Esc/P handled by the game to resume
   useEffect(() => {
+    if (leaving) return;
     const onKey = (e: KeyboardEvent) => {
       const k = e.key;
       if (k === 'ArrowDown' || k === 's' || k === 'S') setIdx((i) => (i + 1) % items.length);
@@ -47,6 +50,7 @@ export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenM
       else if (k === 'Enter' || k === ' ') items[idx].run();
       else if (k === 'm' || k === 'M') onOpenMap();
       else return;
+      uiSound(k === 'Enter' || k === ' ' ? 'tap' : 'move');
       e.preventDefault();
       e.stopPropagation();
     };
@@ -57,6 +61,12 @@ export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenM
   useEffect(() => {
     if (!registerNav) return;
     registerNav((a) => {
+      uiSound(a === 'confirm' ? 'tap' : a === 'back' ? 'back' : 'move');
+      if (leaving) {
+        if (a === 'confirm') onRespawn();
+        if (a === 'back' || a === 'confirm') setLeaving(false);
+        return;
+      }
       if (a === 'down') setIdx((i) => (i + 1) % items.length);
       else if (a === 'up') setIdx((i) => (i - 1 + items.length) % items.length);
       else if (a === 'confirm') items[idx].run();
@@ -89,6 +99,7 @@ export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenM
             type="button"
             data-testid={`pause-${it.id}`}
             data-active={i === idx}
+            data-ui={it.id === 'resume' ? 'go' : undefined}
             onMouseEnter={() => setIdx(i)}
             onFocus={() => setIdx(i)}
             onClick={it.run}
@@ -157,6 +168,19 @@ export const PauseScreen: React.FC<PauseScreenProps> = ({ hud, onResume, onOpenM
           </section>
         </div>
       </div>
+      {leaving && (
+        <Confirm
+          title="Leave the mission?"
+          note="You go to the nearest city and this mission starts again from the beginning next time."
+          yes="Leave"
+          no="Keep playing"
+          onNo={() => setLeaving(false)}
+          onYes={() => {
+            setLeaving(false);
+            onRespawn();
+          }}
+        />
+      )}
     </div>
   );
 };

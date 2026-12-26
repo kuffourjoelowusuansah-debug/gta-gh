@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { uiSound } from '../uiSound';
 import { Bomb, HandFist } from 'lucide-react';
 import type { WeaponId } from '../game/types';
 
@@ -124,14 +125,56 @@ export const Switch: React.FC<{ on: boolean; onChange: () => void; label: string
     aria-checked={on}
     aria-label={label}
     onClick={onChange}
-    className={`relative w-16 h-9 rounded-[7px] shrink-0 transition-colors ${on ? 'bg-sign' : 'bg-ink/60'}`}
+    className={`relative w-16 h-9 rounded-[7px] shrink-0 transition-colors border-2 ${on ? 'bg-sign border-white/80' : 'bg-ink border-white/25'}`}
   >
     <span
-      className={`absolute top-1 w-7 h-7 rounded-[5px] bg-paper transition-[left] ${on ? 'left-8' : 'left-1'}`}
+      className={`absolute top-[3px] w-[26px] h-[26px] rounded-[5px] transition-[left,background-color] duration-150 ${on ? 'left-[31px] bg-paper' : 'left-[3px] bg-mist'}`}
       aria-hidden="true"
     />
   </button>
 );
+
+/** Asks before doing something that cannot be undone. Enter does it, Escape does not. */
+export const Confirm: React.FC<{ title: string; note: string; yes: string; no?: string; onYes: () => void; onNo: () => void }> = ({
+  title,
+  note,
+  yes,
+  no = 'Cancel',
+  onYes,
+  onNo,
+}) => {
+  const first = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => first.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') return;
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        uiSound('back');
+        onNo();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+  return (
+    <div className="absolute inset-0 z-40 bg-ink/75 flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label={title} data-testid="confirm">
+      <div className="panel w-[min(480px,100%)] p-7 short:p-5 animate-[cardIn_0.16s_ease-out]">
+        <h2 className="font-display text-4xl short:text-3xl leading-none">{title}</h2>
+        <p className="mt-3 short:mt-2 text-base leading-snug text-[#dbe7ea]">{note}</p>
+        <div className="mt-6 short:mt-4 grid grid-cols-2 gap-2">
+          <button ref={first} type="button" data-ui="back" className="btn btn-white" onClick={onNo}>
+            {no}
+          </button>
+          <button type="button" data-testid="confirm-yes" className="btn btn-main" onClick={onYes}>
+            {yes}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 /** 1 bronze, 2 silver, 3 gold. */
 export const Medal: React.FC<{ medal: number; className?: string }> = ({ medal, className = 'w-6 h-6' }) => {

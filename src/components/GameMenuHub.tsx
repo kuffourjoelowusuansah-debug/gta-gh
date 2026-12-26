@@ -1,5 +1,8 @@
+import { continentOf, type Continent } from '../game/continents';
+import { uiSound } from '../uiSound';
+import { checkForUpdate, updateNow, useOffline } from '../updates';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Lock, Orbit, Play, Rocket, Search } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Lock, Minus, Orbit, Play, Plus, RefreshCw, Rocket, Search } from 'lucide-react';
 import { missionStory } from '../game/missionStory';
 import menuRiver from '../assets/images/menu_river.jpg';
 import type { GamepadMenuAction } from '../game/gamepad';
@@ -8,7 +11,7 @@ import { GameLogo, GameEmblem } from './GameLogo';
 import { PauseScreen } from './PauseScreen';
 import type { TouchModePref } from './GameHud';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
-import { Choice, Meter, money, placeName, SignArrow, Switch, WeaponIcon, Medal } from './ui';
+import { Confirm, Choice, Meter, money, placeName, SignArrow, Switch, WeaponIcon, Medal } from './ui';
 import { SearchInput } from './SearchInput';
 import { RADIO_STATIONS, SONG_COUNT, saveAllSongs, songsSaved } from '../game/music';
 import { CHARACTER_ORDER, CHARACTER_PROFILES, TOTAL_POLICE_CAMPAIGN_LEVELS } from '../game/storyData';
@@ -29,9 +32,9 @@ import { VEHICLE_SPECS, WEAPON_ORDER, WEAPON_SPECS, WORLD_CITIES } from '../game
 
 export type HubPageId = 'missions' | 'loadout' | 'cities' | 'settings';
 export type LoadoutSubTab = 'operators' | 'armory' | 'garage';
-export type SettingsTabId = 'controls' | 'graphics' | 'audio' | 'career';
+export type SettingsTabId = 'controls' | 'graphics' | 'audio' | 'career' | 'game';
 type MissionTab = 'story' | 'history' | 'lessons';
-type CityFilter = 'all' | 'global' | 'spaceports' | 'coast' | 'forest' | 'savanna';
+type CityFilter = 'all' | 'spaceports' | Continent;
 
 interface GameMenuHubProps {
   mode: 'title' | 'paused';
@@ -62,6 +65,8 @@ interface GameMenuHubProps {
   onSetCameraMode: (mode: CameraMode) => void;
   onSetCameraFov: (fov: number) => void;
   onSetCameraSensitivity: (sens: number) => void;
+  onSetSteerSensitivity: (sens: number) => void;
+  onSetUiSounds: (on: boolean) => void;
   onCycleTime: (tod?: TimeOfDay) => void;
   onSetMasterVolume: (vol: number) => void;
   onSetMusicVolume: (vol: number) => void;
@@ -110,11 +115,13 @@ const INPUTS: Array<{ id: TouchModePref; label: string; note: string }> = [
 
 const CITY_FILTERS: Array<{ id: CityFilter; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'global', label: 'Outside Ghana' },
+  { id: 'africa', label: 'Africa' },
+  { id: 'asia', label: 'Asia' },
+  { id: 'europe', label: 'Europe' },
+  { id: 'namerica', label: 'North America' },
+  { id: 'samerica', label: 'South America' },
+  { id: 'oceania', label: 'Oceania' },
   { id: 'spaceports', label: 'Spaceports' },
-  { id: 'coast', label: 'Coast' },
-  { id: 'forest', label: 'Forest' },
-  { id: 'savanna', label: 'Savanna' },
 ];
 
 const KEY_HELP: Array<{ title: string; rows: Array<[string, string]> }> = [
@@ -177,11 +184,13 @@ const Tabs = <T extends string>({
   tabs,
   onPick,
   prefix,
+  aside,
 }: {
   value: T;
   tabs: ReadonlyArray<{ id: T; label: string }>;
   onPick: (id: T) => void;
   prefix: string;
+  aside?: React.ReactNode;
 }) => (
   <div className="flex gap-6 short:gap-5 border-b-2 border-white/12 shrink-0 overflow-x-auto no-scrollbar" role="tablist">
     {tabs.map((t) => (
@@ -199,18 +208,64 @@ const Tabs = <T extends string>({
         {t.label}
       </button>
     ))}
+    {aside && <div className="ml-auto self-center text-sm text-mist whitespace-nowrap num">{aside}</div>}
   </div>
 );
 
-const Setting: React.FC<{ title: string; note?: string; children: React.ReactNode }> = ({ title, note, children }) => (
-  <section className="py-4 short:py-3 grid grid-cols-1 lg:grid-cols-[230px_1fr] gap-2 lg:gap-6 lg:items-center border-b border-white/10 last:border-0">
-    <div>
+const Setting: React.FC<{ title: string; note?: React.ReactNode; inline?: boolean; children?: React.ReactNode }> = ({ title, note, inline, children }) => (
+  <section
+    className={`py-4 short:py-3 border-b border-white/10 last:border-0 ${
+      inline ? 'flex items-center justify-between gap-6' : 'grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-2 lg:gap-6 lg:items-center'
+    }`}
+  >
+    <div className="min-w-0">
       <h3 className="font-bold text-base leading-tight">{title}</h3>
       {note && <p className="text-sm text-mist leading-snug mt-0.5">{note}</p>}
     </div>
-    <div className="min-w-0">{children}</div>
+    {children && <div className={inline ? 'shrink-0' : 'min-w-0'}>{children}</div>}
   </section>
 );
+
+const Group: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <section className="pt-5 short:pt-3">
+    <h2 className="font-display text-3xl short:text-2xl leading-none">{title}</h2>
+    {children}
+  </section>
+);
+
+/** Is the game itself saved on this device, and is there a newer one? */
+const OfflineSettings: React.FC = () => {
+  const o = useOffline();
+  const built = new Date(__BUILT__).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const pct = o.total ? Math.floor((o.saved / o.total) * 100) : 0;
+  const note = !o.able
+    ? 'This browser cannot save the game.'
+    : o.ready
+      ? 'The game is saved on this device. It opens and plays with no connection.'
+      : o.failed
+        ? 'Saving stopped before the end. Connect to the internet and it carries on from there.'
+        : 'Saving the game to this device. You can play while it finishes.';
+  return (
+    <>
+      <Setting title="Play without internet" note={note} inline>
+        <span data-testid="offline-state" className={`num font-display text-3xl short:text-2xl leading-none ${o.ready ? 'text-mint' : 'text-white'}`}>
+          {!o.able ? '' : o.ready ? 'Ready' : `${pct}%`}
+        </span>
+      </Setting>
+      <Setting title="Game version" note={o.update ? 'A newer version is ready. Your progress is kept.' : `From ${built}. New versions download by themselves.`} inline>
+        {o.update ? (
+          <button type="button" className="btn btn-main" onClick={() => void updateNow()}>
+            Update now
+          </button>
+        ) : (
+          <button type="button" className="btn" disabled={!o.able || o.checking} onClick={() => void checkForUpdate()}>
+            {o.checking ? 'Checking' : 'Check for updates'}
+          </button>
+        )}
+      </Setting>
+    </>
+  );
+};
 
 /** Songs are kept as you hear them; this fetches the rest so they all play with no connection. */
 const SaveMusic: React.FC = () => {
@@ -228,12 +283,16 @@ const SaveMusic: React.FC = () => {
     setBusy(false);
     setFailed(n < SONG_COUNT);
   };
+  const note = failed
+    ? 'Some songs did not download. Check your connection and save again.'
+    : done
+      ? 'Every song is saved on this device.'
+      : 'Songs are saved as you hear them. Saving them all uses 37 MB of data.';
   return (
-    <Setting title="Music without internet" note={done ? 'Every song is saved on this device.' : 'Songs are saved as you hear them. Saving them all uses 37 MB of data.'}>
-      <button type="button" className="opt" disabled={busy || done} onClick={save}>
+    <Setting title="Music without internet" note={note} inline>
+      <button type="button" className="btn" disabled={busy || done} onClick={save}>
         {done ? 'All saved' : busy ? `Saving ${saved ?? 0} of ${SONG_COUNT}` : 'Save all music'}
       </button>
-      {failed && <p className="text-sm text-coral mt-1.5">Some songs did not download. Check your connection and save again.</p>}
     </Setting>
   );
 };
@@ -262,24 +321,44 @@ const Slider: React.FC<{ label: string; value: number; min: number; max: number;
   step,
   unit,
   onChange,
-}) => (
-  <div className="flex items-center gap-4">
-    <input
-      type="range"
-      aria-label={label}
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      className="flex-1 min-w-0"
-    />
-    <span className="num font-display text-2xl w-16 text-right leading-none">
-      {value}
-      {unit}
-    </span>
-  </div>
-);
+}) => {
+  const go = (v: number) => {
+    const to = Math.max(min, Math.min(max, v));
+    if (to === value) return;
+    uiSound('move');
+    onChange(to);
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <button type="button" data-ui="quiet" aria-label={`${label}: less`} disabled={value <= min} onClick={() => go(value - step)} className="btn !px-0 w-11 shrink-0">
+        <Minus className="w-5 h-5" strokeWidth={3} />
+      </button>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => go(Number(e.target.value))}
+        style={{ '--fill': `calc(${((value - min) / (max - min)) * 100}% + ${7 - ((value - min) / (max - min)) * 14}px)` } as React.CSSProperties}
+        className="flex-1 min-w-0 mx-2"
+      />
+      <button type="button" data-ui="quiet" aria-label={`${label}: more`} disabled={value >= max} onClick={() => go(value + step)} className="btn !px-0 w-11 shrink-0">
+        <Plus className="w-5 h-5" strokeWidth={3} />
+      </button>
+      <span className="num font-display text-2xl w-16 text-right leading-none">
+        {value}
+        {unit}
+      </span>
+    </div>
+  );
+};
+
+const steerWords = (s: number) =>
+  s < 0.75 ? 'Turns gently' : s < 0.95 ? 'Turns a little less than normal' : s <= 1.05 ? 'Normal' : s < 1.5 ? 'Turns harder than normal' : 'Turns very hard';
+
+declare const __BUILT__: string;
 
 export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   mode,
@@ -310,6 +389,8 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   onSetCameraMode,
   onSetCameraFov,
   onSetCameraSensitivity,
+  onSetSteerSensitivity,
+  onSetUiSounds,
   onSetMasterVolume,
   onSetMusicVolume,
   onToggleMute,
@@ -352,14 +433,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   const cities = useMemo(() => {
     const q = citySearch.trim().toLowerCase();
     return WORLD_CITIES.filter((c) => {
-      const ok =
-        cityFilter === 'all'
-          ? true
-          : cityFilter === 'global'
-            ? (c.country ?? 'Ghana') !== 'Ghana'
-            : cityFilter === 'spaceports'
-              ? Boolean(c.isSpaceport)
-              : c.biome === cityFilter;
+      const ok = cityFilter === 'all' || (cityFilter === 'spaceports' ? Boolean(c.isSpaceport) : continentOf(c.country) === cityFilter);
       return ok && (!q || [c.name, c.country ?? 'Ghana', c.region].some((t) => t.toLowerCase().includes(q)));
     }).sort((a, b) => a.name.localeCompare(b.name));
   }, [citySearch, cityFilter]);
@@ -367,6 +441,30 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
   // The title screen, and the pause menu, come first; the full pages open from them.
   const [front, setFront] = useState(true);
   const [frontIdx, setFrontIdx] = useState(0);
+  const [asking, setAsking] = useState<{ title: string; note: string; yes: string; run: () => void } | null>(null);
+  const offline = useOffline();
+  const goFront = () => {
+    uiSound('back');
+    setFront(true);
+  };
+  // Escape steps back to the menu instead of dropping you into the game
+  useEffect(() => {
+    if (front || asking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.documentElement.classList.contains('kb-open')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      goFront();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [front, asking]);
+  // open the mission list where you are in it
+  useEffect(() => {
+    if (front || activePage !== 'missions' || missionTab !== 'story') return;
+    document.querySelector(`[data-testid="level-${level}"]`)?.scrollIntoView({ block: 'center' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [front, activePage, missionTab]);
   const pauseNavRef = React.useRef<((a: 'up' | 'down' | 'confirm' | 'back') => void) | null>(null);
 
   const inspect = (id: CharacterId) => {
@@ -406,6 +504,14 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         if (action === 'up' || action === 'down' || action === 'confirm' || action === 'back') pauseNavRef.current?.(action);
         return;
       }
+      if (asking) {
+        if (action === 'back') {
+          uiSound('back');
+          setAsking(null);
+        }
+        return;
+      }
+      uiSound(action === 'confirm' ? 'go' : action === 'back' ? 'back' : 'move');
       if (showFront) {
         if (action === 'down') setFrontIdx((i) => (i + 1) % frontItems.length);
         else if (action === 'up') setFrontIdx((i) => (i - 1 + frontItems.length) % frontItems.length);
@@ -424,7 +530,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
     });
     return () => onRegisterGamepadMenuAction(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onRegisterGamepadMenuAction, activePage, charId, mode, hud.characterId, front, frontIdx]);
+  }, [onRegisterGamepadMenuAction, activePage, charId, mode, hud.characterId, front, frontIdx, asking]);
 
   // Keyboard on the title screen: arrows or W/S, Enter, Q/E to change character
   useEffect(() => {
@@ -437,6 +543,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
       else if (k === 'arrowright' || k === 'e') cycleCharacter(1);
       else if (k === 'enter' || k === ' ') frontItems[frontIdx]?.run();
       else return;
+      uiSound(k === 'enter' || k === ' ' ? 'go' : 'move');
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey, true);
@@ -515,6 +622,11 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
           <div className="flex items-center gap-2 min-h-9 short:min-h-0 short:absolute short:left-[calc(100%+12px)] short:top-3">
             <PWAInstallButton />
             <OfflineIndicator />
+            {offline.update && (
+              <button type="button" data-testid="update-now" onClick={() => void updateNow()} className="btn btn-white short:min-h-[38px]">
+                <RefreshCw className="w-4 h-4" /> <span className="pt-0.5">Update the game</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -558,6 +670,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
         <button
           type="button"
           data-testid="hub-back-to-front"
+          data-ui="back"
           onClick={() => setFront(true)}
           className="self-center flex items-center gap-1 min-h-11 pr-4 short:pr-2 font-bold text-base hover:text-road"
         >
@@ -587,7 +700,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
       </header>
 
       <main className="flex-1 min-h-0 flex flex-col px-8 short:px-3 pt-3 short:pt-0 pb-[max(10px,env(safe-area-inset-bottom))] pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))]">
-        <div className="w-full max-w-[1240px] mx-auto flex-1 min-h-0 flex flex-col">
+        <div key={activePage} className="page-in w-full max-w-[1240px] mx-auto flex-1 min-h-0 flex flex-col">
           {/* ------------------------------------------------ Missions */}
           {activePage === 'missions' && (
             <>
@@ -595,6 +708,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 prefix="mission-tab"
                 value={missionTab}
                 onPick={setMissionTab}
+                aside={`${passed.size} of ${TOTAL_POLICE_CAMPAIGN_LEVELS} passed`}
                 tabs={[
                   { id: 'story', label: 'Black Star Odyssey' },
                   { id: 'history', label: 'Passed missions' },
@@ -623,10 +737,11 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                                 type="button"
                                 data-testid={`level-${l}`}
                                 aria-label={locked ? `Mission ${l}, locked` : `Mission ${l}, ${m.title}`}
-                                disabled={locked}
+                                aria-describedby={locked ? 'locked-note' : undefined}
+                                data-ui={locked ? 'no' : undefined}
                                 data-on={level === l}
                                 onClick={() => setLevel(l)}
-                                className={`opt flex items-center gap-3 !py-1.5 ${locked ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                className={`opt flex items-center gap-3 !py-1.5 ${locked && level !== l ? 'opacity-55' : ''}`}
                               >
                                 <span className="num font-display text-2xl leading-none w-7 text-center pt-1">{l}</span>
                                 <span className="flex-1 min-w-0">
@@ -658,9 +773,9 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                       </div>
                       <div className="min-h-0 overflow-y-auto thin-scroll touch-pan-y flex flex-col gap-4 short:gap-2">
                       <p className="text-lg short:text-[14px] leading-snug max-w-[52ch]">
-                        {missionStory(level).opening} {chosen.brief}
+                        {level > unlockedLevel ? chosen.brief : `${missionStory(level).opening} ${chosen.brief}`}
                       </p>
-                      <ol className="flex flex-col gap-1.5 short:gap-0.5 text-base short:text-[13px]">
+                      {level <= unlockedLevel && <ol className="flex flex-col gap-1.5 short:gap-0.5 text-base short:text-[13px]">
                         {chosen.steps.map((st, i) => (
                           <li key={i} className="flex gap-2.5 leading-snug">
                             <SignArrow className="w-4 h-4 mt-0.5 shrink-0" deg={i === chosen.steps.length - 1 ? 0 : 90} />
@@ -670,24 +785,21 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                             </span>
                           </li>
                         ))}
-                      </ol>
+                      </ol>}
                       </div>
                       <div className="shrink-0 flex items-center justify-between gap-3 pt-1">
                         <span className="num font-display text-4xl short:text-2xl leading-none">{money(chosen.rewardCash)}</span>
-                        <button
-                          type="button"
-                          data-testid="start-mission"
-                          disabled={level > unlockedLevel}
-                          onClick={() => onStartLevel(level)}
-                          className="btn btn-main"
-                        >
-                          <Play className="w-4 h-4 fill-current" /> <span className="pt-0.5">{passed.has(level) ? 'Play again' : 'Start mission'}</span>
-                        </button>
+                        {level > unlockedLevel ? (
+                          <button type="button" id="locked-note" onClick={() => { setLevel(unlockedLevel); document.querySelector(`[data-testid="level-${unlockedLevel}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} className="btn btn-white">
+                            <Lock className="w-4 h-4" /> <span className="pt-0.5">Pass mission {level - 1} first</span>
+                          </button>
+                        ) : (
+                          <button type="button" data-testid="start-mission" onClick={() => onStartLevel(level)} className="btn btn-main">
+                            <Play className="w-4 h-4 fill-current" /> <span className="pt-0.5">{passed.has(level) ? 'Play again' : 'Start mission'}</span>
+                          </button>
+                        )}
                       </div>
                     </article>
-                    {level >= unlockedLevel && unlockedLevel < TOTAL_POLICE_CAMPAIGN_LEVELS && (
-                      <p className="text-mist text-sm mt-3 px-1 short:hidden">Pass this mission to unlock mission {unlockedLevel + 1}.</p>
-                    )}
                   </div>
                 </div>
               )}
@@ -715,17 +827,6 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                           </li>
                         ))}
                       </ol>
-                      {onResetProgress && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm('Erase all saved progress on this device and start again from mission 1?')) onResetProgress();
-                          }}
-                          className="btn btn-small mt-4"
-                        >
-                          Erase my progress
-                        </button>
-                      )}
                       <p className="text-sm text-mist mt-3">Your progress is saved on this device only.</p>
                     </>
                   )}
@@ -813,7 +914,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                             Switch to {profile.alias}
                           </button>
                         )}
-                        <button type="button" onClick={() => onSwitchCharacter(charId, true)} className="btn">
+                        <button type="button" onClick={() => setAsking({ title: `Restart as ${profile.alias}?`, note: 'This leaves what you are doing and starts the story again from mission 1. Missions you have passed stay unlocked.', yes: 'Restart', run: () => onSwitchCharacter(charId, true) })} className="btn">
                           Restart as {profile.alias}
                         </button>
                       </div>
@@ -837,7 +938,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                             {on ? 'In hand' : 'Use'}
                           </button>
                         ) : (
-                          <span className="text-sm text-mist text-right">{spec.isMelee ? 'Always ready' : `${(1 / spec.fireInterval).toFixed(1)} shots a second`}</span>
+                          <span className="text-sm text-mist text-right">{spec.isMelee ? 'Always ready' : <><span className="num font-display text-2xl text-white leading-none">{(1 / spec.fireInterval).toFixed(1)}</span> shots/s</>}</span>
                         )}
                       </div>
                     );
@@ -880,7 +981,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
           {/* ------------------------------------------------ Cities */}
           {activePage === 'cities' && (
             <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pt-3 short:pt-2 pr-1">
-              <div className="grid grid-cols-3 gap-3 short:gap-2 mb-4 short:mb-3">
+              <div className="grid grid-cols-3 gap-3 short:gap-2 mb-4 short:mb-1">
                 {spaceTrips.map((t) => (
                   <button key={t.id} type="button" onClick={t.go} className="sign sign-space text-left p-4 short:p-2.5 flex items-center gap-3 hover:brightness-110">
                     <span className="short:hidden">{t.icon}</span>
@@ -891,12 +992,12 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   </button>
                 ))}
               </div>
-              <div data-kb-pad className="flex flex-wrap items-center gap-2 sticky top-0 bg-night py-2 z-10">
-                <label className="field flex-1 min-w-[220px]">
+              <div data-kb-pad className="flex flex-wrap short:flex-nowrap items-center gap-2 sticky top-0 bg-night py-2 z-10">
+                <label className="field flex-1 min-w-[220px] short:min-w-[200px]">
                   <Search className="w-5 h-5" />
-                  <SearchInput value={citySearch} onChange={setCitySearch} placeholder="Find a city or country" />
+                  <SearchInput value={citySearch} onChange={setCitySearch} placeholder="City or country" />
                 </label>
-                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                <div data-kb-hide className="flex gap-1.5 overflow-x-auto no-scrollbar min-w-0">
                   {CITY_FILTERS.map((f) => (
                     <button key={f.id} type="button" className="opt whitespace-nowrap" data-on={cityFilter === f.id} onClick={() => setCityFilter(f.id)}>
                       {f.label}
@@ -927,7 +1028,7 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                 ))}
               </div>
               {cities.length === 0 && (
-                <p className="py-8 text-mist">No city matches “{citySearch}”. Try a country, or clear the filter.</p>
+                <p className="py-8 text-mist">No city matches “{citySearch}”. Try a country, or choose All.</p>
               )}
             </div>
           )}
@@ -943,51 +1044,82 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                   { id: 'controls', label: 'Controls' },
                   { id: 'graphics', label: 'Graphics' },
                   { id: 'audio', label: 'Sound' },
+                  { id: 'game', label: 'Game' },
                   { id: 'career', label: 'My stats' },
                 ]}
               />
               <div className="flex-1 min-h-0 overflow-y-auto thin-scroll touch-pan-y pr-1 pb-4">
                 {settingsTab === 'controls' && (
                   <>
-                    <Setting title="Steering" note="When you drive with touch buttons">
-                      <Choice
-                        className="grid-cols-2"
-                        testPrefix="steer-style"
-                        value={steerStyle}
-                        onPick={onChangeSteerStyle}
-                        options={[
-                          { id: 'wheel', label: 'Steering wheel', note: 'Drag it left and right' },
-                          { id: 'arrows', label: 'Arrows', note: 'Hold left or right' },
-                        ]}
-                      />
-                    </Setting>
-                    <Setting title="Touch button size">
-                      <Choice
-                        className="grid-cols-3"
-                        testPrefix="control-size"
-                        value={controlSize}
-                        onPick={onChangeControlSize}
-                        options={[
-                          { id: 'normal', label: 'Normal' },
-                          { id: 'large', label: 'Large' },
-                          { id: 'xl', label: 'Extra large' },
-                        ]}
-                      />
-                    </Setting>
-                    <Setting title="Play with">
-                      <Choice className="grid-cols-3" testPrefix="control-mode" value={touchModePref} onPick={onChangeTouchMode} options={INPUTS} />
-                    </Setting>
-                    <Setting title="Look speed">
-                      <Slider
-                        label="Look speed"
-                        value={Math.round(hud.cameraSensitivity * 100)}
-                        min={40}
-                        max={180}
-                        step={5}
-                        unit="%"
-                        onChange={(v) => onSetCameraSensitivity(v / 100)}
-                      />
-                    </Setting>
+                    <Group title="Driving">
+                      <Setting title="Steering sensitivity" note={`${steerWords(hud.steerSensitivity)}. For cars, bikes, boats and planes`}>
+                        <Slider
+                          label="Steering sensitivity"
+                          value={Math.round(hud.steerSensitivity * 100)}
+                          min={50}
+                          max={200}
+                          step={10}
+                          unit="%"
+                          onChange={(v) => onSetSteerSensitivity(v / 100)}
+                        />
+                      </Setting>
+                      <Setting title="Steering" note="When you drive with touch buttons">
+                        <Choice
+                          className="grid-cols-2"
+                          testPrefix="steer-style"
+                          value={steerStyle}
+                          onPick={onChangeSteerStyle}
+                          options={[
+                            { id: 'wheel', label: 'Steering wheel', note: 'Drag it left and right' },
+                            { id: 'arrows', label: 'Arrows', note: 'Hold left or right' },
+                          ]}
+                        />
+                      </Setting>
+                    </Group>
+                    <Group title="Looking and touch">
+                      <Setting title="Look speed" note="How fast the camera turns">
+                        <Slider
+                          label="Look speed"
+                          value={Math.round(hud.cameraSensitivity * 100)}
+                          min={40}
+                          max={200}
+                          step={10}
+                          unit="%"
+                          onChange={(v) => onSetCameraSensitivity(v / 100)}
+                        />
+                      </Setting>
+                      <Setting title="Touch button size">
+                        <Choice
+                          className="grid-cols-3"
+                          testPrefix="control-size"
+                          value={controlSize}
+                          onPick={onChangeControlSize}
+                          options={[
+                            { id: 'normal', label: 'Normal' },
+                            { id: 'large', label: 'Large' },
+                            { id: 'xl', label: 'Extra large' },
+                          ]}
+                        />
+                      </Setting>
+                      <Setting title="Play with">
+                        <Choice className="grid-cols-3" testPrefix="control-mode" value={touchModePref} onPick={onChangeTouchMode} options={INPUTS} />
+                      </Setting>
+                      <Setting title="Standard controls" note="Puts everything above back the way it came" inline>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            onSetSteerSensitivity(1);
+                            onSetCameraSensitivity(1);
+                            onChangeSteerStyle('wheel');
+                            onChangeControlSize('large');
+                            onChangeTouchMode('auto');
+                          }}
+                        >
+                          Reset controls
+                        </button>
+                      </Setting>
+                    </Group>
                     <Setting title="Controller">
                       <p className={hud.gamepad.connected ? 'font-bold text-mint' : 'text-mist'}>
                         {hud.gamepad.connected
@@ -1017,10 +1149,10 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     <Setting title="Picture quality">
                       <Choice className="grid-cols-3" value={hud.graphicsQuality} onPick={onSetGraphicsQuality} options={QUALITIES} />
                     </Setting>
-                    <Setting title="Sun shadows" note="Buildings, people and cars cast shadows">
+                    <Setting title="Sun shadows" note="Buildings, people and cars cast shadows" inline>
                       <Switch on={hud.shadowsEnabled} onChange={() => onSetShadowsEnabled(!hud.shadowsEnabled)} label="Sun shadows" />
                     </Setting>
-                    <Setting title="Blood" note="Off removes blood, and its sound, when someone is hurt">
+                    <Setting title="Blood" note="Off removes blood, and its sound, when someone is hurt" inline>
                       <Switch on={hud.bloodOn} onChange={() => onSetBlood(!hud.bloodOn)} label="Blood" />
                     </Setting>
                     <Setting title="Camera">
@@ -1029,21 +1161,23 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                     <Setting title="Field of view" note="Higher shows more of the street">
                       <Slider label="Field of view" value={hud.cameraFov} min={52} max={78} step={1} unit="°" onChange={onSetCameraFov} />
                     </Setting>
-                    <StopNote />
                   </>
                 )}
                 {settingsTab === 'audio' && (
                   <>
+                    <Setting title="Sound" note="Everything: engines, voices, music and buttons" inline>
+                      <Switch on={!hud.muted} onChange={onToggleMute} label="Sound" />
+                    </Setting>
+                    <Setting title="Button sounds" note="The clicks when you use menus" inline>
+                      <Switch on={hud.uiSounds} onChange={() => onSetUiSounds(!hud.uiSounds)} label="Button sounds" />
+                    </Setting>
                     <Setting title="Volume">
                       <Slider label="Volume" value={Math.round(hud.masterVolume * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => onSetMasterVolume(v / 100)} />
                     </Setting>
                     <Setting title="Music">
                       <Slider label="Music" value={Math.round(hud.musicVolume * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => onSetMusicVolume(v / 100)} />
                     </Setting>
-                    <Setting title="Sound">
-                      <Switch on={!hud.muted} onChange={onToggleMute} label="Sound" />
-                    </Setting>
-                    <Setting title="Car radio">
+                    <Setting title="Car radio" inline>
                       <Switch on={hud.radioOn} onChange={onToggleRadio} label="Car radio" />
                     </Setting>
                     <Setting title="Station">
@@ -1056,26 +1190,51 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
                         ))}
                       </div>
                     </Setting>
+                  </>
+                )}
+                {settingsTab === 'game' && (
+                  <>
+                    <OfflineSettings />
                     <SaveMusic />
+                    {onResetProgress && (
+                      <Setting title="Start over" note="Your progress is saved on this device only" inline>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() =>
+                            setAsking({
+                              title: 'Erase your progress?',
+                              note: `You will lose your cash, medals and ${passed.size === 1 ? '1 passed mission' : `${passed.size} passed missions`}, and start again from mission 1. This cannot be undone.`,
+                              yes: 'Erase it all',
+                              run: onResetProgress,
+                            })
+                          }
+                        >
+                          Erase my progress
+                        </button>
+                      </Setting>
+                    )}
+                    <StopNote />
                   </>
                 )}
                 {settingsTab === 'career' && (
-                  <dl className="max-w-[720px]">
+                  <dl className="grid grid-cols-2 gap-x-12 short:gap-x-6">
                     {(
                       [
                         ['Cash', money(hud.cash)],
                         ['Rank', hud.story.rankTitle],
                         ['Reputation', hud.story.reputation.toLocaleString()],
                         ['Missions passed', `${hud.story.totalLevelsCompleted} of ${TOTAL_POLICE_CAMPAIGN_LEVELS}`],
+                        ['Medals', (['gold', 'silver', 'bronze'] as const).map((n, i) => `${Object.values(progress.medals).filter((m) => m === 3 - i).length} ${n}`).join(', ')],
                         ['Takedowns', hud.kills.toLocaleString()],
                         ['Postcards found', `${hud.postcardsFound} of ${hud.postcardsTotal}`],
                         ['Playing as', hud.characterName],
                         ['Where you are', `${placeName(hud.district)}, ${hud.country}`],
                       ] as const
                     ).map(([k, v]) => (
-                      <div key={k} className="flex items-baseline justify-between gap-6 py-3 short:py-2 border-b border-white/10">
-                        <dt className="text-mist">{k}</dt>
-                        <dd className="num font-display text-3xl short:text-2xl leading-none text-right">{v}</dd>
+                      <div key={k} className="flex items-baseline justify-between gap-4 py-3 short:py-2 border-b border-white/10">
+                        <dt className="text-mist whitespace-nowrap">{k}</dt>
+                        <dd className="num font-display text-3xl short:text-xl truncate leading-none text-right">{v}</dd>
                       </div>
                     ))}
                   </dl>
@@ -1085,6 +1244,18 @@ export const GameMenuHub: React.FC<GameMenuHubProps> = ({
           )}
         </div>
       </main>
+      {asking && (
+        <Confirm
+          title={asking.title}
+          note={asking.note}
+          yes={asking.yes}
+          onNo={() => setAsking(null)}
+          onYes={() => {
+            setAsking(null);
+            asking.run();
+          }}
+        />
+      )}
     </div>
   );
 };

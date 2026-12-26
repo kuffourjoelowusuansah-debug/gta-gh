@@ -3355,6 +3355,8 @@ export interface VehicleInput {
   handbrake: boolean;
   /** The player's own vehicle: extra grip and quicker steering, so street corners can be taken at speed. */
   assist?: boolean;
+  /** The player's driving sensitivity from Settings: 1 is normal, 2 turns hardest. */
+  sensitivity?: number;
 }
 
 export const GRAVITY = 9.81;
@@ -3387,8 +3389,10 @@ export function stepVehiclePhysics(
   const speedRatio = Math.min(1, Math.abs(v.speed) / spec.maxSpeed);
   // a driver turns the wheel less the faster the car goes
   const assist = Boolean(input.assist);
+  const sens = assist ? Math.max(0.5, Math.min(2, input.sensitivity ?? 1)) : 1;
+  const keen = sens ** 0.7; // how much harder the same push of the wheel turns the vehicle
   const targetSteer = input.steer * (assist ? 0.66 * (1 - speedRatio * 0.6) : 0.56 * (1 - speedRatio * 0.72));
-  v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, (assist ? 24 : 9) * clampedDt);
+  v.steerAngle += (targetSteer - v.steerAngle) * Math.min(1, (assist ? 24 * sens : 9) * clampedDt);
 
   const isWatercraft = Boolean(spec.isWatercraft);
   const isUfo = spec.spacecraftRole === 'ufo';
@@ -3401,7 +3405,7 @@ export function stepVehiclePhysics(
     else if (input.throttle < 0) v.speed -= spec.accel * 1.15 * clampedDt;
     else v.speed *= Math.max(0, 1 - 0.22 * clampedDt);
     v.speed = Math.max(0, Math.min(spec.maxSpeed, v.speed));
-    v.heading += input.steer * spec.turnSpeed * Math.min(1, 0.4 + v.speed / 12) * clampedDt;
+    v.heading += input.steer * keen * spec.turnSpeed * Math.min(1, 0.4 + v.speed / 12) * clampedDt;
     v.lateralVel *= Math.max(0, 1 - 4 * clampedDt);
   } else if (isAirborneAircraft) {
     // Thrust against drag; the turn comes from tilting the lift, so it widens as the speed goes up.
@@ -3417,8 +3421,8 @@ export function stepVehiclePhysics(
     v.speed += (thrust - drag * v.speed * v.speed) * clampedDt;
     v.speed = Math.max(8, Math.min(spec.maxSpeed * 1.25, v.speed));
     const maxBank = spec.kind === 'jetliner' ? (assist ? 0.85 : 0.72) : assist ? 1.1 : 1.0;
-    v.rollAngle += (-input.steer * maxBank * Math.min(1, v.speed / vs) - v.rollAngle) * Math.min(1, (assist ? 6 : 2.6) * clampedDt);
-    v.heading += ((-GRAVITY * (assist ? 2.4 : 1.8) * Math.tan(v.rollAngle)) / Math.max(18, v.speed)) * clampedDt;
+    v.rollAngle += (-input.steer * maxBank * Math.min(1, v.speed / vs) - v.rollAngle) * Math.min(1, (assist ? 6 * sens : 2.6) * clampedDt);
+    v.heading += ((-GRAVITY * (assist ? 2.4 * keen : 1.8) * Math.tan(v.rollAngle)) / Math.max(18, v.speed)) * clampedDt;
     v.lateralVel *= Math.max(0, 1 - 3 * clampedDt);
   } else if (isWatercraft) {
     // Water resistance grows with the square of the speed; a hull slides through its turns.
@@ -3428,7 +3432,7 @@ export function stepVehiclePhysics(
     v.speed = Math.max(-spec.maxSpeed * 0.25, Math.min(spec.maxSpeed, v.speed));
     // the rudder needs flow over it
     const bite = Math.min(1, Math.abs(v.speed) / 6) * (1 - 0.45 * speedRatio);
-    v.heading += (input.steer * spec.turnSpeed * (assist ? 0.85 : 0.42) * bite * (v.speed >= -0.1 ? 1 : -1) + v.angularVel) * clampedDt;
+    v.heading += (input.steer * spec.turnSpeed * (assist ? 0.85 * keen : 0.42) * bite * (v.speed >= -0.1 ? 1 : -1) + v.angularVel) * clampedDt;
     v.angularVel *= Math.max(0, 1 - 2.5 * clampedDt);
     v.lateralVel += (-input.steer * Math.abs(v.speed) * (assist ? 0.1 : 0.24) - v.lateralVel) * Math.min(1, (assist ? 3 : 1.8) * clampedDt);
   } else {
@@ -3490,7 +3494,7 @@ export function stepVehiclePhysics(
         // spent on sliding wide. Rain and dirt take only half as much off as they do for everyone else.
         limit = Math.min(2.4, limit * Math.sqrt(((spec.grip / 7.4) * GRAVITY * 1.12) / mu), Math.abs(v.speed * Math.tan(0.72)) / wheelbase);
         const turn = Math.max(-1, Math.min(1, v.steerAngle / fullLock));
-        yaw = Math.sign(turn) * Math.abs(turn) ** 0.62 * limit * (v.speed < 0 ? -1 : 1);
+        yaw = Math.sign(turn) * Math.abs(turn) ** 0.62 * limit * keen * (v.speed < 0 ? -1 : 1);
       }
       v.heading += (yaw + v.angularVel) * clampedDt;
       v.angularVel *= Math.max(0, 1 - 5 * clampedDt);
