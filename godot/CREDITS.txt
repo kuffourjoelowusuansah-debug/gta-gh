@@ -23,8 +23,11 @@ Others: Freesound and OpenGameArt, through game-sound-effects.
 Music
 CC0, OpenGameArt. "New Sunrise" and "Production Theme Intro" by nene, "The Hunt" by Sudocolon, "The Rush" by tebruno99.
 
+World map
+Made with Natural Earth (naturalearthdata.com), public domain.
+
 Lettering
-Sofia Sans Extra Condensed and Overpass, SIL Open Font License.
+Sofia Sans Extra Condensed and Overpass, SIL Open Font License. Shop signs abroad: Noto Sans, SIL Open Font License.
 
 Engine
 Godot Engine, copyright 2014 to present Godot Engine contributors, MIT licence (godotengine.org/license).

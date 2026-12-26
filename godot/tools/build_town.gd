@@ -1,5 +1,5 @@
 extends SceneTree
-## Builds the trial street and saves it as town/town.scn.
+## Lays roads and builds houses; build_city.gd goes on from here.
 ##   godot --headless --path godot -s tools/build_town.gd
 ## Change the numbers or lists here and run it again to get a different street.
 
@@ -34,6 +34,10 @@ var shade_boxes: Array = []   # [corner, corner, place]
 
 
 func _initialize() -> void:
+	push_error("Run tools/build_city.gd, which builds every place, this town included")
+	quit(1)
+
+func _start() -> void:
 	rng.seed = 11
 	town = Node3D.new()
 	town.name = "Town"
@@ -41,22 +45,17 @@ func _initialize() -> void:
 	solid = StaticBody3D.new()
 	solid.name = "Solid"
 	add(town, solid)
+
+## The first town, as it is known from the missions.
+func old_town() -> void:
 	ground()
 	streets()
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
 			block(sx, sz)
 	outer_ring()
-	skyline()
 	plants_and_poles()
-	var ps := PackedScene.new()
-	ps.pack(town)
-	var err := ResourceSaver.save(ps, "res://town/town.scn", ResourceSaver.FLAG_COMPRESS)
-	print("town saved ", error_string(err), ", triangles ", tris)
-	quit(err)
 
-
-# ---------------------------------------------------------------- materials
 func tex(n: String) -> Texture2D:
 	return load("res://textures/%s.png" % n)
 
@@ -150,7 +149,8 @@ func quad(m: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, ca: Color, 
 		s["t2"].append_array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 	else:
 		s["t2"].append_array(uv2)
-	s["i"].append_array([o, o + 2, o + 1, o, o + 3, o + 2])
+	s["i"].append_array([o, o + 2, o + 1])
+	if not c.is_equal_approx(d): s["i"].append_array([o, o + 3, o + 2])
 
 ## A box from corner p to corner q. `skip` leaves faces out: l r (x), b t (y), k f (z back, front).
 func box(m: String, p: Vector3, q: Vector3, c: Color, skip := "") -> void:
@@ -198,6 +198,7 @@ func add(parent: Node, n: Node) -> void:
 
 ## Simple boxes that throw the shadows of a whole row of buildings in one go.
 func finish_shadows() -> void:
+	if shade_boxes.is_empty(): return
 	for b: Array in shade_boxes:
 		xf = b[2]
 		box("concrete", b[0], b[1], Color.WHITE)
@@ -214,13 +215,15 @@ func finish(n: String, parent: Node = null, far := 0.0, shadows := true) -> Mesh
 		a[Mesh.ARRAY_VERTEX] = s["v"]; a[Mesh.ARRAY_NORMAL] = s["n"]; a[Mesh.ARRAY_TEX_UV] = s["t"]; a[Mesh.ARRAY_COLOR] = s["c"]; a[Mesh.ARRAY_INDEX] = s["i"]
 		if m == "road":
 			a[Mesh.ARRAY_TEX_UV2] = s["t2"]
-		if m in ["wall", "road", "concrete", "paving", "ground"]:
+		if m in ["wall", "road", "concrete", "paving", "ground", "brick", "stone", "slate", "tile", "plaster", "cobbles", "pavers", "waves", "grass", "land", "runway"]:
 			var st := SurfaceTool.new()
 			st.create_from_arrays(a)
 			st.generate_tangents()
 			a = st.commit_to_arrays()
 		tris += s["i"].size() / 3
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, mats[m], m)
+		if parent != null: im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, mats[m], m, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)      # a building: small, so half the memory shows no difference
+		else: im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, mats[m], m)
+	if surf.is_empty(): return null
 	surf = {}
 	var mi := MeshInstance3D.new()
 	mi.name = n
@@ -269,9 +272,9 @@ func strip(m: String, x0: float, x1: float, z0: float, z1: float, y: float, c: C
 
 func ground() -> void:
 	xf = Transform3D.IDENTITY
-	quad("ground", Vector3(-600, -0.05, 600), Vector3(600, -0.05, 600), Vector3(600, -0.05, -600), Vector3(-600, -0.05, -600), col("b59a7a"))
+	quad("ground", Vector3(-139, -0.05, 179), Vector3(139, -0.05, 179), Vector3(139, -0.05, -179), Vector3(-139, -0.05, -179), col("b59a7a"))
 	finish("Ground", null, 0, false)
-	block_solid(Vector3(1200, 2, 1200), Transform3D(Basis(), Vector3(0, -1, 0)))
+	block_solid(Vector3(277, 2, 357), Transform3D(Basis(), Vector3(0, -1, 0)))
 
 func pavement(x0: float, x1: float, z0: float, z1: float) -> void:
 	var c := col("cfc9bd")
@@ -345,7 +348,8 @@ func streets() -> void:
 	for sx: Array in shape:
 		for sz: Array in [[SIDE, ZS - SIDE], [-ZS + SIDE, -SIDE]]:
 			pavement(sx[0], sx[1], sz[0], sz[1])
-	pavement(XS + SIDE, XS + SIDE + 60, -ZS - 60, ZS + 60)
+	pavement(XS + SIDE, XS + SIDE + 60, -ZS - 60, -SIDE)          # the airport road leaves here
+	pavement(XS + SIDE, XS + SIDE + 60, SIDE, ZS + 60)
 	pavement(-XS - SIDE - 60, -XS - SIDE, -ZS - 60, ZS + 60)
 	pavement(-XS - SIDE + 0.01, XS + SIDE - 0.01, ZS + SIDE, ZS + 60)
 	pavement(-XS - SIDE + 0.01, XS + SIDE - 0.01, -ZS - 60, -ZS - SIDE)
@@ -477,16 +481,17 @@ func sign_board(x0: float, x1: float, y: float) -> void:
 	var cx := (x0 + x1) * 0.5
 	var i := sign_no % 16
 	sign_no += 7
-	if i == HOTEL or i == SALON:             # the mission needs these two in one place only
+	if get("id") == "accra" and (i == HOTEL or i == SALON):             # the mission needs these two in one place only
 		i = (i + 3) % 16
 	var here := xf * Vector3(cx, 0, 0)
-	if Vector2(here.x, here.z).distance_to(Vector2(-12.6, 46)) < 5.5 and not HOTEL in placed:
+	if get("id") != "accra": pass
+	elif Vector2(here.x, here.z).distance_to(Vector2(-12.6, 46)) < 5.5 and not HOTEL in placed:
 		i = HOTEL
 		placed.append(i)
 	elif Vector2(here.x, here.z).distance_to(Vector2(-66.6, -58)) < 4.5 and not SALON in placed:
 		i = SALON
 		placed.append(i)
-	if i == HOTEL or i == SALON:
+	if get("id") == "accra" and (i == HOTEL or i == SALON):
 		print("sign ", i, " at ", here)
 	var r := Rect2((i % 2) * 0.5, (i / 2) * 0.125, 0.5, 0.125)
 	box("metal", Vector3(cx - w * 0.5 - 0.04, y - 0.04, 0), Vector3(cx + w * 0.5 + 0.04, y + h + 0.04, 0.12), col("3a3f42"), "k")
@@ -684,7 +689,8 @@ func block(sx: float, sz: float) -> void:
 func outer_ring() -> void:
 	var x := XS + SIDE + 2.8
 	var z := ZS + SIDE + 2.8
-	terrace(Vector3(x, 0, -z), -PI / 2, z * 2, 0.95)
+	terrace(Vector3(x, 0, -z), -PI / 2, z - 14, 0.95)
+	terrace(Vector3(x, 0, 14), -PI / 2, z - 14, 0.95)
 	terrace(Vector3(-x, 0, z), PI / 2, z * 2, 0.95)
 	terrace(Vector3(x, 0, z), PI, x * 2, 1.2)
 	terrace(Vector3(-x, 0, -z), 0, x * 2, 1.2)

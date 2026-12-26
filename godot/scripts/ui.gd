@@ -10,6 +10,12 @@ signal resume
 signal retry
 signal to_title
 signal setting(key: String, value: float)
+signal book(to: String)
+signal guide_to(name: String, at: Vector3)
+signal open_map
+signal flight_view
+signal flight_quick
+signal flight_skip
 
 var pad: Pad
 var settings := {"steering": 1.0, "volume": 1.0, "music": 1.0, "blood": 1.0, "fps": 0.0}
@@ -425,8 +431,8 @@ func _heading(v: Control, t: String, size := 58) -> void:
 
 var _args: Array = []
 
-func title(done: Dictionary, next: int, cash: int, who: String) -> void:
-	_args = [done, next, cash, who]
+func title(done: Dictionary, next: int, cash: int, who: String, place := "Accra", seen := 0) -> void:
+	_args = [done, next, cash, who, place, seen]
 	show_hud(false)
 	var v := _side()
 	var logo := TextureRect.new()
@@ -448,7 +454,7 @@ func title(done: Dictionary, next: int, cash: int, who: String) -> void:
 	s.add_child(c)
 	v.add_child(s)
 	if next >= 0: _add_button(v, "Play", func() -> void: play.emit(next, 0), true)
-	_add_button(v, "Free play", func() -> void: roam.emit(), next < 0)
+	_add_button(v, "Explore " + place, func() -> void: roam.emit(), next < 0)
 	_add_button(v, "Missions", _missions)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
@@ -463,7 +469,7 @@ func title(done: Dictionary, next: int, cash: int, who: String) -> void:
 		x.add_theme_font_size_override("font_size", 26)
 		x.alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-func _title_again() -> void: title(_args[0], _args[1], _args[2], _args[3])
+func _title_again() -> void: title(_args[0], _args[1], _args[2], _args[3], _args[4], _args[5])
 
 func _scroll(v: Control, tall: float) -> VBoxContainer:
 	var sc := ScrollContainer.new()
@@ -543,6 +549,7 @@ func paused(on_job: bool) -> void:
 	if on_job:
 		_add_button(v, "Try this part again", func() -> void: retry.emit())
 		_add_button(v, "Leave the mission", func() -> void: roam.emit())
+	_add_button(v, "Map", func() -> void: open_map.emit())
 	_add_button(v, "Settings", func() -> void: _settings(again))
 	_add_button(v, "Main menu", func() -> void: to_title.emit())
 	if not pad.touch:
@@ -631,3 +638,219 @@ func _credits(back: Callable) -> void:
 	sc.add_child(l)
 	v.add_child(sc)
 	_add_button(v, "Back", func() -> void: _settings(back), true)
+
+
+# ------------------------------------------------------------ places and flights
+func sign_look(airport: bool) -> void:
+	if _sign.get_meta("airport", false) == airport: return
+	_sign.set_meta("airport", airport)
+	_sign.add_theme_stylebox_override("panel", Look.board(Look.YELLOW if airport else Look.GREEN, 14, 16, Look.INK if airport else Color.WHITE))
+	for l: Label in [_sign_text, _sign_dist]: l.add_theme_color_override("font_color", Look.INK if airport else Color.WHITE)
+	_arrow.colour = Look.INK if airport else Color.WHITE
+
+## The loading picture with other words, or gone again when there are none.
+func wait(t: String) -> void:
+	_black.get_child(0).visible = t != ""
+	_black_text.text = t
+	if t != "":
+		_black.visible = true
+		_black.modulate.a = 1
+
+func city_map(place: String, country: String, pins: Array, me: Vector3, facing: float, target: Vector3, route: PackedVector2Array, free: bool) -> void:
+	show_hud(false)
+	var v := _side()
+	var m := CityMap.new()
+	m.pins = pins
+	m.me = Vector2(me.x, me.z)
+	m.facing = facing
+	m.route = route
+	if target != Vector3.INF: m.target = Vector2(target.x, target.z)
+	_menu.add_child(m)
+	_menu.move_child(m, 0)
+	_heading(v, place, 50)
+	v.add_child(Look.label(country, 21, false, Look.SAND))
+	var b := _scroll(v, 360)
+	if free:
+		m.picked.connect(func(n: String, at: Vector3) -> void: guide_to.emit(n, at))
+		for p: Array in pins:
+			var d := Vector2(p[1].x - me.x, p[1].z - me.z).length()
+			_row(b, p[0], "%d m from here" % (roundi(d / 10) * 10) if d < 1000 else "%.1f km from here" % (d / 1000), "Go", func() -> void: guide_to.emit(p[0], p[1]))
+	else:
+		var l := Look.label("Finish or leave the mission to be guided somewhere else.", 20)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 330
+		b.add_child(l)
+	_add_button(v, "Back", func() -> void: paused(_on_job), true)
+
+## The board at the airport: every flight, and the way it goes on the map.
+func departures(from: String, cash: int) -> void:
+	show_hud(false)
+	_clear()
+	var back := ColorRect.new()
+	back.color = Look.INK
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu.add_child(back)
+	var head := ColorRect.new()
+	head.color = Look.YELLOW
+	head.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	head.offset_bottom = 84
+	_menu.add_child(head)
+	var t := Look.label("Departures", 54, true, Look.INK)
+	t.position = Vector2(56, 10)
+	_menu.add_child(t)
+	var money := Look.label("₵%d" % cash, 38, true, Look.INK)
+	money.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	money.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	money.offset_right = -56
+	money.offset_top = 20
+	_menu.add_child(money)
+	var map := RouteMap.new()
+	map.from = from
+	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map.offset_left = 520
+	map.offset_top = 108
+	map.offset_right = -40
+	map.offset_bottom = -132
+	_menu.add_child(map)
+	var go := Look.button("", true)
+	go.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	go.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	go.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	go.offset_right = -40
+	go.offset_bottom = -28
+	go.custom_minimum_size = Vector2(430, 80)
+	go.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var about := Look.label("", 22)
+	about.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	about.offset_left = 524
+	about.offset_top = -100
+	about.offset_right = 860
+	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	about.custom_minimum_size.x = 330
+	var side := VBoxContainer.new()
+	side.position = Vector2(40, 104)
+	side.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	side.offset_left = 40
+	side.offset_top = 104
+	side.offset_bottom = -28
+	side.offset_right = 494
+	side.add_theme_constant_override("separation", 8)
+	_menu.add_child(side)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 6)
+	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(list)
+	var rows := {}
+	var chosen := [""]
+	var pick := func(to: String) -> void:
+		chosen[0] = to
+		map.to = to
+		map.queue_redraw()
+		var pay := Places.price(from, to)
+		go.text = "Fly to %s" % Places.label(to)
+		go.disabled = cash < pay
+		about.text = "%s, %s km" % [Places.ALL[to]["country"], _thousands(int(Places.distance(from, to)))]
+		if cash < pay: about.text += "\nYou need ₵%d more. Famous places pay ₵150 each." % (pay - cash)
+		for k: String in rows:
+			var on := k == to
+			rows[k][0].add_theme_stylebox_override("normal", Look.board(Look.YELLOW if on else Color("1c2023"), 8, 16))
+			for l: Label in rows[k][1]: l.add_theme_color_override("font_color", Look.INK if on else Look.YELLOW)
+	var first := ""
+	var n := 0
+	for k: String in Places.ORDER:
+		if k == from: continue
+		if first == "": first = k
+		var b := Look.button("")
+		b.custom_minimum_size = Vector2(454, 60)
+		b.add_theme_stylebox_override("hover", Look.board(Color("2c3236"), 8, 16))
+		b.add_theme_stylebox_override("pressed", Look.board(Color("2c3236"), 8, 16))
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var ls: Array = []
+		for e: Array in [["%02d:%02d" % [16 + n / 3, (n * 20 + 10) % 60], 18.0, 0], [Places.label(k), 104.0, 0], ["₵%d" % Places.price(from, k), 330.0, 1]]:
+			var l := Look.label(e[0], 32, true, Look.YELLOW)
+			l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			l.offset_left = e[1]
+			l.offset_right = -18
+			if e[2]: l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			b.add_child(l)
+			ls.append(l)
+		rows[k] = [b, ls]
+		b.pressed.connect(func() -> void: pick.call(k))
+		list.add_child(b)
+		n += 1
+	var leave := _add_button(side, "Leave the desk", func() -> void: resume.emit())
+	leave.custom_minimum_size = Vector2(454, 60)
+	_menu.add_child(about)
+	_menu.add_child(go)
+	go.add_theme_stylebox_override("disabled", Look.board(Color(Look.CORAL, 0.3), 12, 22))
+	go.pressed.connect(func() -> void: book.emit(chosen[0]))
+	pick.call(first)
+
+static func _thousands(n: int) -> String: return "%d,%03d" % [n / 1000, n % 1000] if n >= 1000 else str(n)
+
+var _air: Control
+var _air_map: RouteMap
+var _air_quick: Button
+var _air_view: Button
+
+## What you see on board: how far it is, and buttons for the view, for time and for leaving it out.
+func flying(from: String, to: String) -> void:
+	if _air: _air.queue_free()
+	_air = null
+	if to == "": return
+	_air = Control.new()
+	_air.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_air)
+	_root.move_child(_air, 1)
+	var p := PanelContainer.new()
+	var st := Look.board(Look.YELLOW, 12, 16, Look.INK)
+	p.add_theme_stylebox_override("panel", st)
+	p.position = Vector2(46, 28)
+	_air.add_child(p)
+	var c := VBoxContainer.new()
+	c.add_theme_constant_override("separation", -2)
+	p.add_child(c)
+	c.add_child(Look.label("%s to %s" % [Places.label(from), Places.label(to)], 34, true, Look.INK))
+	c.add_child(Look.label("%s km" % _thousands(int(Places.distance(from, to))), 20, false, Look.INK))
+	var f := PanelContainer.new()
+	var fs := Look.board(Look.INK, 10, 4)
+	fs.set_content_margin_all(4)
+	f.add_theme_stylebox_override("panel", fs)
+	f.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	f.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	f.offset_left = 46
+	f.offset_bottom = -28
+	_air.add_child(f)
+	_air_map = RouteMap.new()
+	_air_map.custom_minimum_size = Vector2(340, 129)
+	_air_map.names = false
+	_air_map.from = from
+	_air_map.to = to
+	_air_map.share = 0
+	f.add_child(_air_map)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	h.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	h.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	h.offset_right = -46
+	h.offset_bottom = -28
+	_air.add_child(h)
+	_air_view = _add_button(h, "Look outside", func() -> void: flight_view.emit())
+	_air_quick = _add_button(h, "Faster", func() -> void: flight_quick.emit())
+	var skip := _add_button(h, "Skip", func() -> void: flight_skip.emit())
+	for b: Button in [_air_view, _air_quick, skip]:
+		b.custom_minimum_size = Vector2(150, 68)
+		b.add_theme_font_size_override("font_size", 30)
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.add_theme_stylebox_override("normal", Look.board(Color(Look.NIGHT, 0.88), 12, 20))
+	_air_view.custom_minimum_size.x = 220
+
+func flight_share(k: float, quick: bool, inside: bool) -> void:
+	if _air == null: return
+	_air_map.share = k
+	_air_map.queue_redraw()
+	_air_quick.text = "Normal speed" if quick else "Faster"
+	_air_view.text = "Look outside" if inside else "Window seat"

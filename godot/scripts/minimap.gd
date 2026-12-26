@@ -16,10 +16,12 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("1b4350"))
 	var k := 1.15
 	draw_set_transform_matrix(Transform2D(facing + PI, Vector2(size.x * 0.5, size.y * 0.66)) * Transform2D(0, Vector2(k, k), 0, Vector2.ZERO) * Transform2D(0, -at))
-	for x: float in [-74.0, 0.0, 74.0]:
-		draw_line(Vector2(x, -123), Vector2(x, 123), Color("d8dfe0"), 17 if x == 0 else 10)
-	for z: float in [-118.0, 0.0, 118.0]:
-		draw_line(Vector2(-79, z), Vector2(79, z), Color("d8dfe0"), 10)
+	for l: Dictionary in Town.links:
+		var line: PackedVector2Array = l["line"]
+		if (line[0] + line[-1]).distance_to(at * 2) < 400 + float(l["long"]): draw_polyline(line, Color("d8dfe0"), float(l["h"]) * 2.0)
+	if Town.spots.has("runway"):
+		draw_line(Vector2(Town.spots["runway"], -470), Vector2(Town.spots["runway"], 470), Color("8fa3a8"), 38)
+		draw_rect(Rect2(534, -46, 28, 92), Color("f5c518"))
 	if route.size() > 1:
 		draw_polyline(route, Look.CORAL, 5)
 	for d: Array in dots:

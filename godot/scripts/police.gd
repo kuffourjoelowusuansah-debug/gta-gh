@@ -125,10 +125,10 @@ func _patrol() -> void:
 	var me: Vector3 = game.me()
 	var best := -1
 	var score := INF
-	for i in 9:
+	for i in Town.nodes.size():
 		var p := Town.crossing(i)
 		var d := p.distance_to(Vector2(me.x, me.z))
-		if d < 48: continue
+		if d < 48 or d > 260: continue
 		var free := true
 		for c in Car.all:
 			if Vector2(c.global_position.x, c.global_position.z).distance_to(p) < 9: free = false
@@ -141,7 +141,7 @@ func _patrol() -> void:
 	add_child(c)
 	var r := Town.route(Vector3(at.x, 0, at.y), last)
 	var to := (r[1] - at).normalized() if r[1].distance_to(at) > 1 or r.size() < 3 else (r[2] - at).normalized()
-	c.global_transform = Transform3D(Basis(Vector3.UP, atan2(to.x, to.y)), Vector3(at.x, 0.3, at.y))
+	c.global_transform = Transform3D(Basis(Vector3.UP, atan2(to.x, to.y)), Vector3(at.x, Town.height(at.x, at.y) + 0.3, at.y))
 	c.reset_physics_interpolation()
 	c.seat(Folk.officer())
 	c.siren(true)
@@ -150,21 +150,29 @@ func _patrol() -> void:
 func _sight(c: Car) -> void:
 	if sees_from(c.global_position + Vector3.UP * 1.3): spot(game.me())
 
-## Along the streets towards a place, on the right-hand side.
+## Along the streets towards a place, on the right side of the road for this country.
 static func follow(c: Car, to: Vector3, want: float, dt: float) -> void:
 	var me := Vector2(c.global_position.x, c.global_position.z)
 	var r := Town.route(c.global_position, to)
 	var aim := r[1]
 	if r.size() > 2:
 		var d := (r[1] - r[0]).normalized()
-		var axis := Vector2(signf(d.x), 0) if absf(d.x) > absf(d.y) else Vector2(0, signf(d.y))
+		var s := Town._part(me)
+		var axis := d
+		var h := 4.8
+		if s.size():
+			var l: PackedVector2Array = Town.links[s[0]]["line"]
+			var x := (l[s[1] + 1] - l[s[1]]).normalized()
+			if absf(x.dot(d)) > 0.6: axis = x * signf(x.dot(d))
+			h = Town.links[s[0]]["h"]
 		var next := (r[2] - r[1]).normalized()
-		var off := 3.6 if absf(r[1].x) < 1 and axis.x == 0 else 1.9
-		var lane := r[1] + Vector2(-axis.y, axis.x) * off
+		var off := 3.6 if h > 8 else (3.0 if h > 7 else 1.9)
+		var lane := r[1] + Vector2(-axis.y, axis.x) * (off if not Town.left else -off)
 		var al := (lane - me).dot(axis)
 		aim = lane - axis * maxf(0, al - 10)
 		if al < 8: aim = lane + next * (9 - al)
-		want = minf(want, 8.0 + maxf(0, me.distance_to(r[1]) - 10) * 0.42) if absf(axis.dot(next)) < 0.7 else want
+		var bend := absf(axis.angle_to(next))
+		if bend > 0.25: want = minf(want, lerpf(20.0, 8.0, clampf((bend - 0.25) / 0.6, 0, 1)) + maxf(0, me.distance_to(r[1]) - 10) * 0.42)
 	c.handbrake = false
 	c.head_for(Vector3(aim.x, 0, aim.y), want, dt)
 
@@ -210,7 +218,7 @@ func board(w: Folk) -> void:
 func _cruise(c: Car, dt: float) -> void:
 	var g: Vector3 = c.get_meta("goal", Vector3.INF)
 	if g == Vector3.INF or c.global_position.distance_to(g) < 14:
-		var p := Town.crossing([0, 2, 6, 8][randi() % 4])
+		var p := Town.crossing(randi() % Town.nodes.size())
 		c.set_meta("goal", Vector3(p.x, 0, p.y))
 		g = Vector3(p.x, 0, p.y)
 	var r: Array = game.traffic.room(c, 20.0)

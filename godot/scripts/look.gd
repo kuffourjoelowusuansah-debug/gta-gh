@@ -5,6 +5,8 @@ const NIGHT := Color("0b1c23")
 const PANEL := Color("12303b")
 const GREEN := Color("0b6b47")
 const CORAL := Color("ff6b4a")
+const YELLOW := Color("f5c518")
+const INK := Color("101214")
 const SAND := Color("e9dfca")
 
 static func title(weight := 800) -> Font:

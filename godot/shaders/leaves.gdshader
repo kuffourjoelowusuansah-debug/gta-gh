@@ -5,6 +5,7 @@ uniform sampler2D photo : source_color, repeat_enable, filter_linear_mipmap;
 uniform float sway = 0.12;
 uniform float base = 4.0;
 uniform float depth = 4.0;
+uniform float grey = 0.0;       // 1 for blossom: only light and dark is kept of the leaf
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float size = length(MODEL_MATRIX[1].xyz);
@@ -14,6 +15,7 @@ void vertex() {
 }
 void fragment() {
 	vec4 t = texture(photo, UV);
+	t.rgb = mix(t.rgb, vec3(dot(t.rgb, vec3(0.35, 0.5, 0.15)) * 1.5 + 0.12), grey);
 	ALBEDO = t.rgb * COLOR.rgb;
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.45;

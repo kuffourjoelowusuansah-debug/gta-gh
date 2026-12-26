@@ -47,7 +47,7 @@ func say(t: String) -> void:
 	print("m%d %.0fs %s" % [m, _t, t])
 
 func _physics_process(dt: float) -> void:
-	if g == null or not g.bot or _end: return
+	if g == null or not g.bot or _end or g.state == "load" or g.player == null: return
 	_t += dt
 	_n += 1
 	if g.step != _last and g.state == "play":

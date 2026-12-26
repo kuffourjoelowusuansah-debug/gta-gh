@@ -41,3 +41,9 @@ lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/size.mobile=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 textures/default_filters/anisotropic_filtering_level=3
+
+[compression]
+
+formats/zstd/long_distance_matching=true
+formats/zstd/compression_level=19
+formats/zstd/window_log_size=27

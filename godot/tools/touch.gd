@@ -71,4 +71,34 @@ func _ready() -> void:
 	await wait(6.0); ok("up again: hp %.0f stars %d" % [g.hp, g.police.stars], g.hp > 50 and g.police.stars == 0 and g.state == "play" and not g.busy)
 	g._save(); g.cash = 7; g.done = {}; g.guns = {}; g._load_saved()
 	ok("saved: cash %d next %d" % [g.cash, g.next_mission()], g.cash > 7 and g.next_mission() == 1 and g.guns.has("pistol"))
+	# the map, the airport and a flight
+	await tap("pause"); await wait(0.3); await press("Map"); await wait(0.4)
+	var m: CityMap = g.ui.find_children("*", "CityMap", true, false)[0]
+	var z := m.zoom; var c := Vector2(sz.x * 0.62, sz.y * 0.5)
+	finger(6, c - Vector2(80, 0), true); finger(7, c + Vector2(80, 0), true); await wait(0.05)
+	for k in 5: drag(6, c - Vector2(100 + k * 20, 0), Vector2(-20, 0)); drag(7, c + Vector2(100 + k * 20, 0), Vector2(20, 0)); await wait(0.03)
+	finger(6, c - Vector2(180, 0), false); finger(7, c + Vector2(180, 0), false); await wait(0.1)
+	ok("pinch: %.2f to %.2f" % [z, m.zoom], m.zoom > z * 1.5)
+	var was := m.mid
+	finger(6, c, true); await wait(0.05); drag(6, c + Vector2(90, 0), Vector2(90, 0)); finger(6, c + Vector2(90, 0), false); await wait(0.1)
+	ok("the map moves", m.mid.x < was.x - 10 and g.state == "paused")
+	m.zoom = 1.0; m.mid = Vector2(500, 0); m.queue_redraw(); await wait(0.2)
+	for b: Array in m._boxes:
+		if b[1][0] == "Airport":
+			var at: Vector2 = (b[0] as Rect2).get_center()
+			finger(6, at, true); await wait(0.05); finger(6, at, false); await wait(0.3); break
+	ok("tapped the airport sign: guided to " + str(g.gps.get("name", "")), g.gps.get("name", "") == "Airport" and g.state == "play")
+	g.cash = 500; g._stand(Town.spots["airport"], 0.0); await wait(0.5); ok("desk button: " + pad.use_text, pad.use_text == "Book")
+	await tap("use"); await wait(0.4)
+	for b: Button in g.ui.find_children("*", "Button", true, false):
+		if b.get_child_count() > 1 and b.get_child(1) is Label and b.get_child(1).text == "Tokyo":
+			var at := b.get_global_rect().get_center(); finger(0, at, true); await wait(0.1); finger(0, at, false); await wait(0.1)
+	await press("Fly to Tokyo"); await wait(2.5); ok("on board, cash %d" % g.cash, g.state == "fly" and g.cash == 330)
+	await press("Look outside"); ok("outside", not g.flight.inside)
+	await press("Faster"); ok("faster", g.flight.quick > 1)
+	await press("Skip")
+	while g.state != "play": await get_tree().process_frame
+	await wait(0.5); ok("landed in " + Town.id, Town.id == "tokyo" and g.player.visible)
+	await tap("use"); await wait(3.0)
+	g._load_saved(); ok("next time you start in " + g._start, g._start == "tokyo")
 	get_tree().quit()

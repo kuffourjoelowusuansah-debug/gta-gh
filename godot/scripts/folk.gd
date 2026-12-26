@@ -26,7 +26,6 @@ const GANG := [
 	["m-locs", "4a2c1d", "14100d", "4a1a1c", "1f2125", "c8c1b2", {}],
 ]
 const POLICE := ["m-police", "f-police", "m-police2"]
-const HELLO := ["Good afternoon!", "Drive slowly on this street.", "It is hot today, eh?", "Looking for the bank? Left at the lights.", "Mind the taxis. They don't stop for anybody.", "You look like you're late for something."]
 
 static var all: Array[Folk] = []
 static var game: Node
@@ -68,8 +67,7 @@ static func look(l: Array) -> Person:
 	return Person.make(l[0], Color(l[1]), Color(l[2]), Color(l[3]), Color(l[4]), Color(l[5]), l[6])
 
 static func officer() -> Person:
-	var skins := ["4a2c1d", "5c3a24", "6f4329", "3b2219"]
-	return Person.make(POLICE[randi() % 3], Color(skins[randi() % 4]), Color("0d0b0a"), Color("8a9bb5"), Color("1a2233"), Color("111214"), {"gear": Color("141c30")})
+	return Places.officer()
 
 static func spawn(p: Person, r: String, at: Vector3) -> Folk:
 	var w := Folk.new()
@@ -169,7 +167,7 @@ func say(s: String) -> void:
 func greet() -> void:
 	if role == "cop": say(["Move along, please.", "Keep it under forty in town.", "Everything all right?"][randi() % 3])
 	elif doing in ["flee", "cower"]: say("Please, leave me alone!")
-	else: say(HELLO[randi() % HELLO.size()])
+	else: say(Places.here()["hello"][randi() % 6])
 	if doing == "walk":
 		_away = game.me()
 		begin_to("talk", 4)
@@ -331,8 +329,9 @@ func _go(d: Vector3, s: float, dt: float, walls: bool, turn := true) -> void:
 			if absf(o.x) < 0.6 and absf(o.z) < 0.6 and o.length() < 0.55 and o.length() > 0.01: d = (d + o.normalized() * 0.8).normalized()
 	if turn: _face(d, dt, 8)
 	global_position += d * s * dt
-	global_position.x = clampf(global_position.x, -88, 88)
-	global_position.z = clampf(global_position.z, -132, 132)
+	if Town.sea > -50 and _tick % 5 == 0 and Town.height(global_position.x, global_position.z) < Town.sea + 0.5:     # not into the water
+		global_position -= d * s * dt * 6
+		_away = global_position + d * 6
 	_ground(dt)
 	body.move_at(s)
 

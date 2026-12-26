@@ -372,7 +372,7 @@ func siren(on: bool) -> void:
 	beacon = on
 	if _skin: _skin.set_shader_parameter("beacon", 1.0 if on else 0.0)
 	if on:
-		var st: AudioStreamMP3 = load("res://sounds/siren-wail.mp3").duplicate()
+		var st: AudioStreamMP3 = load("res://sounds/siren-%s.mp3" % {"paris": "two-tone", "tokyo": "slow"}.get(Town.id, "wail")).duplicate()
 		st.loop = true
 		_siren.stream = st
 		_siren.unit_size = 11

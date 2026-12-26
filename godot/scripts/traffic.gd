@@ -24,36 +24,65 @@ var _busy := {}              # crossing: [trip, seconds]
 var _n := 0
 
 func fill(count: int) -> void:
-	var kinds := ["taxi", "sedan", "trotro", "okada", "sedan", "taxi", "cruiser", "sedan", "taxi", "okada", "trotro", "cruiser"]
-	var legs: Array = []
-	for i in 9:
-		for j in Town.grid().get_point_connections(i): legs.append([i, int(j)])
-	legs.shuffle()
+	var kinds: Array = Places.here()["kinds"]
+	var legs := _legs(0, 230)
 	for k in count:
+		if legs.is_empty(): return
 		var l: Array = legs[k % legs.size()]
-		var c := Car.make_kind(kinds[k % kinds.size()])
-		add_child(c)
-		c.seat(Folk.look(Folk.LOOKS[(k * 5 + 3) % Folk.LOOKS.size()]))
-		var t := Trip.new()
-		t.car = c
-		_leg(t, l[0], l[1])
-		t.s = t.stop * randf_range(0.15, 0.7)
-		trips.append(t)
-		_rail(t, true)
-		_put(t)
+		_one(kinds[k % kinds.size()], l[0], l[1], randf_range(0.15, 0.7))
 
-## One more car, starting from a crossing you cannot see.
-func fill_one(from: int) -> void:
-	var c := Car.make_kind(["taxi", "sedan", "trotro", "okada", "cruiser"][randi() % 5])
+## Streets some way from you, in any order.
+func _legs(near: float, far: float) -> Array:
+	var me: Vector3 = game.me()
+	var out: Array = []
+	for l: Dictionary in Town.links:
+		var line: PackedVector2Array = l["line"]
+		var m := (line[0] + line[-1]) * 0.5
+		var d := m.distance_to(Vector2(me.x, me.z))
+		if d < near or d > far: continue
+		for e: Array in [[l["a"], l["b"]], [l["b"], l["a"]]]:
+			if Town.grid().get_point_connections(e[1]).size() > 1: out.append(e)
+	out.shuffle()
+	return out
+
+func _one(kind: String, a: int, b: int, along: float) -> void:
+	var c := Places.car(kind)
 	add_child(c)
-	c.seat(Folk.look(Folk.LOOKS[randi() % Folk.LOOKS.size()]))
+	c.seat(Folk.look(Places.look()))
 	var t := Trip.new()
 	t.car = c
-	var to := Town.grid().get_point_connections(from)
-	_leg(t, from, int(to[randi() % to.size()]))
+	_leg(t, a, b)
+	t.s = t.stop * along
 	trips.append(t)
 	_rail(t, true)
 	_put(t)
+
+func clear() -> void:
+	for t in trips:
+		if is_instance_valid(t.car): t.car.queue_free()
+	trips.clear()
+	_busy.clear()
+
+## Cars far behind you give way to new ones that are nearer, all out of sight.
+func keep(count: int, cam: Camera3D) -> void:
+	var me: Vector3 = game.me()
+	for t: Trip in trips.duplicate():
+		var d := Vector2(t.car.global_position.x - me.x, t.car.global_position.z - me.z).length()
+		if t.alone or t.car == game.car: continue
+		if d > 330 or d > 210 and not cam.is_position_in_frustum(t.car.global_position):
+			drop(t.car)
+			t.car.queue_free()
+	if trips.size() >= count: return
+	for l: Array in _legs(70, 230):
+		var p := Town.lane(l[0], l[1], true, true)
+		var at := Vector3(p.x, 1, p.y)
+		if at.distance_to(me) < 60 or at.distance_to(me) < 150 and cam.is_position_in_frustum(at) and Town.clear(cam.global_position, at): continue
+		var free := true
+		for c in Car.all:
+			if Vector2(c.global_position.x, c.global_position.z).distance_to(p) < 14: free = false
+		if free:
+			_one(Places.kind(), l[0], l[1], 0.0)
+			return
 
 func _leg(t: Trip, a: int, b: int) -> void:
 	var to: Array = []
@@ -61,24 +90,28 @@ func _leg(t: Trip, a: int, b: int) -> void:
 		if int(n) != a: to.append(int(n))
 	t.a = a
 	t.b = b
-	t.c = to[randi() % to.size()]
-	t.way = leg_curve(t.a, t.b, t.c)
-	t.stop = Town.lane(a, b, true, true).distance_to(Town.lane(a, b, true, false))
+	t.c = to[randi() % to.size()] if to.size() else a
+	var w := leg_curve(t.a, t.b, t.c)
+	t.way = w[0]
+	t.stop = w[1]
 	t.s = 0
 
-static func leg_curve(a: int, b: int, c: int) -> Curve2D:
-	var p0 := Town.lane(a, b, true, true)
-	var p1 := Town.lane(a, b, true, false)
-	var p2 := Town.lane(b, c, true, true)
-	var d1 := (p1 - p0).normalized()
-	var d2 := (Town.crossing(c) - Town.crossing(b)).normalized()
-	var k := p1.distance_to(p2) * 0.42
+static func leg_curve(a: int, b: int, c: int) -> Array:
+	var l := Town.lane_line(a, b)
+	var n := Town.lane_line(b, c)
 	var w := Curve2D.new()
 	w.bake_interval = 0.5
-	w.add_point(p0)
-	w.add_point(p1, Vector2.ZERO, d1 * k)
-	w.add_point(p2, -d2 * k, Vector2.ZERO)
-	return w
+	for i in l.size():
+		if i == 0: w.add_point(l[0], Vector2.ZERO, (l[1] - l[0]) / 3.0)
+		elif i == l.size() - 1: w.add_point(l[i], (l[i - 1] - l[i]) / 3.0)
+		else:
+			var t := (l[i + 1] - l[i - 1]).normalized()
+			w.add_point(l[i], -t * l[i].distance_to(l[i - 1]) / 3.0, t * l[i].distance_to(l[i + 1]) / 3.0)
+	var stop := w.get_baked_length()
+	var k := l[-1].distance_to(n[0]) * 0.42
+	w.set_point_out(l.size() - 1, (l[-1] - l[-2]).normalized() * k)
+	w.add_point(n[0], -(n[1] - n[0]).normalized() * k)
+	return [w, stop]
 
 func _rail(t: Trip, on: bool) -> void:
 	var c := t.car
@@ -98,7 +131,13 @@ func _put(t: Trip) -> void:
 	var o := t.way.sample_baked(maxf(t.s - 1.2, 0), true)
 	var d := (q - o).normalized()
 	var side := Vector2(d.y, -d.x) * t.shift
-	t.car.global_transform = Transform3D(Basis(Vector3.UP, atan2(d.x, d.y)), Vector3(p.x + side.x, 0.02, p.y + side.y))
+	var here := Vector2(p.x + side.x, p.y + side.y)
+	var y0 := Town.height(o.x, o.y)
+	var y1 := Town.height(q.x, q.y)
+	if absf(y1 - y0) > 1.0: y1 = y0
+	var f := Vector3(d.x, (y1 - y0) / maxf(o.distance_to(q), 0.5), d.y).normalized()
+	var x := Vector3.UP.cross(f).normalized()
+	t.car.global_transform = Transform3D(Basis(x, f.cross(x), f), Vector3(here.x, Town.height(p.x, p.y) + 0.02, here.y))
 
 func trip_of(c: Car) -> Trip:
 	for t in trips:
@@ -170,8 +209,8 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 	t.hoot -= dt
 	var here := Vector2(c.global_position.x, c.global_position.z)
 	if not c.rails: t.s = t.way.get_closest_offset(here)
-	var side := t.b % 3 != 1 or t.a / 3 == t.b / 3
-	var want := 7.5 if side else 10.5
+	var road := Town.street(t.a, t.b)
+	var want: float = 13.5 if road["h"] < 4.5 else (7.5 if road["h"] < 7 else 10.5)
 	if t.scared > 0: want = 16
 	var left := t.stop - t.s
 	# the crossing
@@ -194,12 +233,12 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 			t.hoot = randf_range(3, 7)
 			Sound.at("horn-1", c.global_position, -8, randf_range(0.9, 1.15))
 		var still: bool = r[1] is Car and trip_of(r[1]) == null
-		if t.wait > (4.0 if still else 14.0) and float(room(c, 20.0, 3.1)[0]) > 12: t.pass_left = 3.2
+		if t.wait > (4.0 if still else 14.0) and float(room(c, 20.0, 3.1 if not Town.left else -3.1)[0]) > 12: t.pass_left = 3.2
 	else: t.wait = maxf(0, t.wait - dt * 0.5)
 	if t.pass_left > 0:
 		t.pass_left -= dt
-		want = minf(5.0, maxf(0, (float(room(c, 20.0, 3.1 - t.shift)[0]) - 1.5)))
-	t.shift = move_toward(t.shift, 3.1 if t.pass_left > 0 else 0.0, dt * 1.8 * clampf(t.v, 0, 1))
+		want = minf(5.0, maxf(0, (float(room(c, 20.0, (3.1 if not Town.left else -3.1) - t.shift)[0]) - 1.5)))
+	t.shift = move_toward(t.shift, (3.1 if not Town.left else -3.1) if t.pass_left > 0 else 0.0, dt * 1.8 * clampf(t.v, 0, 1))
 	if c.rails:
 		t.v = move_toward(t.v, want, (2.6 if want > t.v else 7.0) * dt)
 		t.s += t.v * dt

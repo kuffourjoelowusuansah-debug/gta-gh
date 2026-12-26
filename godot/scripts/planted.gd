@@ -4,6 +4,7 @@ extends Node3D
 @export var mesh: Mesh
 @export var spots: Array[Transform3D]
 @export var far := 0.0
+@export var near := 0.0        # nearer than this a finer one stands in its place
 
 func _ready() -> void:
 	var groups := {}
@@ -23,4 +24,8 @@ func _ready() -> void:
 		mi.multimesh = mm
 		if far > 0:
 			mi.visibility_range_end = far
+		if near > 0:
+			mi.visibility_range_begin = near
+		if near > 0 or far > 0 and far < 70:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
