@@ -17,3 +17,8 @@ credit required. They are listed anyway. `scripts/build-sounds.py` cuts them and
 | `bed-traffic` | OpenGameArt, CC0: "High traffic road sounds" by IgnasD, opengameart.org/content/high-traffic-road-sounds |
 | `bear-*`, `camel-*` | OpenGameArt, CC0: posted by AntumDeluge (bears from the U.S. Fish & Wildlife Service), opengameart.org/content/bear-growls, /camel-groan |
 | `bed-people`, `bed-wind`, `bed-rain`, and every other animal, bird, horn and splash | npm package game-sound-effects 0.2.6, CC0. `lion-*` is a large animal's roar, not known to be a lion's |
+| `shot-body-*`, `blood-*`, `body-fall-*` | OpenGameArt, CC0: "8 Wet Squish, Slurp Impacts" by qubodup and "Squish Sounds Effects" by ezduzziteh, with thumps from Kenney's Impact Sounds |
+| `pain-man-*` | OpenGameArt, CC0: "Pain sounds by Emopreben", opengameart.org/content/pain-sounds-by-emopreben, and the one below |
+| `death-man-*` | OpenGameArt, CC0: "Grunts, male, death and pain" by thebardofblasphemy, opengameart.org/content/grunts-male-death-and-pain |
+| `pain-woman-*`, `death-woman-*` | OpenGameArt, CC0: "Female hurt grunts & groans" by nocturnalvanguard (AuraVoice), opengameart.org/content/female-hurt-grunts-groans |
+| `scream-1` | npm package game-sound-effects 0.2.6, CC0 |

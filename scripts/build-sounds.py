@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds public/sounds and src/game/soundManifest.ts.
 
-  python3 scripts/build-sounds.py <FreeFirearmsSFXLibrary checkout> <game-sound-effects package> <folder with the car pack> <folder with the places and animals> <unzipped australwaves pack>
+  python3 scripts/build-sounds.py <FreeFirearmsSFXLibrary checkout> <game-sound-effects package> <folder with the car pack> <folder with the places and animals> <unzipped australwaves pack> <folder with the wounds>
+  python3 scripts/build-sounds.py --wounds <game-sound-effects package> <folder with the wounds>   (only those)
 
 Guns, footsteps, skids, crashes, planes and explosions are cut from public-domain (CC0) recordings, listed
 in public/sounds/CREDITS.md. Car, bike and boat engines are worked out here from the engine itself: when
@@ -289,7 +290,69 @@ def sirens():
     siren('siren-slow', lambda t: 435 * 2 ** (0.5 - 0.5 * np.cos(2 * np.pi * t / 8)), 8.0)
 
 
+def wounds(snd, src):
+    """People being shot: the bullet going in, blood on the ground, the body falling, and their voices."""
+    def piece(f, at, length, fade=0.4):
+        x = read(os.path.join(src, f))
+        x = x[int(at * SR):int((at + length) * SR)].copy()
+        x[:int(0.004 * SR)] *= np.linspace(0, 1, int(0.004 * SR))[:, None]
+        n = int(fade * len(x))
+        x[-n:] *= (np.linspace(1, 0, n) ** 1.4)[:, None]
+        return x / np.abs(x).max()
+
+    def layer(parts, length):
+        out = np.zeros((int(length * SR), 1))
+        for x, at, level in parts:
+            a = int(at * SR)
+            x = x[:len(out) - a]
+            out[a:a + len(x)] += x * level
+        n = int(0.15 * SR)
+        out[-n:] *= np.linspace(1, 0, n)[:, None]
+        return out / np.abs(out).max()
+
+    # a dull knock through the body with the wet part just behind it
+    wet = [('sq/im.mp3', 2.30, 0.42), ('sq/im.mp3', 3.32, 0.45), ('sq/im.mp3', 4.16, 0.45), ('sq/im.mp3', 6.98, 0.34), ('sq/s02.mp3', 0, 0.24), ('sq/s06.mp3', 0, 0.28)]
+    for i, w in enumerate(wet):
+        knock = read(snd(f'impact-sounds/impactPunch_medium_00{i % 5}'))
+        knock = knock / np.abs(knock).max()
+        x = layer([(knock, 0, 1.0), (spectrum(piece(*w), low(5200, 1)), 0.012, 0.75)], 0.5)
+        save(f'shot-body-{i + 1}', punch(x, 1.8) * 0.85, 80)
+    # drops and clots landing
+    for i, w in enumerate([('sq/s01_0.mp3', 0, 0.26), ('sq/s03.mp3', 0, 0.24), ('sq/im.mp3', 1.2, 0.44), ('sq/s05.mp3', 0, 0.24)]):
+        save(f'blood-{i + 1}', spectrum(piece(*w), low(3800, 1)) * 0.6, 64)
+    for i in range(3):
+        a = read(snd(f'impact-sounds/impactPunch_heavy_00{i}'))
+        b = read(snd(f'impact-sounds/impactPunch_medium_00{i + 1}'))
+        x = layer([(a / np.abs(a).max(), 0, 1.0), (b / np.abs(b).max(), 0.11 + i * 0.03, 0.55)], 0.7)
+        save(f'body-fall-{i + 1}', punch(spectrum(x, low(1500, 1)), 1.5) * 0.8, 64)
+    voices = {
+        'pain-man': [(f'emo/Painsounds v2 - Track {n}.ogg', a, l) for n, a, l in [('1 - Arrrch', 0.04, 0.46), ('2 - Hurgh', 0, 0.58), ('3 - Huuurh', 0.04, 0.62), ('4 - Arrggh ', 0.1, 0.5), ('5 - Urggh', 0, 0.58)]] + [('bard.wav', 8.36, 0.72)],
+        'pain-woman': [('female.ogg', 0.48, 0.62), ('female.ogg', 2.08, 0.6), ('female.ogg', 3.70, 0.42), ('female.ogg', 7.34, 0.72)],
+        'death-man': [('bard.wav', 0.5, 1.3), ('bard.wav', 14.44, 1.56), ('bard.wav', 20.4, 1.14), ('bard.wav', 35.96, 1.2)],
+        'death-woman': [('female.ogg', 4.96, 1.12), ('female.ogg', 9.38, 0.88), ('female.ogg', 11.68, 0.84)],
+    }
+    for name, takes in voices.items():
+        for i, (f, at, length) in enumerate(takes):
+            x = spectrum(piece(f, at, length, 0.2), high(110))
+            save(f'{name}-{i + 1}', level_out(x, 0.35) * 0.8 if name.startswith('death') else punch(x, 1.3) * 0.8, 80)
+    save('scream-1', punch(read(snd('opengameart/scream-1')), 1.3) * 0.7, 80)
+
+
+def only_wounds():
+    path = os.path.join(ROOT, 'src', 'game', 'soundManifest.ts')
+    wounds(lambda p: os.path.join(sys.argv[2], 'public', 'sounds', p + '.mp3'), sys.argv[3])
+    text = open(path).read()
+    head, rest = text.split('};', 1)
+    lines = [l for l in head.rstrip().split('\n') if not any(l.strip().startswith(f"'{n}'") for n in manifest)]
+    lines[-1] = lines[-1].rstrip(',') + ','
+    lines += [f"  '{n}': 0," for n in manifest]
+    lines[-1] = lines[-1].rstrip(',')
+    open(path, 'w').write('\n'.join(lines) + '\n};' + rest)
+
+
 def main():
+    if sys.argv[1] == '--wounds':
+        return only_wounds()
     guns, pack, cars, places, nature = sys.argv[1:6]
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
@@ -389,6 +452,7 @@ def main():
     save_loop('engine-electric-1', (hum / np.abs(hum).max() * 0.4)[:, None])
 
     surroundings(snd, places, nature)
+    wounds(snd, sys.argv[6])
 
     table = {}
     recorded = seamless(read(os.path.join(cars, 'car_engine_loop_2_0.ogg'))[int(0.1 * SR):-int(0.1 * SR)], 0.4)[:, 0]

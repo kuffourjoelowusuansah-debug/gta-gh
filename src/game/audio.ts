@@ -744,7 +744,44 @@ export class GhanaAudioEngine {
     }
   }
 
-  public playBulletImpactFlesh() {
+  private voiceAt = 0;
+
+  /** A bullet hitting someone, and the blood it throws on the ground behind them. */
+  public playShotBody(at?: SoundPlace, strength = 1) {
+    if (!this.ensureContext() || !this.masterGain || this.muted) return;
+    if (!this.playOne('shot-body', 6, 16, 0.85 * strength, at)) this.playBulletImpactFlesh();
+    this.playOne('blood', 4, 9, 0.3 * strength, at, 0.9 + Math.random() * 0.2, 0.28 + Math.random() * 0.2);
+  }
+
+  /** A body reaching the ground. */
+  public playBodyFall(at?: SoundPlace, delay = 0.45) {
+    if (this.ensureContext() && !this.muted) this.playOne('body-fall', 3, 12, 0.6, at, 0.94 + Math.random() * 0.12, delay);
+  }
+
+  /** Someone crying out. `who` keeps the same person at the same pitch. */
+  public playCry(kind: 'pain' | 'death', female: boolean, who: number, at?: SoundPlace) {
+    const ctx = this.ensureContext();
+    if (!ctx || this.muted) return;
+    if (kind === 'pain' && ctx.currentTime < this.voiceAt) return; // not one for every bullet of a burst
+    this.voiceAt = ctx.currentTime + 0.3;
+    const takes = kind === 'pain' ? (female ? 4 : 6) : female ? 3 : 4;
+    if (!this.playOne(`${kind}-${female ? 'woman' : 'man'}`, takes, 20, kind === 'death' ? 0.62 : 0.55, at, 0.9 + ((who * 37) % 100) / 480, 0.05)) this.playPersonShout('pain');
+  }
+
+  /** Somebody screaming at what they have just seen. */
+  public playScream(at?: SoundPlace, who = 0) {
+    if (!this.ensureContext() || this.muted) return;
+    if (!this.playOne('scream', 1, 24, 0.4, at, 0.88 + ((who * 53) % 100) / 400)) this.playPersonShout('panic');
+  }
+
+  private playOne(name: string, takes: number, reach: number, gain: number, at?: SoundPlace, rate = 0.96 + Math.random() * 0.08, late = 0): boolean {
+    if (!this.bank) return false;
+    const { far, pan, delay } = this.from(at);
+    const fall = 1 / (1 + (far / reach) ** 1.5);
+    return this.bank.play(this.bank.take(name, takes), { gain: gain * fall * (this.airless ? 0.3 : 1), rate, pan, delay: delay + late, lowpass: this.airless ? 260 : 16000 / (1 + far / 60), room: this.indoors ? 0.4 : 0 });
+  }
+
+  private playBulletImpactFlesh() {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;

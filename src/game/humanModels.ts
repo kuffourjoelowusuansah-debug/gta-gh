@@ -257,6 +257,7 @@ export function changeBody(rig: CharacterRig, opts: BodyOptions) {
 export interface RealisticBody {
   /** Which person this is. */
   id: string;
+  female: boolean;
   /** Take the body off again and free what it used. */
   remove: () => void;
   mesh: THREE.SkinnedMesh;
@@ -905,6 +906,7 @@ function attachNow(rig: CharacterRig, opts: BodyOptions) {
 
   const body: RealisticBody = {
     id: header.id,
+    female: header.gender === 'female',
     mesh,
     remove: () => {
       mesh.removeFromParent();

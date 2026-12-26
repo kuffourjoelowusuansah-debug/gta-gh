@@ -29,6 +29,8 @@ export class Fx {
   /** 1 on Earth; no air on the Moon, so nothing billows there: dust flies in arcs. */
   air = 1;
   gravity = 9.81;
+  /** A drop of blood has reached the ground. */
+  onBlood: ((x: number, z: number, size: number) => void) | null = null;
 
   constructor(puffs: THREE.Texture, lowEnd: boolean) {
     this.n = lowEnd ? 320 : 720;
@@ -127,6 +129,19 @@ export class Fx {
     this.kind[i] = CODE[kind];
   }
 
+  /** A bullet going through someone: a quick haze, and drops thrown on the way the bullet was going. */
+  wound(x: number, y: number, z: number, dx: number, dz: number, strength = 1) {
+    for (let i = 0; i < 3; i++) this.emit('steam', x + dx * 0.1, y, z + dz * 0.1, dx * (1 + i * 1.4), 0.2, dz * (1 + i * 1.4), { size: 0.06, grow: 0.9, life: 0.16 + i * 0.05, color: 0x7a0c0c, alpha: 0.5, heat: 0 });
+    const drops = Math.round(13 * strength);
+    for (let i = 0; i < drops; i++) {
+      // most go out of the back, a few come out of the front
+      const way = i % 4 === 3 ? -0.45 : 1;
+      const v = (0.8 + Math.random() * 3.4) * way;
+      const side = (Math.random() - 0.5) * 1.7;
+      this.emit('blood', x + dx * 0.16 * way, y + (Math.random() - 0.5) * 0.1, z + dz * 0.16 * way, dx * v - dz * side, Math.random() * 1.9 - 0.2, dz * v + dx * side, { size: 0.013 + Math.random() ** 2 * 0.026, grow: 0, life: 1.6, color: 0x7c0808, alpha: 1 });
+    }
+  }
+
   /** Fireball, rolling black smoke, sparks and a skirt of dust. */
   explosion(x: number, y: number, z: number, power = 1) {
     const s = Math.cbrt(power);
@@ -199,6 +214,7 @@ export class Fx {
           if (kind === SPARK) {
             p[k + 4] *= -0.35;
           } else if (kind === SPRAY || kind === BLOOD) {
+            if (kind === BLOOD && p[k + 6] > 0.08) this.onBlood?.(p[k], p[k + 2], p[k + 8]);
             p[k + 6] = Math.min(p[k + 6], 0.08);
           } else {
             // a jet hitting the ground rolls outwards
@@ -241,6 +257,7 @@ export class Fx {
       let b = p[k + 13];
       let glow = 0;
       let a = p[k + 14] * Math.min(1, age * 14 + 0.25) * Math.pow(1 - age, kind === FIRE ? 0.7 : 1.25);
+      if (kind === BLOOD) a = p[k + 14];
       if (kind === FIRE) {
         // white-hot, through orange, to soot
         const h = Math.max(0, 1 - age * 1.25);

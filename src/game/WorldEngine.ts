@@ -8,6 +8,7 @@ import { freeze, mergedLamps, mergedVehicle, useFastSceneWalk } from './perf';
 import { GroundCover } from './groundCover';
 import { ISS_AXIS, buildEvaSuit, clampToIss, createIssStage, insideIss, pushOutOfIss, type IssStage } from './issModel';
 import * as THREE from 'three';
+import { BloodMarks } from './blood';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -172,7 +173,7 @@ import {
 import type { FlightBody, FlightGeometry, FlightSegment, SpaceScene } from './spaceFlight';
 import type { CityCulture } from './earthGeo';
 import { mulberry32, randomPerson } from './people';
-import { changeBody } from './humanModels';
+import { changeBody, realisticBodyOf } from './humanModels';
 import { SPEECH_LINES, holdsPhone, applyGesture, createSpeechBubble, pickLine, setBubbleText, setSpeechCulture, tickBubble } from './pedSocial';
 import { clearProgress, isLevelUnlocked, loadProgress, medalFor, recordLevelPass, clearResume, saveProgress, saveResume, type ResumePoint, type SavedProgress } from './progress';
 import { getCampaignMission, parTime, stepTarget } from './campaign';
@@ -1653,6 +1654,11 @@ export class GhanaWorldEngine {
     this.fx = new Fx(puffs, lowFx);
     this.director = this.makeDirector();
     this.scene.add(this.fx.mesh);
+    this.blood = new BloodMarks();
+    this.scene.add(this.blood.mesh);
+    this.fx.onBlood = (x, z, size) => {
+      if (Math.random() < 0.5) this.stain(x, z, 0.1 + size * 5 * Math.random(), 'splash');
+    };
 
     // Wind-slanted volumetric rain streaks (LineSegments)
     const rainGeo = new THREE.BufferGeometry();
@@ -5723,6 +5729,7 @@ export class GhanaWorldEngine {
     const g = ped.rig.group;
     const rig = ped.rig;
     const face = ped.fellForward ? 1 : -1;
+    g.rotation.order = 'YXZ'; // tip over the way they are facing, not along the map
     g.rotation.x = THREE.MathUtils.damp(g.rotation.x, down ? (face * Math.PI) / 2 : 0, down ? 9 : 7, dt);
     g.rotation.y = ped.heading;
     // a body lies on its back or front, not on the line its feet stood on
@@ -10147,12 +10154,30 @@ export class GhanaWorldEngine {
   }
   private lastGunAlertAt = -99;
 
-  private damagePed(ped: PedActor, damage: number, dirX: number, dirZ: number, heavy = false, knockdown = 0, push = 0) {
+  private blood!: BloodMarks;
+  private bloodPlace = '';
+
+  /** Blood on whatever is underfoot there. Water washes it away, and in orbit it has nothing to land on. */
+  private stain(x: number, z: number, size: number, shape: 'splash' | 'pool', grow = 0) {
+    if (this.realm === 'iss' || (this.realm === 'earth' && !this.activeInterior && this.activeInWater(x, z))) return;
+    let paved = 0;
+    if (this.realm === 'earth' && !this.activeInterior) {
+      // across a kerb it lies on the higher side, or half of it would be under the paving
+      const h = size / 2;
+      for (const [a, b] of [[0, 0], [h, h], [-h, h], [h, -h], [-h, -h]]) paved = Math.max(paved, this.standOnPaving({}, x + a, z + b));
+    }
+    this.blood.add(x, z, size, shape, (a, b) => this.activeGroundY(a, b) + paved, grow);
+  }
+
+  /** `shotY` is the height a bullet went in at. */
+  private damagePed(ped: PedActor, damage: number, dirX: number, dirZ: number, heavy = false, knockdown = 0, push = 0, shotY?: number) {
     if (!ped.alive) return;
+    const place = { x: ped.x, y: this.activeGroundY(ped.x, ped.z) + 1.2, z: ped.z };
+    const female = realisticBodyOf(ped.rig)?.female ?? false;
     this.lastDamagedTarget = { kind: 'ped', id: ped.id, timer: 4.5 };
-    this.audio.playBulletImpactFlesh();
-    if (ped.hp === ped.maxHp || Math.random() < 0.42) {
-      this.audio.playPersonShout(ped.personality === 'civilian' ? 'panic' : 'pain');
+    if (shotY !== undefined) {
+      this.audio.playShotBody(place, Math.min(1.25, 0.8 + damage / 150));
+      this.fx.wound(ped.x, THREE.MathUtils.clamp(shotY, place.y - 0.7, place.y + 0.45), ped.z, dirX, dirZ, Math.min(1.6, 0.7 + damage / 60));
     }
 
     let rem = damage;
@@ -10177,14 +10202,17 @@ export class GhanaWorldEngine {
     ped.z = col.z;
 
     const py = this.activeGroundY(ped.x, ped.z) + 1.25;
-    for (let i = 0; i < (heavy ? 7 : 4); i++) {
-      this.spawnParticle(
-        ped.x, py, ped.z,
-        (Math.random() - 0.5) * 4.5, 1.5 + Math.random() * 2.5, (Math.random() - 0.5) * 4.5,
-        0xef4444, 0.28, 0.42,
-      );
-    }
+    if (shotY === undefined && (heavy || damage > 45)) this.fx.wound(ped.x, py + 0.2, ped.z, dirX, dirZ, damage > 100 ? 1.3 : 0.3);
 
+    if (ped.hp > 0) {
+      if (ped.hp + rem === ped.maxHp || Math.random() < 0.55) this.audio.playCry('pain', female, ped.id, place);
+    } else {
+      this.audio.playCry('death', female, ped.id, place);
+      this.audio.playBodyFall(place);
+      // the pool spreads under the chest, not where the feet were
+      const lies = ped.fellForward ? 1.15 : -1.15;
+      if (shotY !== undefined || damage > 100) this.stain(ped.x + Math.sin(ped.heading) * lies, ped.z + Math.cos(ped.heading) * lies, 1.1 + Math.random() * 0.5, 'pool', 14);
+    }
     if (ped.hp <= 0) {
       ped.alive = false;
       ped.hostile = false;
@@ -10351,7 +10379,7 @@ export class GhanaWorldEngine {
     this.lastViolenceAt = this.elapsedSec;
     // drivers put their foot down
     for (const v of this.vehicles) if (v.isNpcTraffic && Math.hypot(v.x - x, v.z - z) < radius) v.panicUntil = this.elapsedSec + 6 + (v.npcTargetIdx ?? 0) % 3;
-    if (screams > 0) this.audio.playPersonShout('pain');
+    if (screams > 0) this.audio.playScream({ x: x + (Math.random() - 0.5) * 16, z: z + (Math.random() - 0.5) * 16 }, Math.floor(this.elapsedSec));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -10587,7 +10615,7 @@ export class GhanaWorldEngine {
       ped.dodge = { dx: hit.dx, dz: hit.dz, until: this.elapsedSec + 0.55 + Math.min(0.5, v.speed * 0.02), byPlayer: v.byPlayer };
       ped.social = null;
       ped.pauseTimer = 0;
-      if (v.byPlayer && Math.random() < 0.35) this.audio.playPersonShout('panic');
+      if (v.byPlayer && Math.random() < 0.35) this.audio.playScream({ x: v.x, z: v.z }, Math.floor(this.elapsedSec));
       return;
     }
   }
@@ -11114,8 +11142,8 @@ export class GhanaWorldEngine {
           }
           if (proj.fromPlayer && !v.scripted && v.hasDriver && !v.driverEliminated && proj.y >= v.y + 0.72) {
             v.driverHp -= Math.round(proj.damage * 1.15);
-            this.audio.playBulletImpactFlesh();
-            this.spawnParticle(v.x, v.y + 1.25, v.z, (Math.random() - 0.5) * 3, 2.5, (Math.random() - 0.5) * 3, 0xef4444, 0.32, 0.4);
+            this.audio.playShotBody(v, 0.8);
+            this.fx.wound(v.x, v.y + 1.2, v.z, proj.vx / (Math.hypot(proj.vx, proj.vz) || 1), proj.vz / (Math.hypot(proj.vx, proj.vz) || 1), 0.5);
             this.player.wantedHeat = Math.min(100, this.player.wantedHeat + 8);
             if (v.driverHp <= 0) {
               v.driverEliminated = true;
@@ -11123,7 +11151,7 @@ export class GhanaWorldEngine {
               v.isPoliceChaser = false;
               this.kills += 1;
               this.player.cash += 150;
-              this.audio.playPersonShout('pain');
+              this.audio.playCry('death', false, Math.floor(v.x), v);
               this.audio.playPickup();
               this.stuntBanner = `DRIVER ELIMINATED +₵150 — CAR READY TO STEAL!`;
               this.stuntBannerTimer = 2.6;
@@ -11142,10 +11170,9 @@ export class GhanaWorldEngine {
         const an = this.countryside.wildlife.damageAt(proj.x, proj.y, proj.z, proj.damage, proj.x - proj.vx * 0.05, proj.z - proj.vz * 0.05);
         if (an) {
           proj.active = false;
-          for (let k = 0; k < 4; k++) {
-            this.spawnParticle(proj.x, proj.y, proj.z, (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3, 0x991b1b, 0.22, 0.35);
-          }
-          this.audio.playBulletImpactFlesh();
+          const len = Math.hypot(proj.vx, proj.vz) || 1;
+          this.fx.wound(proj.x, proj.y, proj.z, proj.vx / len, proj.vz / len, 1);
+          this.audio.playShotBody(proj);
           if (an.dead && proj.fromPlayer) {
             // shooting someone's pet or livestock in town gets noticed
             if (an.group === 'pets' || an.species === 'cow' || an.species === 'horse' || an.species === 'dog') {
@@ -11174,7 +11201,7 @@ export class GhanaWorldEngine {
           if (dx * dx + dz * dz < 0.92 * 0.92 && proj.y >= pedY - 0.2 && proj.y <= pedY + 2.1) {
             proj.active = false;
             const len = Math.hypot(proj.vx, proj.vz) || 1;
-            this.damagePed(ped, proj.damage, proj.vx / len, proj.vz / len);
+            this.damagePed(ped, proj.damage, proj.vx / len, proj.vz / len, false, 0, 0, proj.y);
             break;
           }
         }
@@ -11191,6 +11218,12 @@ export class GhanaWorldEngine {
         if (dx * dx + dz * dz < hitRadius * hitRadius && proj.y >= this.player.y - 0.2 && proj.y <= this.player.y + 2.1) {
           proj.active = false;
           const dmg = activeDriven ? proj.damage * 0.35 : proj.damage;
+          this.audio.playShotBody(this.player, 0.8);
+          if (!activeDriven) {
+            const len = Math.hypot(proj.vx, proj.vz) || 1;
+            this.fx.wound(this.player.x, proj.y, this.player.z, proj.vx / len, proj.vz / len, 0.7);
+          }
+          if (dmg < this.player.health) this.audio.playCry('pain', realisticBodyOf(this.playerRig)?.female ?? false, 1);
           this.applyPlayerDamage(dmg);
           if (this.phase === 'gameover') return;
         }
@@ -12197,6 +12230,13 @@ export class GhanaWorldEngine {
     // Smoke, dust, fire and spray
     this.fx.air = this.realm === 'moon' ? 0 : 1;
     this.fx.gravity = this.realm === 'moon' ? MOON_GRAVITY : this.realm === 'iss' ? 0 : GRAVITY;
+    const place = `${this.realm}${this.activeInterior ? ' indoors' : ''}`;
+    if (place !== this.bloodPlace) {
+      // the same spot on another world, or in another room, is not the same floor
+      this.bloodPlace = place;
+      this.blood.clear();
+    }
+    this.blood.update(dt);
     this.fx.update(dt, this.activeInterior ? () => 0 : (x, z) => Math.max(this.activeGroundY(x, z), this.realm === 'earth' && this.activeInWater(x, z) ? SEA_LEVEL : -99));
     const fogNow = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
     this.fx.light(_sunDir, this.sunLight.color, this.activeInterior ? 1.2 : this.timeOfDay === 'night' ? 0.35 : this.sunLight.intensity * (this.realm === 'earth' ? 0.58 : 1), fogNow?.color ?? new THREE.Color(0), fogNow?.density ?? 0);
