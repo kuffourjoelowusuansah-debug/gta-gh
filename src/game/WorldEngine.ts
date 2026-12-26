@@ -11753,7 +11753,21 @@ export class GhanaWorldEngine {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-    this.touchWheel?.draw(this.renderer, this.touchInput.moveX, dt, this.envRT?.texture ?? null, TIME_PRESETS[this.timeOfDay].nightLights ? 0 : 1);
+    if (this.touchWheel) {
+      const mine = this.player.drivenVehicleId ? this.vehicles.find((q) => q.id === this.player.drivenVehicleId) : null;
+      this.touchWheel.draw(
+        this.renderer,
+        mine?.spec.isMotorcycle ? 'bars' : mine?.spec.isAircraft || mine?.spec.spacecraftRole === 'ufo' ? 'yoke' : 'wheel',
+        {
+          turn: this.touchInput.moveX,
+          pitch: (this.touchInput.pitchUp ? 1 : 0) - (this.touchInput.pitchDown ? 1 : 0),
+          kmh: (mine?.speed ?? 0) * 3.6,
+        },
+        dt,
+        this.envRT?.texture ?? null,
+        TIME_PRESETS[this.timeOfDay].nightLights ? 0 : 1,
+      );
+    }
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);

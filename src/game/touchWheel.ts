@@ -1,11 +1,16 @@
-// The steering wheel under your left thumb on phones: a real 3D wheel (leather rim with stitching,
-// metal spokes, padded hub, gear paddles) drawn over the finished picture by the game's own renderer.
+// The controls under your left thumb on phones, drawn in 3D over the finished picture by the game's own
+// renderer: a leather steering wheel for cars and boats, handlebars for bikes, a yoke for aircraft.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const RIM = 0.104;
-/** How far the wheel turns at full lock. */
-const LOCK = 1.9;
+export type SteerKind = 'wheel' | 'bars' | 'yoke';
+/** How far each one turns at full lock, and how far it leans away from you. */
+const LOCK: Record<SteerKind, number> = { wheel: 1.9, bars: 0.6, yoke: 1.15 };
+const LEAN: Record<SteerKind, number> = { wheel: -0.36, bars: -0.5, yoke: -0.2 };
+/** The bike's speedometer: 0 to 180 km/h over this much of the dial. */
+const DIAL_FROM = 2.35;
+const DIAL_SWEEP = 4.7;
 
 /** The rim's line: round, with a flattened bottom. */
 function rimPoint(a: number, out = new THREE.Vector3()): THREE.Vector3 {
@@ -120,6 +125,35 @@ function badge(): THREE.CanvasTexture {
   );
 }
 
+/** The bike's speedometer face, 0 to 180. */
+let dialFace: THREE.CanvasTexture | null = null;
+function dial(): THREE.CanvasTexture {
+  return (dialFace ??= canvasTexture(
+    256,
+    (g, s) => {
+      g.fillStyle = '#0f2029';
+      g.fillRect(0, 0, s, s);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = '800 27px "Sofia Sans Extra Condensed", sans-serif';
+      for (let v = 0; v <= 180; v += 10) {
+        const a = DIAL_FROM - (v / 180) * DIAL_SWEEP + Math.PI / 2;
+        const big = v % 30 === 0;
+        const [c, d] = [Math.cos(a), -Math.sin(a)];
+        g.strokeStyle = v >= 150 ? '#ff5f42' : '#fff';
+        g.lineWidth = big ? 7 : 3;
+        g.beginPath();
+        g.moveTo(s / 2 + c * s * (big ? 0.37 : 0.41), s / 2 + d * s * (big ? 0.37 : 0.41));
+        g.lineTo(s / 2 + c * s * 0.46, s / 2 + d * s * 0.46);
+        g.stroke();
+        g.fillStyle = '#fff';
+        if (v % 60 === 0) g.fillText(String(v), s / 2 + c * s * 0.27, s / 2 + d * s * 0.27);
+      }
+    },
+    true,
+  ));
+}
+
 function slab(points: Array<[number, number]>, depth: number, bevel: number, z: number, round = 0.04): THREE.BufferGeometry {
   const s = new THREE.Shape();
   const n = points.length;
@@ -143,10 +177,48 @@ function slab(points: Array<[number, number]>, depth: number, bevel: number, z: 
 
 const mirror = (pts: Array<[number, number]>): Array<[number, number]> => pts.map(([x, y]) => [-x, y] as [number, number]).reverse();
 
+function tube(pts: Array<[number, number, number]>, radius: number, along = 40, around = 14): THREE.TubeGeometry {
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), along, radius, around);
+}
+
+/** A part and its twin on the other side. */
+function pair(g: THREE.BufferGeometry): THREE.BufferGeometry[] {
+  const m = (g.index ? g.toNonIndexed() : g.clone()) as THREE.BufferGeometry;
+  m.scale(-1, 1, 1);
+  // a mirrored shape is inside out: swap two corners of every triangle
+  for (const name of Object.keys(m.attributes)) {
+    const a = m.attributes[name] as THREE.BufferAttribute;
+    const n = a.itemSize;
+    const v = a.array as Float32Array;
+    for (let i = 0; i < a.count; i += 3) {
+      for (let k = 0; k < n; k++) {
+        const t = v[(i + 1) * n + k];
+        v[(i + 1) * n + k] = v[(i + 2) * n + k];
+        v[(i + 2) * n + k] = t;
+      }
+    }
+  }
+  return [g, m];
+}
+
+function rod(r0: number, r1: number, len: number, at: [number, number, number], turn: [number, number, number] = [0, 0, 0], sides = 20): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r0, r1, len, sides);
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)).setPosition(...at));
+  return g;
+}
+
+type Add = (m: THREE.Material, ...geos: THREE.BufferGeometry[]) => THREE.Mesh;
+
 export class TouchWheel {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
-  private spin = new THREE.Group();
+  private lean = new THREE.Group();
+  private spins: Partial<Record<SteerKind, THREE.Group>> = {};
+  private kind: SteerKind = 'wheel';
+  private needle: THREE.Mesh | null = null;
+  private push = 0;
+  private shade: THREE.Mesh;
+  private mats: ReturnType<TouchWheel['materials']>;
   private key = new THREE.DirectionalLight(0xffffff, 2.4);
   private fill = new THREE.HemisphereLight(0xdfeaf2, 0x4a4640, 0.9);
   private el: HTMLElement | null = null;
@@ -154,7 +226,7 @@ export class TouchWheel {
   private look = 0;
   private angle = 0;
 
-  constructor() {
+  private materials() {
     const leatherBump = grain();
     leatherBump.repeat.set(34, 4);
     const padBump = leatherBump.clone();
@@ -169,11 +241,31 @@ export class TouchWheel {
     const gloss = new THREE.MeshPhysicalMaterial({ color: 0x0b0c0d, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08 });
     const thread = new THREE.MeshStandardMaterial({ color: 0xa89f90, roughness: 0.85 });
     const yellow = new THREE.MeshStandardMaterial({ color: 0xf0a800, roughness: 0.55 });
-    const add = (m: THREE.Material, ...geos: THREE.BufferGeometry[]) => {
-      const flat = geos.map((g) => (g.index ? g.toNonIndexed() : g));
-      this.spin.add(new THREE.Mesh(flat.length > 1 ? mergeGeometries(flat)! : flat[0], m));
-    };
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x0d0e0f, roughness: 0.86, bumpMap: padBump, bumpScale: 0.6 });
+    const shell = new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.5 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd7dce0, metalness: 1, roughness: 0.08 });
+    const red = new THREE.MeshStandardMaterial({ color: 0xc8261a, roughness: 0.4 });
+    const key = new THREE.MeshStandardMaterial({ color: 0x8d959b, roughness: 0.42, metalness: 0.5 });
+    const emblem = new THREE.MeshStandardMaterial({ map: badge(), roughness: 0.45 });
+    return { leather, pierced, pad, metal, dark, gloss, thread, yellow, rubber, shell, chrome, red, key, emblem };
+  }
 
+  private build(kind: SteerKind): THREE.Group {
+    const group = new THREE.Group();
+    const add: Add = (m, ...geos) => {
+      const flat = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+      const mesh = new THREE.Mesh(flat.length > 1 ? mergeGeometries(flat)! : flat[0], m);
+      group.add(mesh);
+      return mesh;
+    };
+    if (kind === 'bars') this.buildBars(add);
+    else if (kind === 'yoke') this.buildYoke(add);
+    else this.buildWheel(add, group);
+    return group;
+  }
+
+  private buildWheel(add: Add, group: THREE.Group) {
+    const { leather, pierced, pad, metal, dark, gloss, thread, yellow, key, emblem, shell } = this.mats;
     // rim, with pierced leather where your palms go and the straight-ahead mark on top
     add(leather, rimTube(0, Math.PI * 2, RIM, 150, 18));
     add(pierced, rimTube(-0.42, 0.26, RIM + 0.003, 22, 18), rimTube(Math.PI - 0.26, Math.PI + 0.42, RIM + 0.003, 22, 18));
@@ -197,7 +289,7 @@ export class TouchWheel {
       o.updateMatrix();
       stitches.setMatrixAt(i, o.matrix);
     }
-    this.spin.add(stitches);
+    group.add(stitches);
 
     // spokes sit back from the rim
     const side: Array<[number, number]> = [[0.2, 0.17], [0.55, 0.115], [0.95, 0.1], [0.95, -0.1], [0.55, -0.135], [0.2, -0.2]];
@@ -214,7 +306,7 @@ export class TouchWheel {
         keys.push(k);
       }
     }
-    add(new THREE.MeshStandardMaterial({ color: 0x8d959b, roughness: 0.42, metalness: 0.5 }), ...keys);
+    add(key, ...keys);
 
     // padded hub with its badge
     const hub: Array<[number, number]> = [[-0.3, 0.2], [0.3, 0.2], [0.27, -0.16], [0.13, -0.29], [-0.13, -0.29], [-0.27, -0.16]];
@@ -224,7 +316,7 @@ export class TouchWheel {
     add(metal, ring);
     const disc = new THREE.CircleGeometry(0.12, 40);
     disc.translate(0, -0.01, 0.054);
-    add(new THREE.MeshStandardMaterial({ map: badge(), roughness: 0.45 }), disc);
+    add(emblem, disc);
 
     // gear paddles and the column behind
     const paddle: Array<[number, number]> = [[0.42, 0.3], [0.74, 0.42], [0.8, 0.2], [0.74, 0.06], [0.42, 0.06]];
@@ -232,10 +324,153 @@ export class TouchWheel {
     const column = new THREE.CylinderGeometry(0.2, 0.27, 0.5, 28);
     column.rotateX(Math.PI / 2);
     column.translate(0, 0, -0.36);
-    add(new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.75 }), column);
+    add(shell, column);
+  }
+
+  /** Handlebars seen from the saddle: rubber grips, levers, mirrors, top clamp and a speedometer. */
+  private buildBars(add: Add) {
+    const { rubber, shell, chrome, metal, dark, gloss, red, key, yellow, emblem } = this.mats;
+    add(dark, tube([[-0.68, 0.06, 0.1], [-0.46, 0.13, 0.05], [-0.24, 0.05, 0], [0, 0.03, 0], [0.24, 0.05, 0], [0.46, 0.13, 0.05], [0.68, 0.06, 0.1]], 0.042, 60));
+
+    // grips sweep back towards you, ribbed where the fingers close
+    const grip = tube([[0.62, 0.085, 0.085], [0.82, 0.0, 0.14], [1.03, -0.12, 0.2]], 0.078, 46, 16);
+    const gp = grip.attributes.position;
+    const gn = grip.attributes.normal;
+    for (let k = 0; k < gp.count; k++) {
+      const ring = Math.floor(k / 17);
+      const out = ring < 3 || ring > 43 ? 0.022 : ring % 4 < 2 ? 0.006 : -0.004;
+      gp.setXYZ(k, gp.getX(k) + gn.getX(k) * out, gp.getY(k) + gn.getY(k) * out, gp.getZ(k) + gn.getZ(k) * out);
+    }
+    grip.computeVertexNormals();
+    add(rubber, ...pair(grip));
+    add(metal, ...pair(rod(0.066, 0.06, 0.08, [1.06, -0.138, 0.208], [0.25, 0, -1.05 - 0.06])));
+
+    // brake and clutch: housings, levers with a ball end, reservoir
+    const housing = new THREE.BoxGeometry(0.13, 0.15, 0.13, 1, 1, 1);
+    housing.rotateZ(-0.4);
+    housing.translate(0.56, 0.12, 0.08);
+    add(shell, ...pair(housing), ...pair(rod(0.055, 0.055, 0.1, [0.5, 0.2, 0.12], [0.5, 0, 0])));
+    const ball = new THREE.SphereGeometry(0.03, 14, 10);
+    ball.translate(1.04, 0.055, 0.1);
+    add(metal, ...pair(tube([[0.56, 0.2, 0.05], [0.7, 0.2, 0.06], [0.86, 0.13, 0.08], [1.04, 0.055, 0.1]], 0.02, 24, 10)), ...pair(ball));
+    add(red, rod(0.026, 0.026, 0.03, [0.55, 0.12, 0.155], [Math.PI / 2, 0, 0]));
+    add(yellow, rod(0.026, 0.026, 0.03, [-0.55, 0.12, 0.155], [Math.PI / 2, 0, 0]));
+
+    // mirrors
+    add(dark, ...pair(tube([[0.47, 0.17, 0.08], [0.52, 0.42, 0.06], [0.66, 0.6, 0.04]], 0.017, 20, 8)));
+    const back = new THREE.SphereGeometry(0.19, 28, 16);
+    back.scale(1.18, 0.72, 0.3);
+    back.rotateZ(0.12);
+    back.translate(0.74, 0.69, 0.03);
+    add(shell, ...pair(back));
+    const glass = new THREE.CircleGeometry(0.172, 36);
+    glass.scale(1.16, 0.7, 1);
+    glass.rotateX(0.12);
+    glass.rotateZ(0.12);
+    glass.translate(0.74, 0.69, 0.092);
+    add(chrome, ...pair(glass));
+
+    // top clamp with the fork caps, the stem nut and the bar risers
+    const plate: Array<[number, number]> = [[-0.34, 0.05], [0.34, 0.05], [0.34, -0.16], [0.13, -0.26], [-0.13, -0.26], [-0.34, -0.16]];
+    add(metal, slab(plate, 0.03, 0.02, -0.14, 0.09));
+    add(dark, ...pair(rod(0.075, 0.075, 0.09, [0.26, -0.06, -0.07], [Math.PI / 2, 0, 0], 24)), rod(0.06, 0.06, 0.07, [0, -0.09, -0.07], [Math.PI / 2, 0, 0], 6));
+    add(shell, ...pair(rod(0.06, 0.06, 0.1, [0.12, 0.045, 0.0], [0, 0, Math.PI / 2])));
+    add(key, rod(0.036, 0.036, 0.05, [0, -0.2, -0.07], [Math.PI / 2, 0, 0]));
+
+    // the clock
+    add(gloss, rod(0.245, 0.215, 0.14, [0, 0.37, -0.04], [Math.PI / 2, 0, 0], 44));
+    const bezel = new THREE.TorusGeometry(0.236, 0.02, 12, 48);
+    bezel.translate(0, 0.37, 0.034);
+    add(chrome, bezel);
+    const face = new THREE.CircleGeometry(0.225, 44);
+    face.translate(0, 0.37, 0.034);
+    add(new THREE.MeshStandardMaterial({ map: dial(), roughness: 0.5, emissive: 0xffffff, emissiveMap: dial(), emissiveIntensity: 0.35 }), face);
+    const hand = new THREE.BoxGeometry(0.014, 0.18, 0.01);
+    hand.translate(0, 0.07, 0);
+    this.needle = add(new THREE.MeshStandardMaterial({ color: 0xff5f42, emissive: 0xff3a1c, emissiveIntensity: 0.6, roughness: 0.5 }), hand);
+    this.needle.position.set(0, 0.37, 0.046);
+    add(gloss, rod(0.03, 0.03, 0.03, [0, 0.37, 0.05], [Math.PI / 2, 0, 0]));
+
+    // cables loop from the levers down behind the clamp, and the headlamp shell sits in front
+    add(rubber, ...pair(tube([[0.5, 0.17, 0.02], [0.34, 0.27, -0.1], [0.2, 0.12, -0.22], [0.1, -0.12, -0.26]], 0.014, 26, 7)));
+    const lamp = new THREE.SphereGeometry(0.27, 28, 18);
+    lamp.scale(1.1, 0.8, 0.6);
+    lamp.translate(0, 0.33, -0.27);
+    add(shell, lamp);
+    const mark = new THREE.CircleGeometry(0.045, 24);
+    mark.translate(0, -0.09, -0.033);
+    add(emblem, mark);
+  }
+
+  /** An aircraft yoke: two leather horns on a padded hub, with the usual switches, on a chromed shaft. */
+  private buildYoke(add: Add) {
+    const { leather, pierced, pad, metal, dark, gloss, red, key, shell, thread, emblem, chrome } = this.mats;
+    // arm from the hub out to the horn
+    add(shell, ...pair(tube([[0.16, -0.08, -0.02], [0.4, -0.17, 0], [0.63, -0.19, 0.01], [0.79, -0.08, 0.02]], 0.085, 34, 16)));
+    // horn: leather, waisted where the hand closes, with finger swells on the far side
+    const horn = tube([[0.7, -0.17, 0.015], [0.83, -0.02, 0.02], [0.87, 0.2, 0.03], [0.83, 0.42, 0.05], [0.72, 0.62, 0.08]], 0.105, 54, 20);
+    const p = horn.attributes.position;
+    const n = horn.attributes.normal;
+    for (let k = 0; k < p.count; k++) {
+      const u = Math.floor(k / 21) / 54;
+      const inner = Math.max(0, -n.getX(k)) * Math.max(0, 1 - n.getZ(k));
+      const out = Math.sin(u * Math.PI) * -0.012 + (u > 0.24 && u < 0.86 ? Math.cos((u - 0.24) * 40.5) * 0.011 * inner : 0);
+      p.setXYZ(k, p.getX(k) + n.getX(k) * out, p.getY(k) + n.getY(k) * out, p.getZ(k) + n.getZ(k) * out);
+    }
+    add(leather, ...pair(horn));
+    add(pierced, ...pair(tube([[0.862, 0.09, 0.024], [0.872, 0.2, 0.03], [0.858, 0.32, 0.04]], 0.1, 16, 20)));
+    const cuff = (y: number, x: number, z: number, tilt: number) => {
+      const c = new THREE.TorusGeometry(0.103, 0.013, 8, 26);
+      c.rotateX(Math.PI / 2);
+      c.rotateZ(tilt);
+      c.translate(x, y, z);
+      return c;
+    };
+    add(metal, ...pair(cuff(-0.06, 0.806, 0.018, -0.62)), ...pair(cuff(0.6, 0.735, 0.077, 0.5)));
+    // seam up the front of each horn
+    const sew: THREE.BufferGeometry[] = [];
+    const line = new THREE.CatmullRomCurve3([[0.8, -0.05, 0.02], [0.87, 0.2, 0.03], [0.83, 0.42, 0.05], [0.745, 0.58, 0.075]].map((q) => new THREE.Vector3(q[0], q[1], q[2])));
+    for (let k = 0; k < 20; k++) {
+      const q = line.getPoint((k + 0.5) / 20);
+      const t = line.getTangent((k + 0.5) / 20);
+      const c = new THREE.CapsuleGeometry(0.008, 0.026, 2, 5);
+      c.rotateZ(Math.atan2(t.y, t.x) - Math.PI / 2 + 0.55);
+      c.translate(q.x - 0.045, q.y - 0.01, q.z + 0.084);
+      sew.push(...pair(c));
+    }
+    add(thread, ...sew);
+    // caps on top of the horns: red disconnect on the left, trim rocker on the right
+    const cap = new THREE.SphereGeometry(0.108, 24, 14);
+    cap.scale(1, 0.72, 1);
+    cap.rotateZ(0.5);
+    cap.translate(0.7, 0.645, 0.085);
+    add(gloss, ...pair(cap));
+    add(red, rod(0.04, 0.043, 0.05, [-0.7, 0.655, 0.185], [Math.PI / 2, 0, 0]), rod(0.024, 0.024, 0.04, [0.3, -0.13, 0.085], [Math.PI / 2, 0, 0]));
+    const rocker = new THREE.BoxGeometry(0.045, 0.1, 0.05);
+    rocker.rotateZ(0.4);
+    rocker.translate(0.7, 0.655, 0.185);
+    add(key, rocker, rod(0.024, 0.024, 0.04, [-0.3, -0.13, 0.085], [Math.PI / 2, 0, 0]), rod(0.024, 0.024, 0.04, [-0.4, -0.165, 0.088], [Math.PI / 2, 0, 0]), rod(0.024, 0.024, 0.04, [0.4, -0.165, 0.088], [Math.PI / 2, 0, 0]));
+
+    // hub with the badge, and a clip with the route card above it
+    const hub: Array<[number, number]> = [[-0.25, 0.14], [0.25, 0.14], [0.29, -0.1], [0.15, -0.25], [-0.15, -0.25], [-0.29, -0.1]];
+    add(pad, slab(hub, 0.05, 0.06, -0.06, 0.1));
+    const ring = new THREE.TorusGeometry(0.115, 0.013, 10, 40);
+    ring.translate(0, -0.05, 0.056);
+    add(metal, ring);
+    const disc = new THREE.CircleGeometry(0.11, 40);
+    disc.translate(0, -0.05, 0.057);
+    add(emblem, disc);
+
+    // shaft and its collar in the panel
+    add(chrome, rod(0.085, 0.085, 0.9, [0, -0.02, -0.5], [Math.PI / 2, 0, 0], 28));
+    add(dark, rod(0.16, 0.19, 0.12, [0, -0.02, -0.2], [Math.PI / 2, 0, 0], 32));
+  }
+
+  constructor() {
+    this.mats = this.materials();
 
     // a soft shadow so the wheel stands out from a bright road
-    const shade = new THREE.Mesh(
+    const shade = (this.shade = new THREE.Mesh(
       new THREE.PlaneGeometry(3.1, 3.1),
       new THREE.MeshBasicMaterial({
         transparent: true,
@@ -254,16 +489,12 @@ export class TouchWheel {
           true,
         ),
       }),
-    );
+    ));
     shade.position.set(0, -0.06, -0.6);
     shade.renderOrder = -1;
 
-    // leaned back like the wheel in front of a driver
-    const lean = new THREE.Group();
-    lean.rotation.x = -0.36;
-    lean.add(this.spin);
     this.key.position.set(-1.6, 3, 3.2);
-    this.scene.add(shade, lean, this.key, this.fill);
+    this.scene.add(shade, this.lean, this.key, this.fill);
     this.camera.position.set(0, 0, 6.35);
   }
 
@@ -273,8 +504,16 @@ export class TouchWheel {
     this.look = 0;
   }
 
-  /** Draw the wheel over the finished picture. `turn` is -1 (left) to 1 (right). */
-  draw(renderer: THREE.WebGLRenderer, turn: number, dt: number, env: THREE.Texture | null, daylight: number) {
+  /** Draw the control over the finished picture. */
+  draw(
+    renderer: THREE.WebGLRenderer,
+    kind: SteerKind,
+    /** -1 (left) to 1 (right), nose up (1) or down (-1), and the speed in km/h. */
+    at: { turn: number; pitch: number; kmh: number },
+    dt: number,
+    env: THREE.Texture | null,
+    daylight: number,
+  ) {
     if (!this.el) return;
     if (this.look-- <= 0) {
       this.look = 12;
@@ -284,8 +523,25 @@ export class TouchWheel {
     }
     const { x, y, w, h } = this.rect;
     if (w < 8) return;
-    this.angle = THREE.MathUtils.damp(this.angle, turn * LOCK, 18, dt);
-    this.spin.rotation.z = -this.angle;
+    let spin = this.spins[kind];
+    if (!spin) {
+      spin = this.spins[kind] = this.build(kind);
+      this.lean.add(spin);
+    }
+    if (kind !== this.kind) {
+      this.kind = kind;
+      this.angle = this.push = 0;
+    }
+    for (const k of Object.keys(this.spins) as SteerKind[]) this.spins[k]!.visible = k === kind;
+    this.lean.rotation.x = LEAN[kind];
+    this.angle = THREE.MathUtils.damp(this.angle, at.turn * LOCK[kind], 18, dt);
+    this.push = THREE.MathUtils.damp(this.push, kind === 'yoke' ? at.pitch : 0, 9, dt);
+    spin.rotation.z = -this.angle;
+    spin.scale.setScalar(kind === 'bars' ? 1.16 : kind === 'yoke' ? 1.06 : 1);
+    this.shade.scale.set(1, kind === 'bars' ? 0.72 : kind === 'yoke' ? 0.86 : 1, 1);
+    // pull the yoke towards you to climb
+    spin.position.set(0, kind === 'bars' ? -0.2 : kind === 'yoke' ? -0.12 - this.push * 0.05 : 0, this.push * 0.42);
+    if (this.needle && kind === 'bars') this.needle.rotation.z = DIAL_FROM - Math.min(1, Math.abs(at.kmh) / 180) * DIAL_SWEEP;
     this.scene.environment = env;
     this.scene.environmentIntensity = 0.3 + daylight * 0.16;
     this.key.intensity = 0.8 + daylight * 1.1;
@@ -310,6 +566,7 @@ export class TouchWheel {
 
   dispose() {
     this.el = null;
+    dialFace = null;
     this.scene.traverse((q) => {
       const m = q as THREE.Mesh;
       if (!m.isMesh) return;
