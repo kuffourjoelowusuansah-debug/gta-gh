@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   ArrowDown,
@@ -76,6 +76,7 @@ interface TouchControlsProps {
   steerStyle?: 'wheel' | 'arrows';
   /** Control size multiplier chosen in Settings. */
   controlScale?: number;
+  onWheelElement?: (el: HTMLElement | null) => void;
   /** Riding a rocket: only Gas does anything (it speeds the trip up). */
   onlyGas?: boolean;
   autopilotOn?: boolean;
@@ -134,6 +135,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onLaunchRocket,
   steerStyle = 'wheel',
   controlScale = 1.15,
+  onWheelElement,
   onlyGas = false,
   autopilotOn = false,
   onToggleAutopilot,
@@ -178,6 +180,14 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     setPuckOffset({ x: 0, y: 0 });
     onMove(0, 0);
   };
+
+  // the wheel itself is drawn in 3D by the game, over this touch area
+  const onWheelElRef = useRef(onWheelElement);
+  onWheelElRef.current = onWheelElement;
+  const setWheelEl = useCallback((el: HTMLDivElement | null) => {
+    wheelRef.current = el;
+    onWheelElRef.current?.(el);
+  }, []);
 
   const updateWheelFromEvent = (clientX: number) => {
     const el = wheelRef.current;
@@ -356,7 +366,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           <div className="flex flex-col items-start gap-1 touch-none">
             {steerStyle === 'wheel' ? (
               <div
-                ref={wheelRef}
+                ref={setWheelEl}
+                data-testid="touch-wheel"
                 role="slider"
                 aria-label="Steering wheel"
                 aria-valuetext={`${Math.round(wheelSteer * 100)}%`}
@@ -384,22 +395,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                 }}
                 className="relative w-[136px] h-[136px] landscape:w-[128px] landscape:h-[128px] flex items-center justify-center touch-none"
               >
-                {/* A real wheel: leather rim, three spokes, horn pad */}
-                <svg
-                  viewBox="-64 -64 128 128"
-                  className="w-full h-full pointer-events-none transition-transform duration-75"
-                  style={{ transform: `rotate(${wheelSteer * 95}deg)` }}
-                  aria-hidden="true"
-                >
-                  <circle r="62" fill="rgba(15,32,41,0.35)" />
-                  <circle r="54" fill="none" stroke="#0b171d" strokeWidth="15" />
-                  <circle r="54" fill="none" stroke="#3a4e57" strokeWidth="10" />
-                  <circle r="58.500" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.500" />
-                  <path d="M-48-7H48V7L18 13 10 48H-10L-18 13-48 7z" fill="#22343c" stroke="#0b171d" strokeWidth="2" strokeLinejoin="round" />
-                  <circle r="17" fill="#0f2029" stroke="#a9c0c8" strokeWidth="2" />
-                  <path d="M-9 4 0-8 9 4" fill="none" stroke="#fff" strokeWidth="3.500" strokeLinecap="round" strokeLinejoin="round" />
-                  <rect x="-5" y="-62" width="10" height="16" rx="2" fill="#ffc928" />
-                </svg>
               </div>
             ) : (
               <div className="flex items-center gap-1.5 touch-none">

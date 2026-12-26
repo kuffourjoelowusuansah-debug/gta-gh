@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GhanaAudioEngine } from './audio';
 import { setKenteRegion } from './bodyShader';
 import { TerrainRings } from './terrainRings';
+import { TouchWheel } from './touchWheel';
 import { foliageUniforms } from './foliage';
 import { SEA_LEVEL, Water } from './water';
 import { biomeAt } from './biomes';
@@ -5623,6 +5624,14 @@ export class GhanaWorldEngine {
   public toggleMute() {
     this.audio.setMuted(!this.audio.muted);
     this.emitHud();
+  }
+
+  private touchWheel: TouchWheel | null = null;
+
+  /** Where on the screen the phone's steering wheel goes, or null when it is not shown. */
+  public setWheelElement(el: HTMLElement | null) {
+    if (el) this.touchWheel ??= new TouchWheel();
+    this.touchWheel?.attach(el);
   }
 
   public setTouchMove(x: number, y: number) {
@@ -11744,6 +11753,7 @@ export class GhanaWorldEngine {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.touchWheel?.draw(this.renderer, this.touchInput.moveX, dt, this.envRT?.texture ?? null, TIME_PRESETS[this.timeOfDay].nightLights ? 0 : 1);
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
@@ -11844,6 +11854,7 @@ export class GhanaWorldEngine {
 
   public dispose() {
     this.disposed = true;
+    this.touchWheel?.dispose();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
 

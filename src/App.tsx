@@ -659,6 +659,7 @@ export default function App() {
           vehicleLandingMode={hud.vehicleLandingMode}
           vehicleSirenOn={hud.vehicleSirenOn}
           vehicleHeadlightsOn={hud.vehicleHeadlightsOn}
+          onWheelElement={(el) => engineRef.current?.setWheelElement(el)}
           onMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
           onAction={(action, pressed) => engineRef.current?.setTouchAction(action, pressed)}
           onFire={(pressed) => engineRef.current?.setTouchFire(pressed)}
