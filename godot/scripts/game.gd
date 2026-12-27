@@ -1374,6 +1374,7 @@ func _key(a: Key, b: Key) -> float:
 
 var _tidy := 0.0
 var _more_cars := 0.0
+var _day: Node3D
 var _tries := 0
 var _hard := Vector2i(-1, -1)
 var _warned := false
@@ -1588,11 +1589,41 @@ func _open_place(id: String) -> void:
 	var day: Node3D = load("res://scripts/daylight.gd").new()
 	day.place = id
 	ground.add_child(day)
+	if is_instance_valid(_day):
+		world.remove_child(_day)
+		_day.queue_free()
+	_day = day
 	world.add_child(ground)
 	frame = Town.home()
 	HOME = frame * Vector3(1.4, 0, -7)
+	if id != "accra":
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		HOME = _roomy(HOME)
 	SHOP_AT = frame * Vector3(3.1 if id == "accra" else 2.6, 0, -36 if id == "accra" else -19)
 	gps = {}
+
+## The nearest spot along the pavement with nothing between the camera and your back.
+func _roomy(p: Vector3) -> Vector3:
+	var ball := SphereShape3D.new()
+	ball.radius = 0.55
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.collision_mask = 0xffffffff
+	var b := Basis(Vector3.UP, 0.6 + frame.basis.get_euler().y)          # as the camera stands at the start
+	for easy: float in [1.0, 0.6]:
+		for k in 40:
+			var at := p + frame.basis.z * 0.6 * (k / 2 + k % 2) * (1 if k % 2 else -1)
+			var free := true
+			for r: Array in [[0.0, 0.0, 0.45], [0.38, 0.9, 0.6], [0.38, 1.7, 0.75], [0.38, 2.5, 1.1], [0.38, 3.1, 0.9]]:
+				var c: Vector3 = at - b.x * r[0] - b.z * r[1]
+				ball.radius = r[2] * easy if r[1] > 0 else 0.4
+				q.transform.origin = Vector3(c.x, Town.height(c.x, c.z) + (0.95 if r[1] < 2 else 1.4), c.z)
+				if not world.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+					free = false
+					break
+			if free: return at
+	return p
 
 func _close_place() -> void:
 	traffic.clear()
@@ -1604,6 +1635,9 @@ func _close_place() -> void:
 	prey = null
 	Fx.clean()
 	if is_instance_valid(ground):
+		if is_instance_valid(_day):              # the sky stays until the next place brings its own
+			ground.remove_child(_day)
+			world.add_child(_day)
 		world.remove_child(ground)
 		ground.queue_free()
 	ground = null

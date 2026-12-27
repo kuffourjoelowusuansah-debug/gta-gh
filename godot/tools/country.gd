@@ -457,7 +457,7 @@ func tree(kind: String, far := false) -> ArrayMesh:
 	var many: int = k[4] if not far else maxi(18, int(k[4] / 7))
 	var size: float = k[5] * (1.0 if not far else 2.1)
 	var pink := kind == "blossom"
-	var tint := Color(2.3, 1.0, 1.45) if pink else Color(k[6])
+	var tint := Color(1.0, 0.56, 0.7) if pink else Color(k[6])
 	for i in many:
 		var p: Vector3
 		var turn: Basis

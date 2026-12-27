@@ -7,24 +7,27 @@ uniform bool sheet = false;
 uniform vec2 drift = vec2(0.0);
 varying vec3 wp;
 varying vec3 lp;
+// Heaps with round tops and soft folds between them.
+float puff(vec2 q, float lod) {
+	float a = abs(textureLod(noise, q / 3400.0, lod).g * 2.0 - 1.0);
+	float b = abs(textureLod(noise, q / 1300.0 + 0.37, lod).g * 2.0 - 1.0);
+	return sqrt(clamp(a * 1.3, 0.0, 1.0)) * 0.62 + sqrt(clamp(b * 1.3, 0.0, 1.0)) * 0.38;
+}
 void vertex() {
 	lp = VERTEX;
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	if (sheet) {
-		vec2 q = wp.xz + drift;
-		float h = textureLod(noise, q / 4200.0, 4.0).g * 0.75 + textureLod(noise, q / 1500.0, 4.0).g * 0.25;
-		VERTEX.y += (h - 0.5) * 210.0;
-	}
+	if (sheet) VERTEX.y += (puff(wp.xz + drift, 4.0) - 0.5) * 95.0;
 }
 void fragment() {
 	if (sheet) {
 		vec2 q = wp.xz + drift;
-		float a = texture(noise, q / 2600.0).g * 0.6 + texture(noise, q / 700.0).g * 0.3 + texture(noise, q / 160.0).g * 0.1;
-		float b = texture(noise, (q + vec2(60.0, 45.0)) / 2600.0).g * 0.6 + texture(noise, (q + vec2(60.0, 45.0)) / 700.0).g * 0.3 + texture(noise, (q + vec2(14.0, 10.0)) / 160.0).g * 0.1;
-		float lit = clamp(0.62 + (a - b) * 1.5 + (a - 0.5) * 1.1, 0.0, 1.0);
-		vec3 c = mix(vec3(0.70, 0.76, 0.84), vec3(1.0, 0.97, 0.92), lit);
+		float h = puff(q, 2.5);
+		float s = h - puff(q + vec2(70.0, 50.0), 3.0);
+		float w = texture(noise, q / 420.0).g * 0.6 + texture(noise, q / 130.0).g * 0.4 - 0.5;
+		float lit = clamp(0.30 + h * 0.62 + s * 0.35 + w * 0.22, 0.0, 1.0);
+		vec3 c = mix(vec3(0.72, 0.79, 0.88), vec3(1.0, 0.98, 0.94), smoothstep(0.1, 0.95, lit));
 		float d = length(wp - CAMERA_POSITION_WORLD);
-		c = mix(c, vec3(0.80, 0.86, 0.91), smoothstep(900.0, 3300.0, d));
+		c = mix(c, vec3(0.80, 0.86, 0.91), smoothstep(700.0, 3000.0, d));
 		ALBEDO = pow(c, vec3(1.9));
 		ALPHA = thick;
 	} else {
