@@ -356,6 +356,7 @@ func next_mission() -> int:
 func _apply_settings() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, ui.settings["volume"])))
 	AudioServer.set_bus_mute(0, ui.settings["sound"] <= 0)
+	_level()
 	Sound.buttons = ui.settings["clicks"] > 0
 	if is_instance_valid(_day): _day.quality(int(ui.settings["quality"]), ui.settings["shadows"] > 0)
 	get_viewport().scaling_3d_scale = [0.85, 1.0, 1.0][clampi(int(ui.settings["quality"]), 0, 2)]
@@ -366,7 +367,9 @@ func _apply_settings() -> void:
 	_level()
 
 func _level() -> void:
-	if music: music.volume_db = linear_to_db(maxf(0.0001, ui.settings["music"])) - (9 if state != "play" else (17 if _track == "theme" else 13))
+	var db := linear_to_db(maxf(0.0001, ui.settings["music"])) - (9 if state != "play" else (17 if _track == "theme" else 13))
+	if Web.on: Web.song_level(db_to_linear(db) * ui.settings["volume"] if ui.settings["sound"] > 0 else 0.0)
+	elif music: music.volume_db = db
 
 var _hour := 16.0
 var _on_radio := false
@@ -375,16 +378,22 @@ func _music(t: String) -> void:
 	_on_radio = _tuned() and t in ["theme", "wild", "sky"]
 	if _on_radio:
 		var st: String = Radio.STATIONS[int(ui.settings["station"])][2]
-		if _track.begins_with(st + "-") and is_instance_valid(music) and music.playing and music.get_playback_position() < music.stream.get_length() - 0.4: return
+		if _track.begins_with(st + "-") and _song_on(): return
 		var was := _track
 		for k in 4:
 			t = Radio.song(int(ui.settings["station"]))
 			if t != was: break
 	if _track == t: return
 	_track = t
-	if music: music.queue_free()
-	music = Sound.loop(t, -60)
+	if Web.on: Web.song(t)
+	else:
+		if music: music.queue_free()
+		music = Sound.loop(t, -60)
 	_level()
+
+func _song_on() -> bool:
+	if Web.on: return Web.song_on()
+	return is_instance_valid(music) and music.playing and music.get_playback_position() < music.stream.get_length() - 0.4
 
 
 func _tuned() -> bool:
@@ -3531,13 +3540,15 @@ func _open_place(id: String, fine := true) -> void:
 			wide.queue_free()
 			await get_tree().process_frame
 		wide = null
+		await Web.fetch(id)
 		var job := WorkerThreadPool.add_task(Places.unpack.bind(id))
 		while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(job)
-		var file := "user://place-%s-%d.scn" % [id, OS.get_process_id()]
-		ResourceLoader.load_threaded_request(file, "", false, ResourceLoader.CACHE_MODE_REPLACE)
-		while ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: await get_tree().process_frame
-		var town: Node = (ResourceLoader.load_threaded_get(file) as PackedScene).instantiate()
+		Web.used(id)
+		var file := Web.room(id)
+		if not Web.on: ResourceLoader.load_threaded_request(file, "", false, ResourceLoader.CACHE_MODE_REPLACE)
+		while not Web.on and ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: await get_tree().process_frame
+		var town: Node = ((ResourceLoader.load(file, "", ResourceLoader.CACHE_MODE_REPLACE) if Web.on else ResourceLoader.load_threaded_get(file)) as PackedScene).instantiate()
 		DirAccess.remove_absolute(file)
 		Town.open(town)
 		ground.add_child(town)

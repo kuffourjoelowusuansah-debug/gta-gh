@@ -30,8 +30,18 @@ static func _font(n: String, w: int) -> Font:
 	var k := "%s%d" % [n, w]
 	if not _fonts.has(k):
 		var f := FontVariation.new()
+		var wght := {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
 		f.base_font = load("res://ui/%s.ttf" % n)
-		f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
+		f.variation_opentype = wght
+		# letters of other languages, and the sign for cedis: a browser has no fonts of its own to fall back on
+		var more: Array[Font] = []
+		for e: String in ["sofia-ext", "overpass-ext", "overpass-viet"] if n == "sofia" else ["overpass-ext", "overpass-viet"]:
+			var v := FontVariation.new()
+			v.base_font = load("res://ui/%s.ttf" % e)
+			v.variation_opentype = wght
+			more.append(v)
+		more.append(load("res://ui/spare.otf"))
+		f.fallbacks = more
 		_fonts[k] = f
 	return _fonts[k]
 
@@ -370,6 +380,12 @@ static func field(hint: String) -> LineEdit:
 	e.add_theme_color_override("caret_color", INK)
 	e.add_theme_color_override("clear_button_color", INK)
 	e.right_icon = null
+	if Web.on and Web.phone:
+		e.virtual_keyboard_enabled = false
+		e.focus_entered.connect(func() -> void:
+			e.release_focus.call_deferred()
+			e.text = Web.ask(hint, e.text)
+			e.text_changed.emit(e.text))
 	for k in ["normal", "focus"]:
 		var s := box(PAPER, 8, 0, 0)
 		s.content_margin_left = px(42)

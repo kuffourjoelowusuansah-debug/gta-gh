@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Open World</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f2029">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Open World 0.6">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="app.webmanifest">
+<style>
+@font-face { font-family: Signs; src: url(sofia.ttf); font-weight: 1 1000; }
+@font-face { font-family: Text; src: url(overpass.ttf); font-weight: 1 1000; }
+html, body { margin: 0; height: 100%; background: #0f2029; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+#side { position: fixed; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); visibility: hidden; }
+#canvas { position: fixed; left: 0; top: 0; display: block; outline: none; transform-origin: 0 0; }
+#front { position: fixed; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; padding: 0 max(28px, 6%); background: linear-gradient(90deg, rgba(15,32,41,.96) 0 34%, rgba(15,32,41,.15) 75%), url(front.jpg) center / cover; color: #fff; font: 500 15px/1.4 Text, sans-serif; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px; }
+h1 { font: 800 clamp(38px, 13vmin, 76px)/.95 Signs, sans-serif; margin: 0; }
+p { margin: 0; max-width: 34ch; }
+button { font: 800 30px/1 Signs, sans-serif; color: #fff; background: #00724c; border: 3px solid #fff; outline: 3px solid #00724c; border-radius: 12px; padding: 13px 44px 11px; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline-color: #ffc72c; }
+button[hidden] { display: none; }
+#bar { width: min(300px, 40%); height: 10px; border-radius: 5px; background: rgba(255,255,255,.22); overflow: hidden; }
+#bar i { display: block; height: 100%; width: 0; background: #ffc72c; }
+#bar[hidden] { display: none; }
+#more { font-size: 13px; opacity: .85; }
+</style>
+</head>
+<body>
+<div id="side"></div>
+<canvas id="canvas" tabindex="0"></canvas>
+<main id="front">
+  <h1>Open World</h1>
+  <p id="say" role="status">Getting the game ready</p>
+  <div id="bar"><i></i></div>
+  <button id="go" hidden>Play</button>
+  <p id="more"></p>
+</main>
+<script>const BUILD = /*BUILD*/{};</script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const canvas = $('canvas'), front = $('front');
+const phone = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
+const ask = new URLSearchParams(location.search);
+const note = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+
+// ---- always sideways: held upright, the picture is turned, and the game is told the turned size
+const real = (n) => { const d = Object.getOwnPropertyDescriptor(window, n); return () => d.get.call(window); };
+const W = real('innerWidth'), H = real('innerHeight'), D = real('devicePixelRatio');
+const turned = () => phone && H() > W();
+Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => (turned() ? H() : W()) });
+Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => (turned() ? W() : H()) });
+Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(D(), 2) });
+window.owPosition = (e, r) => turned()
+  ? [(e.clientY - r.y) * canvas.width / r.height, (r.x + r.width - e.clientX) * canvas.height / r.width]
+  : [(e.clientX - r.x) * canvas.width / r.width, (e.clientY - r.y) * canvas.height / r.height];
+function lay() {
+  const t = turned() ? `translateX(${W()}px) rotate(90deg)` : 'none';
+  canvas.style.transform = front.style.transform = t;
+  front.style.width = innerWidth + 'px';
+  front.style.height = innerHeight + 'px';
+}
+addEventListener('resize', lay);
+lay();
+for (const n of ['gesturestart', 'contextmenu', 'dblclick']) addEventListener(n, (e) => e.preventDefault());
+
+// ---- files: kept on the device, so the second time only what changed is fetched
+const kept = 'caches' in window ? caches.open('open-world-next').catch(() => null) : Promise.resolve(null);
+async function get(name, tick) {
+  const c = await kept;
+  for (let go = 0; ; go++) {
+    try {
+      const was = go === 0 && c && await c.match(name).catch(() => null);
+      let r = was || await fetch(name);
+      if (!r.ok || (r.headers.get('content-type') || '').includes('text/html')) throw new Error(`${r.status} ${name}`);
+      const b = await r.arrayBuffer();
+      if (!was && c) await c.put(name, new Response(b)).catch(() => {});
+      if (tick) tick(b.byteLength);
+      return b;
+    } catch (e) {
+      if (go === 3) throw e;
+      await new Promise((ok) => setTimeout(ok, 900 * (go + 1)));
+    }
+  }
+}
+async function sweep() {
+  const c = await kept;
+  if (!c) return;
+  const all = new Set([...BUILD.pack.parts, ...Object.values(BUILD.cities), ...Object.values(BUILD.engines).map((e) => e.wasm)].map((n) => new URL(n, location.href).href));
+  for (const r of await c.keys()) if (!all.has(r.url)) await c.delete(r);
+}
+const open = async (b) => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+
+// ---- music, played by the page
+let tune = null, gain = null, air = null, loud = 0;
+function song(n) {
+  if (!tune) {
+    tune = new Audio();
+    tune.loop = true;
+    air = new (window.AudioContext || window.webkitAudioContext)();
+    gain = air.createGain();
+    gain.gain.value = loud;
+    air.createMediaElementSource(tune).connect(gain).connect(air.destination);
+  }
+  tune.src = BUILD.music[n];
+  tune.play().catch(() => {});
+}
+for (const n of ['pointerdown', 'touchend', 'keydown']) addEventListener(n, () => {
+  if (air && air.state !== 'running') air.resume().catch(() => {});
+  if (tune && tune.paused && !document.hidden) tune.play().catch(() => {});
+}, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (!tune) return;
+  if (document.hidden) tune.pause(); else tune.play().catch(() => {});
+});
+
+// ---- what the game may ask of the page (scripts/web.gd)
+window.OpenWorld = {
+  city: (id, done) => { get(BUILD.cities[id]).then((b) => done(b), () => done(null)); },
+  song,
+  level: (v) => { loud = v; if (gain) gain.gain.setTargetAtTime(v, air.currentTime, 0.05); },
+  playing: () => !!tune && !tune.paused,
+  edge: () => {
+    const s = getComputedStyle($('side')), n = (k) => parseFloat(s[k]) || 0;
+    return (turned() ? Math.max(n('paddingTop'), n('paddingBottom')) : Math.max(n('paddingLeft'), n('paddingRight'))) / innerWidth;
+  },
+  ask: (q, was) => prompt(q, was),
+};
+
+// ---- start
+const say = (t, more = '') => { $('say').textContent = t; $('more').textContent = more; };
+let simple = ask.has('simple') || !window.crossOriginIsolated || !window.SharedArrayBuffer;
+// the last start never got as far as the menu: take the simpler engine this time
+if (!simple && !ask.has('full') && note('ow.next.start') === 'full') note('ow.next.engine', 'simple');
+if (!ask.has('full') && note('ow.next.engine') === 'simple') simple = true;
+const kind = simple ? 'simple' : 'full';
+let up = false;
+function fail(e) {
+  console.error(e);
+  front.style.display = '';
+  $('bar').hidden = true;
+  $('go').hidden = false;
+  $('go').textContent = 'Try again';
+  $('go').onclick = () => location.reload();
+  say('The game stopped.', `${kind} ${BUILD.id}: ${String((e && e.message) || e).slice(0, 220)}`);
+}
+canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took the graphics away'); });
+
+(async () => {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return fail('This browser has no WebGL 2');
+  const pack = BUILD.pack;
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  const eng = BUILD.engines[kind];
+  const total = pack.size + eng.size;
+  let got = 0;
+  const tick = (n) => {
+    got += n;
+    $('bar').firstElementChild.style.width = Math.min(100, got / total * 100) + '%';
+    say('Downloading the game', `${Math.round(got / 1e6)} of ${Math.round(total / 1e6)} MB. It is saved for next time.`);
+  };
+  tick(0);
+  await sweep().catch(() => {});
+  const whole = new Uint8Array(pack.whole);
+  const left = pack.parts.map((name, i) => [name, i]);
+  const one = async () => { for (let j = left.shift(); j; j = left.shift()) whole.set(new Uint8Array(await open(await get(j[0], tick))), j[1] * BUILD.piece); };
+  const script = new Promise((ok, no) => { const s = document.createElement('script'); s.src = eng.js; s.onload = ok; s.onerror = () => no(new Error('The engine did not load')); document.head.append(s); });
+  const wasm = get(eng.wasm, tick);
+  await Promise.all([one(), one(), one(), script, wasm]);
+  let bytes = await open(await wasm);
+  $('bar').hidden = true;
+  $('go').hidden = false;
+  say(phone ? 'Hold the phone sideways.' : 'Move with W, A, S and D. Look round with the mouse.', phone && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent) ? 'For the whole screen: Share, then Add to Home Screen.' : '');
+  if (!ask.has('auto')) await new Promise((ok) => { $('go').onclick = ok; });
+  $('go').hidden = true;
+  say('Starting');
+  if (phone && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation.lock('landscape')).catch(() => {});
+  if (!simple) note('ow.next.start', 'full');
+  // the engine asks for its own file by name; it is already here
+  const real = window.fetch;
+  window.fetch = (u, o) => {
+    if (!bytes || !String(u.url || u).endsWith(kind + '.wasm')) return real(u, o);
+    const b = bytes; bytes = null;
+    return Promise.resolve(new Response(b, { headers: { 'content-type': 'application/wasm' } }));
+  };
+  const engine = new Engine({
+    canvas, executable: kind, mainPack: 'game.pck', args: ['--main-pack', 'game.pck'], canvasResizePolicy: 2, focusCanvas: true, unloadAfterInit: false,
+    emscriptenPoolSize: 12, godotPoolSize: 4, fileSizes: {}, gdextensionLibs: [],
+    onPrintError: (...a) => { console.error(...a); },
+    onExit: () => fail('The game closed'),
+  });
+  await engine.init(kind);
+  await engine.preloadFile(whole.buffer, 'game.pck');
+  await engine.start();
+  up = true;
+  front.style.display = 'none';
+  canvas.focus();
+  setTimeout(() => note('ow.next.start', null), 45000);
+})().catch(stop);
+let gone = false;
+function stop(e) {
+  if (gone || up) return;
+  gone = true;
+  if (!simple && !ask.has('full')) { note('ow.next.engine', 'simple'); note('ow.next.start', null); location.reload(); return; }
+  fail(e);
+}
+addEventListener('unhandledrejection', (e) => stop(e.reason));
+</script>
+</body>
+</html>

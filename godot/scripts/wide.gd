@@ -223,8 +223,10 @@ func tend(x: float, z: float) -> void:
 		if h["job"] >= 0 and WorkerThreadPool.is_task_completed(h["job"]):
 			WorkerThreadPool.wait_for_task_completion(h["job"])
 			h["job"] = -1
+			if Web.on: _load_it(Earth.towns[n], h)
 			h["node"] = h["got"]
 			h.erase("got")
+			Web.used(Earth.towns[n].id)
 			_put(h["node"], Earth.towns[n])
 			var wet: MeshInstance3D = h["node"].find_child("Water", true, false)
 			if wet and wet.mesh is PlaneMesh:            # up to the edge, where the water of the wide Earth begins
@@ -247,6 +249,7 @@ func tend(x: float, z: float) -> void:
 	var far := NEAR
 	for t in Earth.towns_near(x, z, NEAR + 900):
 		if t.great and heroes.has(t.n) or towns.has(t.n): continue
+		if t.great and not Web.ready(t.id): continue
 		var d := _far(t, x, z)
 		if d < far:
 			far = d
@@ -304,7 +307,11 @@ func _raise(t: Earth.Town1) -> void:
 	b.start(t)
 
 func _fetch(t: Earth.Town1, h: Dictionary) -> void:
-	var file := Places.unpack(t.id)
+	h["file"] = Places.unpack(t.id)
+	if not Web.on: _load_it(t, h)               # a browser loads scenes on its main thread only
+
+func _load_it(t: Earth.Town1, h: Dictionary) -> void:
+	var file: String = h["file"]
 	var town: Node3D = (ResourceLoader.load(file, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene).instantiate()
 	DirAccess.remove_absolute(file)
 	h["plan"] = _join_ways(t, town.get_meta("plan"))
@@ -319,7 +326,7 @@ func arrive(t: Earth.Town1, fine := true) -> void:
 			while heroes[n]["job"] >= 0 and not WorkerThreadPool.is_task_completed(heroes[n]["job"]): await get_tree().process_frame
 			if heroes[n]["job"] >= 0:
 				WorkerThreadPool.wait_for_task_completion(heroes[n]["job"])
-				heroes[n]["got"].free()
+				if heroes[n].has("got"): heroes[n]["got"].free()
 			elif heroes[n]["node"]: heroes[n]["node"].queue_free()
 			heroes.erase(n)
 		for n: int in towns.keys():
@@ -329,7 +336,9 @@ func arrive(t: Earth.Town1, fine := true) -> void:
 		here = null
 	set_process(false)
 	await get_tree().process_frame
-	if t.great: call_in(t)
+	if t.great:
+		if not heroes.has(t.n): await Web.fetch(t.id)
+		call_in(t)
 	elif not towns.has(t.n): _raise(t)
 	while not has(t):
 		await get_tree().process_frame

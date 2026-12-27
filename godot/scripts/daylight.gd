@@ -163,7 +163,7 @@ func _ready() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
-	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL if OS.has_feature("mobile") else Sky.PROCESS_MODE_QUALITY
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL if Web.phone else Sky.PROCESS_MODE_QUALITY
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -194,7 +194,7 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 120
-	if OS.has_feature("mobile"):
+	if Web.phone:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_max_distance = 80
 	sun.directional_shadow_blend_splits = false
@@ -326,7 +326,7 @@ func _grey_of() -> float: return {"clear": 0.0, "rain": 0.82, "storm": 1.0}[weat
 func quality(q: int, shadows: bool) -> void:
 	if sun == null: return
 	sun.shadow_enabled = shadows
-	var m := OS.has_feature("mobile")
+	var m := Web.phone
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q == 0 or m and q == 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = [60.0, 80.0 if m else 120.0, 150.0][clampi(q, 0, 2)]
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048 if m else 4096, 4096][clampi(q, 0, 2)], true)

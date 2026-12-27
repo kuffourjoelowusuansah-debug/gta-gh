@@ -114,6 +114,7 @@ func _edges() -> void:
 	var a := DisplayServer.get_display_safe_area()
 	var k := get_viewport().get_visible_rect().size.x / maxf(1, w.x)
 	safe = maxf(a.position.x, w.x - a.end.x) * k if OS.has_feature("mobile") and a.size.x > 0 else 0.0
+	if Web.on: safe = Web.edge() * get_viewport().get_visible_rect().size.x
 	safe = clampf(safe, 0, 110)
 	_laid = -1
 

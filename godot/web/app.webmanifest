@@ -1,0 +1,12 @@
+{
+  "name": "Open World 0.6",
+  "short_name": "Open World 0.6",
+  "id": "/next/",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0f2029",
+  "theme_color": "#0f2029",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}

@@ -190,11 +190,13 @@ static func pack(from: String, id: String) -> int:
 
 ## Writes the place out as a scene file that can be loaded, and says where it is. Runs beside the game.
 static func unpack(id: String) -> String:
-	var to := "user://place-%s-%d.scn" % [id, OS.get_process_id()]
-	var r := FileAccess.open("res://places/%s.city" % id, FileAccess.READ)
+	var to := Web.room(id)
+	var r := FileAccess.open(Web.city(id), FileAccess.READ)
 	var w := FileAccess.open(to, FileAccess.WRITE)
 	for i in r.get_32():
 		var n := r.get_32()
 		var c := r.get_32()
 		w.store_buffer(r.get_buffer(c).decompress(n, FileAccess.COMPRESSION_ZSTD))
+	r.close()
+	w.close()
 	return to
