@@ -258,6 +258,12 @@ func _process(_dt: float) -> void:
 # ---------------------------------------------------------------- the hour and the weather
 var hour := 16.0
 var weather := "clear"
+var inside := false:                 # in a room: its own lamps, no sun
+	set(v):
+		inside = v
+		if env and place not in SPACE:
+			sun.visible = not v
+			_light()
 var grey := 0.0                      # how much of the sky is cloud
 var _grey := 0.0
 var _next := 0.0
@@ -360,6 +366,12 @@ func _light() -> void:
 	(haze.material_override as StandardMaterial3D).albedo_color = far
 	env.adjustment_saturation = lerpf(float(w[5]), 0.86, grey)
 	env.tonemap_exposure = lerpf(1.25, 1.45, night)
+	if inside:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color("fff1df")
+		env.ambient_light_energy = 0.34
+		env.tonemap_exposure = 1.1
+	else: env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	sky_mat.set_shader_parameter("day", day)
 	sky_mat.set_shader_parameter("dusk", dusk)
 	sky_mat.set_shader_parameter("turn", -(az - 2.2) / TAU)

@@ -37,9 +37,12 @@ func hours() -> void:
 	g._day.weather_to("storm", true); g._day.at_hour(12); await secs(3); await shot("storm"); g._day.at_hour(22); await secs(2); await shot("storm_n"); g._day.weather_to("clear", true)
 func rooms() -> void:
 	if g.state != "play": await roam()
+	if OS.get_environment("WHERE") != "": g._run += 1; g.state = "load"; await g._travel(OS.get_environment("WHERE"), ""); g._stand(g.HOME, 0); g._play_on(""); await secs(1.0)
+	var at: Vector3 = g.me()
 	for k: String in Room.plans():
+		if OS.get_environment("WHERE") != "" and "-" in k: continue
 		if k in ["home-1", "home-3", "home-4", "prayer-1", "office-1", "store-1", "apartment-1"]: continue
-		g._door = {"at": g.me(), "yaw": 0.0, "kind": k}
+		g._door = {"at": at, "yaw": 0.0, "kind": k}; g._door_t = 9.0
 		await g._go_in(); g._yaw = PI - 0.35; g._pitch = -0.1; await secs(1.0); await shot("room_" + k)
 		await g._go_out()
 func more() -> void:
@@ -90,3 +93,19 @@ func vmap() -> void:
 	await secs(2); var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 9000 and not g.wide.land.close_by(): await get_tree().process_frame
 	await secs(1); print(g.where_words()); await shot("vm_begoro")
+## In the air and in the rocket.
+func rides() -> void:
+	await roam()
+	g.cash = 9000
+	g._book("lagos")
+	while g.state != "fly": await get_tree().process_frame
+	await secs(4); await shot("fly_in")
+	g.flight.inside = false; await secs(2); await shot("fly_out")
+	g.ui.flight_skip.emit()
+	while g.state != "play": await get_tree().process_frame
+	g._travel("newyork", "")
+	await secs(2)
+	while Town.id != "newyork" or g.busy: await get_tree().process_frame
+	g._stand(g.HOME, 0); g._play_on(""); await secs(3)
+	g.ui.launch.emit("station")
+	await secs(9); await shot("rocket")

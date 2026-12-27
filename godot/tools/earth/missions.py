@@ -33,7 +33,7 @@ def step(n, i, s, m):
     p = PEAK.get(n) or NAMED.get(m["locationName"].split(",")[0])
     if k == "steal":
         o |= {"do": "enter", "kind": kind(s["vehicle"])}
-        if s.get("wanted"): o["then_stars"] = min(4, s["wanted"])
+        if s.get("wanted"): o["then_stars"] = min(3, s["wanted"])
         if s.get("color"): o["paint"] = "%06x" % s["color"]
     elif k == "goto":
         if s.get("landed"): o |= {"do": "land", "at": "runway"}

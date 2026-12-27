@@ -3095,6 +3095,7 @@ func _go_in() -> void:
 	room.position = Vector3(room.door.x, room.door.y + Room.HIGH, room.door.z)
 	world.add_child(room)
 	room.fill()
+	if is_instance_valid(_day): _day.inside = true
 	_keep = Node3D.new()
 	world.add_child(_keep)
 	_keep.global_position = room.door + Vector3.UP * 2
@@ -3127,6 +3128,7 @@ func _go_out() -> void:
 	ui.fade(false, 0.45)
 
 func _shut() -> void:
+	if is_instance_valid(_day): _day.inside = false
 	if is_instance_valid(room): room.queue_free()
 	room = null
 	if is_instance_valid(_keep): _keep.queue_free()

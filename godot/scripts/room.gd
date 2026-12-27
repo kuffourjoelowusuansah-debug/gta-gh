@@ -69,7 +69,16 @@ func _wall(x0: float, x1: float, z0: float, z1: float, h: float, y := 0.0) -> St
 func _ready() -> void:
 	var m: Node3D = load("res://rooms/%s.scn" % kind).instantiate()
 	add_child(m)
+	var land := Earth.land_at(door.x + Earth.ox, door.z + Earth.oz)
+	var kente: bool = land >= 0 and Earth.lands[land][1] in ["GHA", "TGO", "BEN", "CIV", "BFA"]
 	for n in m.get_children():
+		if not kente and n is MeshInstance3D and what() in ["armory", "safehouse", "club", "bank", "chopbar", "church"]:       # that cloth belongs to Ghana and its neighbours
+			var f := (n as MeshInstance3D).get_active_material(0) as BaseMaterial3D
+			if f and f.albedo_texture and f.albedo_color == Color.WHITE:
+				f = f.duplicate()
+				f.albedo_texture = null
+				f.albedo_color = Color("7a5236") if what() != "club" else Color("3b2a5c")
+				(n as MeshInstance3D).set_surface_override_material(0, f)
 		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var w := String(n.name)
 		if w.begins_with("Float_VaultDoor") and _swing == null: _swing = n
@@ -90,6 +99,34 @@ func _ready() -> void:
 		_wall(-hw, -1.7, -9.2, -8.6, h)
 		_wall(1.7, hw, -9.2, -8.6, h)
 		gate = _wall(-1.7, 1.7, -9.2, -8.6, h)
+	# the ceiling, with its lamps
+	var top := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(hw * 2, hd * 2)
+	pm.orientation = PlaneMesh.FACE_Y
+	pm.flip_faces = true
+	var tm := StandardMaterial3D.new()
+	tm.albedo_color = Color({"club": "15121f", "depot": "8d9298"}.get(what(), "ddd8cd"))
+	tm.roughness = 0.95
+	pm.material = tm
+	top.mesh = pm
+	var under := 0.34 if plan["solid"].is_empty() and h == 6.2 else 0.06
+	top.position.y = h - under
+	add_child(top)
+	if what() != "club":
+		var lm := StandardMaterial3D.new()
+		lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lm.albedo_color = Color("fff4dc")
+		for x in [-0.55, 0.0, 0.55]:
+			for z in [-0.5, 0.1, 0.6]:
+				var lamp := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(1.5, 0.06, 0.34)
+				bm.material = lm
+				lamp.mesh = bm
+				lamp.position = Vector3(hw * x, h - under - 0.03, hd * z)
+				lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(lamp)
 	# light of its own
 	var spots: Array = [[-hw * 0.5, hd * 0.45], [hw * 0.5, -hd * 0.35]] if hw > 9 else [[0, 0.4]]
 	for p: Array in spots:
@@ -98,7 +135,7 @@ func _ready() -> void:
 		l.omni_range = maxf(hw, hd) * 1.7
 		l.omni_attenuation = 0.8
 		l.light_color = Color({"club": "c884ff", "church": "ffe6c0", "chopbar": "ffd9a0", "office": "eef4ff", "store": "fbfaf2"}.get(what(), "ffe8cc"))
-		l.light_energy = 2.4 if what() != "club" else 1.7
+		l.light_energy = 1.25 if what() != "club" else 1.7
 		l.shadow_enabled = p == spots[0] and h < 5
 		add_child(l)
 
