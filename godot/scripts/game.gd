@@ -3545,7 +3545,7 @@ func where_words(with_country := true) -> String:
 		if s != "" and s != n: n = s if n == "" else "%s, %s" % [s, n]
 	if with_country and not Town.wild:
 		var k := Earth.land_at(me().x + Earth.ox, me().z + Earth.oz)
-		if k >= 0: n += (", " if n != "" else "") + String(Earth.lands[k][0])
+		if k >= 0: n += (", " if n != "" else "") + String(Earth.lands[k][0]).trim_suffix(" of America")
 	return n if n != "" else "Out in the open"
 
 func now_words() -> String:

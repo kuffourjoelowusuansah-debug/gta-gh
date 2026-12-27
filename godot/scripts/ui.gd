@@ -248,7 +248,7 @@ func _make_hud() -> void:
 	_where_name = _shadowed(13.5, Look.PAPER)
 	_where_name.add_theme_font_override("font", Look.text(700))
 	_where_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_where_name.max_lines_visible = 2
+	_where_name.max_lines_visible = 3
 	_swim_sign = Look.plate(9, 2, Look.SPACE, 6)
 	_swim_sign.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_swim_sign.add_child(Look.say("Swimming", 13, Look.PAPER, 800))
