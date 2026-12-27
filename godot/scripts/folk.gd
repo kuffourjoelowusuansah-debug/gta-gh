@@ -481,6 +481,10 @@ func _fight(dt: float) -> void:
 		if body.acting(): 
 			_face(d, dt, 10)
 			return
+		_astray = 0.0 if l < 3 or role != "thug" or game.in_car or _tick % 9 == 0 and Town.clear(eyes(), me + Vector3.UP * 1.2) else _astray + dt
+		if _astray > 16 and l < 90:
+			_astray = 0.0
+			game.come_round(self)
 		if l > 1.25 or game.in_car: _to(me, body.pace["jog"] if l > 2.5 else body.pace["walk"], dt, 1.2)
 		else:
 			_face(d, dt, 12)
@@ -493,6 +497,7 @@ func _fight(dt: float) -> void:
 		return
 	_gun(me, l, dt)
 
+var _astray := 0.0
 ## Keeps a distance, steps sideways and fires short bursts. False when it cannot see you.
 func _gun(me: Vector3, l: float, dt: float) -> bool:
 	var chest := me + Vector3.UP * (1.2 if not game.in_car else 0.9)
@@ -501,6 +506,10 @@ func _gun(me: Vector3, l: float, dt: float) -> bool:
 	var best := {"pistol": 13.0, "smg": 11.0, "shotgun": 7.0, "rifle": 19.0}[weapon] as float
 	var d := (me - global_position).normalized()
 	body.hands.aiming = sees and l < best * 2.6
+	_astray = 0.0 if sees or role != "thug" else _astray + dt
+	if _astray > 16 and l < 90:                       # caught behind a wall: comes at you another way
+		_astray = 0.0
+		game.come_round(self)
 	if not body.hands.aiming:
 		_to(me, body.pace["run"], dt, 1.5)
 		return sees

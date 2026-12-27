@@ -1990,6 +1990,20 @@ func _guard(p: Vector3, n: int, arm: String, hp_ := 80.0) -> Folk:
 	foes.append(w)
 	return w
 
+## A gunman who cannot find the way to you steps out somewhere you are not looking.
+func come_round(w: Folk) -> void:
+	if state != "play" or Town.wild or Folk.in_view(w.global_position, 1.0) and Town.clear(cam.global_position, w.global_position + Vector3.UP): return
+	for k in 14:
+		var a := randf() * TAU
+		var p := me() + Vector3(sin(a), 0, cos(a)) * randf_range(17, 30)
+		p = _stand_free(Vector3(p.x, Town.height(p.x, p.z), p.z))
+		var eye := p + Vector3.UP * 1.5
+		if p.distance_to(me()) < 13 or not Town.clear(eye, me() + Vector3.UP * 1.2): continue
+		if Folk.in_view(p, 1.0) and Town.clear(cam.global_position, eye): continue
+		w.global_position = p
+		w.reset_physics_interpolation()
+		return
+
 ## A place so far along the way: [where, facing, number of the next corner]
 func _along(d: float) -> Array:
 	var a := car.global_position if is_instance_valid(car) else me()
