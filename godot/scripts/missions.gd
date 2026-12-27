@@ -137,7 +137,7 @@ const ALL := [
 			["Maya", "Gas on. Along the taxi way, onto the runway, and when we're fast, pull up gently."],
 			["Maya", "I've hung smoke rings round the pyramids for you. Go through all of them."]]},
 		{"do": "swarm", "sign": "Shoot them down", "kind": "airplane", "n": 2, "health": true, "at_start": {"kind": "airplane", "sky": ["The Pyramids", Vector3(0, 170, 0)]}, "say": [["Maya", "Two planes behind us, black ones. Those aren't mine!"], ["Kwame", "You said there was nothing to hit."]]},
-		{"do": "land", "sign": "Land on the runway", "at": "runway", "at_start": {"kind": "airplane", "sky": Vector3(655, 110, -700)}, "say": [["Maya", "You'll do. Now bring her down. Slow, low and level, and let the runway come to you."]]}],
+		{"do": "land", "sign": "Land on the runway", "at": "runway", "at_start": {"kind": "airplane", "sky": Vector3(655, 85, -640)}, "say": [["Maya", "You'll do. Now bring her down. Slow, low and level, and let the runway come to you."]]}],
 		"end": [["Maya", "You bent nothing. I'm almost proud."], ["Farah", "The next piece is in Tokyo. A small chip, in a big company, that belongs to Crane."]]},
 	# ---------------------------------------------------------------- Tokyo
 	{"id": "neon", "place": "tokyo", "by": "Haruka", "title": "Neon run", "about": "Haruka knows every door in Crane's company. First she wants to know you.", "pay": 1700, "par": [85, 115], "steps": [
@@ -185,7 +185,7 @@ const ALL := [
 		{"do": "enter", "kind": "airplane", "sign": "Get in the light plane", "at_start": {"kind": "airplane"}, "say": [["Maya", "Remember Cairo? Same again, but more of it."], ["Kwame", "How much more?"], ["Maya", "Double."]]},
 		{"do": "gates", "sign": "Up over the city", "way": [Vector3(655, 70, 440), Vector3(420, 130, 560), Vector3(120, 160, 470)], "r": 34.0, "health": true, "at_start": {"kind": "airplane", "in": true}, "say": [["Maya", "Take off to the south and climb over the bay."]]},
 		{"do": "swarm", "sign": "Shoot them down", "kind": "airplane", "n": 4, "health": true, "at_start": {"kind": "airplane", "sky": Vector3(120, 180, 420), "turn": 3.1}, "say": [["Maya", "Here they are. Don't fly straight for more than a breath."]]},
-		{"do": "land", "sign": "Land on the runway", "at": "runway", "at_start": {"kind": "airplane", "sky": Vector3(655, 110, -700)}, "say": [["Maya", "The sky is yours. Come home before the rain does."]]}],
+		{"do": "land", "sign": "Land on the runway", "at": "runway", "at_start": {"kind": "airplane", "sky": Vector3(655, 85, -640)}, "say": [["Maya", "The sky is yours. Come home before the rain does."]]}],
 		"end": [["Dr. Owusu", "We have everything: pusher, guide, chip and key. There's one problem left."], ["Kwame", "Only one?"], ["Dr. Owusu", "The rock is early. We don't have two years. We have eleven days, and we need a rocket. Come to New York."]]},
 	# ---------------------------------------------------------------- New York
 	{"id": "tower", "place": "newyork", "by": "Dr. Owusu", "title": "The tower", "about": "The rocket is ready. The launch codes are not, because Crane bought them.", "pay": 2400, "par": [170, 230], "arms": "smg", "steps": [
@@ -195,7 +195,7 @@ const ALL := [
 			["Dr. Owusu", "I packed you a machine gun, in case nicely takes too long."]], "drop": true},
 		{"do": "fight", "sign": "Guards at the door", "foes": [[["there", Vector3(5, 0, 9)], "smg", 80], [["there", Vector3(-5, 0, 13)], "pistol", 80], [["there", Vector3(6, 0, -12)], "smg", 80], [["there", Vector3(-6, 0, -9)], "rifle", 80], [["there", Vector3(4, 0, 18)], "fists", 130]], "at_start": {"at": "Empire State Building"}, "say": [["Stranger", "The building is closed, sir. For ever."]]},
 		{"do": "take", "sign": "Take the codes", "item": "folder", "at": ["there", Vector3(4, 0, 12)], "at_start": {"at": "Empire State Building"}},
-		{"do": "lose", "sign": "Get away from the police", "stars": 4, "at_start": {"at": "Empire State Building"}, "say": [["Kwame", "Got them. And the whole of New York got me."]]},
+		{"do": "lose", "sign": "Get away from the police", "stars": 3, "at_start": {"at": "Empire State Building"}, "say": [["Kwame", "Got them. And the whole of New York got me."]]},
 		{"do": "drive", "sign": "The airport", "at": "road airport", "at_start": {"at": "home", "in": true}, "say": [["Launch director", "I hear you have something of mine. The pad is behind the airport. Come quickly."]]}],
 		"end": [["Launch director", "These are the codes. We can fly tonight."], ["Dr. Owusu", "The crew is one short. The station needs somebody who can steer anything."], ["Kwame", "Doctor, I drive taxis."], ["Dr. Owusu", "Exactly."]]},
 	{"id": "countdown", "place": "newyork", "by": "Launch director", "title": "Countdown", "about": "Everything Crane has left is on its way to the launch pad.", "pay": 3000, "par": [230, 300], "arms": "rifle", "steps": [
@@ -211,7 +211,7 @@ const ALL := [
 		"end": [["Commander Sato", "The pusher is in our hold. But something is wrong with the station. We're losing power, and it isn't an accident."]]},
 	# ---------------------------------------------------------------- space
 	{"id": "station", "place": "station", "by": "Commander Sato", "title": "Four hundred kilometres up", "about": "Crane had somebody on the last crew. They left things switched off.", "pay": 3200, "par": [110, 160], "steps": [
-		{"do": "fix", "sign": "Switch the boxes back on", "word": "Switching on", "secs": 2.5, "way": [Vector3(0.5, 1.5, -13.0), Vector3(0.0, 1.2, -23.0), Vector3(6.6, 1.35, 3.2)], "at_start": {"at": Vector3(0, 1.35, -2.0), "foot": true}, "say": [
+		{"do": "fix", "sign": "Switch the boxes back on", "word": "Switching on", "secs": 2.5, "way": [Vector3(0.5, 1.5, -13.0), Vector3(0.0, 1.2, -23.0), Vector3(6.6, 1.35, 3.6)], "at_start": {"at": Vector3(0, 1.35, -2.0), "foot": true}, "say": [
 			["Commander Sato", "Three boxes are dead inside, and two out on the skin. Start in here, where there's air."],
 			["Kwame", "Which way is up?"],
 			["Commander Sato", "Whichever you like."]]},
@@ -230,7 +230,7 @@ const ALL := [
 		{"do": "enter", "kind": "ufo", "sign": "Get in the saucer", "at_start": {"at": Vector3(62, 0, 30), "kind": "ufo"}, "say": [["Professor Lin", "No wheels, no wings. It goes where you lean."], ["Kwame", "Then it's a very quiet motorbike."]]},
 		{"do": "gates", "sign": "Low over the ridge", "way": [Vector3(110, 34, -30), Vector3(150, 40, -90), Vector3(180, 52, -150), Vector3(215, 48, -195)], "r": 22.0, "health": true, "at_start": {"at": Vector3(62, 0, 30), "kind": "ufo", "in": true}, "say": [["Professor Lin", "Fly low, or his radar will see you."]]},
 		{"do": "swarm", "sign": "Shoot them down", "kind": "ufo", "paint": "6e1412", "n": 3, "health": true, "at_start": {"kind": "ufo", "sky": Vector3(150, 70, -110)}, "say": [["Viktor Crane", "The taxi driver. On my Moon. In my saucer!"], ["Kwame", "I'll leave it with a full tank."]]},
-		{"do": "land", "sign": "Land at Crane's base", "at": ["Crane's base", Vector3(-22, 0, 22)], "r": 34.0, "at_start": {"kind": "ufo", "sky": Vector3(215, 60, -195)}, "say": [["Professor Lin", "They're down! Land by the big mast and find his machine."]]}],
+		{"do": "land", "sign": "Land at Crane's base", "at": ["Crane's base", Vector3(-34, 0, 34)], "r": 34.0, "at_start": {"kind": "ufo", "sky": Vector3(215, 60, -195)}, "say": [["Professor Lin", "They're down! Land by the big mast and find his machine."]]}],
 		"end": [["Professor Lin", "Take the key, the chip and the guide. If his pusher takes our key, we can turn it round."]]},
 	{"id": "crane", "place": "moon", "by": "Professor Lin", "title": "Crane falls", "about": "One man, one machine, and nine billion people underneath.", "pay": 5000, "par": [170, 240], "arms": "rifle", "steps": [
 		{"do": "fight", "sign": "Crane's guards", "foes": [[["Crane's base", Vector3(-8, 0, 16)], "rifle", 80], [["Crane's base", Vector3(10, 0, 14)], "smg", 80], [["Crane's base", Vector3(-16, 0, 4)], "pistol", 80], [["Crane's base", Vector3(16, 0, 2)], "smg", 80], [["Crane's base", Vector3(0, 0, 20)], "shotgun", 100]], "at_start": {"at": ["Crane's base", Vector3(-26, 0, 28)], "foot": true}, "say": [["Viktor Crane", "Stop him! Whoever stops him can have Portugal!"]]},

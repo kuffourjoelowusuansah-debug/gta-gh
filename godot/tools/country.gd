@@ -214,6 +214,7 @@ func land_material() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/land.gdshader")
 	for k: Array in [["low", b.tex(g[0])], ["low_n", b.tex(g[0] + "_n")], ["wood", b.tex(g[2])], ["rock", b.tex("rock")], ["noise", b.tex("noise")], ["shore", sea_level]]: m.set_shader_parameter(k[0], k[1])
+	if g[2] == "sand": m.set_shader_parameter("green", 0.0)
 	for k: Array in [["low_tint", g[1]], ["wood_tint", g[3]], ["rock_tint", b.plan["rock"]]]: m.set_shader_parameter(k[0], Color(k[1]).lightened(0.12))
 	m.set_shader_parameter("gain", {"grass": 0.95, "sand": 1.0}.get(g[0], 0.95))
 	m.resource_name = "land"

@@ -55,9 +55,10 @@ static func docked() -> Transform3D: return Transform3D(Basis(Vector3(-1, 0, 0),
 func _on(p: Vector3, up: float) -> Vector3: return Vector3(p.x, Town.height(p.x, p.z) + up, p.z)
 
 ## A person in a white suit with helmet and pack. `trim` colours the stripes.
-static func dress(id: String, _skin: Color, trim: Color, dark := false) -> Person:
+static func dress(who: String, _skin: Color, trim: Color, dark := false) -> Person:
 	var c := Color("e9e7e0") if not dark else Color("2a2d31")
-	var p := Person.make(id, c, c, c, c.darkened(0.04), Color("8b8f93") if not dark else Color("15171a"), {"inner": trim, "gear": trim})
+	var p := Person.make(who, c, c, c, c.darkened(0.04), Color("8b8f93") if not dark else Color("15171a"), {"inner": c, "gear": c, "pattern_colour": trim})
+	(p.body.material_override as ShaderMaterial).set_shader_parameter("bulk", 0.034)
 	for e: Array in [["head", "helmet", Vector3(0, 0.02, 0.02)], ["spine01", "pack", Vector3(0, 0, 0)]]:
 		var b := BoneAttachment3D.new()
 		p.skeleton.add_child(b)
@@ -87,8 +88,8 @@ static func hold(p: Vector3, m: float) -> Vector3:
 	var near := INF
 	for r: Array in ROOMS:
 		var w := Vector2(r[4] - m, minf(r[4], 1.35) - m)
-		var a: float = r[2] + (m if r[4] > 1 else 0.0)
-		var b: float = r[3] - (m if r[4] > 1 else 0.0)
+		var a: float = r[2] + (m if r[4] > 1 else -0.7)
+		var b: float = r[3] - (m if r[4] > 1 else -0.7)
 		var q: Vector3
 		if r[0] == "z": q = Vector3(clampf(p.x, r[1] - w.x, r[1] + w.x), clampf(p.y, Y - w.y, Y + w.y), clampf(p.z, a, b))
 		else: q = Vector3(clampf(p.x, a, b), clampf(p.y, Y - w.y, Y + w.y), clampf(p.z, r[1] - w.x, r[1] + w.x))

@@ -104,7 +104,7 @@ func hit_by(from: Vector3, d: Vector3, far: float) -> Vector2:
 
 # ---------------------------------------------------------------- what happens to them
 ## level 1: shots or a fight, 2: a death or an explosion
-static func alarm(at: Vector3, r: float, level: int, by: Folk = null) -> void:
+static func alarm(at: Vector3, r: float, level: int, by: Folk = null, yours := true) -> void:
 	for w in all:
 		if w == by or w.dead or w.doing == "down": continue
 		var d := w.global_position.distance_to(at)
@@ -116,7 +116,7 @@ static func alarm(at: Vector3, r: float, level: int, by: Folk = null) -> void:
 		elif w.role == "civ" and w.doing == "phone" and d < 9:
 			w._then = "flee"; w._wait = 0.1; w._away = at
 	if by == null or by.role != "cop":
-		game.police.crime(at, level, by == null)
+		game.police.crime(at, level, by == null and yours)
 
 func hurt(n: float, push: Vector3, at: Vector3, by_you: bool, fist := false) -> void:
 	if dead: return

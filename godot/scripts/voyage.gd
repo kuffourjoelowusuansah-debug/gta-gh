@@ -325,9 +325,15 @@ func _process(dt: float) -> void:
 			jet.global_transform = Transform3D(Basis(Vector3.UP, _all * 0.1) * Basis(Vector3.RIGHT, -1.35), _orbit)
 			var c := cam.global_position
 			var s := minf(1.0, 9000.0 / ed)
-			day.earth(c + Vector3(0.2, -0.55, -0.8).normalized() * ed * s, 6371 * s, Basis(Vector3.RIGHT, 0.5) * Basis(Vector3.UP, 2.0 + _all * 0.01))
+			# what you travel towards fills the window; the other one hangs behind you
+			var win := jet.global_basis * Vector3(0.2, 0.02, 1).normalized()
+			var back := jet.global_basis * Vector3(-0.75, 0.16, 0.62).normalized()
+			ed = minf(ed, 95000.0)
+			s = minf(1.0, 9000.0 / ed)
+			day.earth(c + (win if from == "moon" else back) * ed * s, 6371 * s, Basis(Vector3.RIGHT, 0.5) * Basis(Vector3.UP, 2.0 + _all * 0.01))
+			md = minf(md, 40000.0)
 			s = minf(1.0, 8500.0 / md)
-			day.moon(c + Vector3(-0.35, 0.3, 0.9).normalized() * md * s, 1737 * s)
+			day.moon(c + (back if from == "moon" else win) * md * s, 1737 * s)
 			day.sky_mat.set_shader_parameter("air", 0.0)
 		"entry":
 			var alt := lerpf(170, 14, _ease(k))

@@ -92,8 +92,10 @@ func _batch(k: String, mesh: Mesh, n: int, gait := -1) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
+	mm.use_colors = true             # without it some devices take the custom data for a colour
 	mm.mesh = mesh
 	mm.instance_count = n
+	for i in n: mm.set_instance_color(i, Color.WHITE)
 	mm.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm

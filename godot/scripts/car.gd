@@ -170,10 +170,14 @@ func _ready() -> void:
 var _feet: Array[Dictionary] = []
 var _siren: AudioStreamPlayer3D
 
+func _tone(n: int) -> String:
+	var f := "res://sounds/engine-%s-%d.mp3" % [spec["voice"], n]
+	return f if ResourceLoader.exists(f) else "res://sounds/engine-%s-1.mp3" % spec["voice"]
+
 func _voices() -> void:
 	for i in 4:
 		var a := AudioStreamPlayer3D.new()
-		var st: AudioStreamMP3 = load("res://sounds/engine-%s-%d.mp3" % [spec["voice"], i + 1]).duplicate()
+		var st: AudioStreamMP3 = load(_tone(i + 1)).duplicate()
 		st.loop = true
 		a.stream = st
 		a.unit_size = 9
@@ -356,7 +360,7 @@ func _hum() -> void:
 	var near := driver != null and cam != null and cam.global_position.distance_squared_to(global_position) < 1200
 	if near and _hummer == null:
 		_hummer = AudioStreamPlayer3D.new()
-		var st: AudioStreamMP3 = load("res://sounds/engine-%s-2.mp3" % spec["voice"]).duplicate()
+		var st: AudioStreamMP3 = load(_tone(2)).duplicate()
 		st.loop = true
 		_hummer.stream = st
 		_hummer.unit_size = 4.0

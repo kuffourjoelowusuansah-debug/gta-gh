@@ -173,6 +173,14 @@ static func follow(c: Car, to: Vector3, want: float, dt: float) -> void:
 		if al < 8: aim = lane + next * (9 - al)
 		var bend := absf(axis.angle_to(next))
 		if bend > 0.25: want = minf(want, lerpf(20.0, 8.0, clampf((bend - 0.25) / 0.6, 0, 1)) + maxf(0, me.distance_to(r[1]) - 10) * 0.42)
+	elif r.size() == 2 and me.distance_to(aim) > 16:            # the last stretch: along the street, not across the pavement
+		var s := Town._part(me)
+		if s.size():
+			var l: PackedVector2Array = Town.links[s[0]]["line"]
+			var x := (l[s[1] + 1] - l[s[1]]).normalized()
+			x *= signf(x.dot(aim - me))
+			var on := Geometry2D.get_closest_point_to_segment(me, l[s[1]], l[s[1] + 1])
+			if absf((aim - on).cross(x)) < 9 and me.distance_to(on) > 5: aim = on + x * 11 + Vector2(-x.y, x.x) * (3.0 if not Town.left else -3.0)
 	c.handbrake = false
 	c.head_for(Vector3(aim.x, 0, aim.y), want, dt)
 

@@ -11,6 +11,7 @@ uniform vec3 rock_tint : source_color = vec3(1.0);
 uniform vec3 shore_tint : source_color = vec3(0.80, 0.69, 0.50);
 uniform float shore = -100.0;
 uniform float gain = 1.7;
+uniform float green = 1.0;     // woods seen from far off are treetops, not fallen leaves
 varying vec3 wp;
 varying vec3 wn;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = NORMAL; }
@@ -18,9 +19,10 @@ void fragment() {
 	vec2 p = wp.xz;
 	vec3 big = texture(noise, p / 310.0).rgb;
 	vec3 mid = texture(noise, p / 47.0).rgb;
-	vec3 a = mix(texture(low, p / 4.3).rgb, texture(low, p.yx / 17.0 + 0.3).rgb, 0.45);
+	float off = smoothstep(40.0, 260.0, -VERTEX.z);      // far away, leaves and pebbles melt into one colour
+	vec3 a = mix(mix(texture(low, p / 4.3).rgb, texture(low, p.yx / 17.0 + 0.3).rgb, 0.45), textureLod(low, p / 40.0, 5.0).rgb, off * 0.85);
 	vec3 c = a * low_tint * gain * mix(0.78, 1.2, big.g) * mix(0.88, 1.1, mid.b);
-	vec3 w = mix(texture(wood, p / 3.1).rgb, texture(wood, p / 13.0).rgb, 0.4) * wood_tint * gain;
+	vec3 w = mix(mix(texture(wood, p / 3.1).rgb, texture(wood, p / 13.0).rgb, 0.4), textureLod(wood, p / 40.0, 5.0).rgb * mix(vec3(1.0), vec3(0.72, 0.95, 0.6), green), off * 0.85) * wood_tint * gain;
 	c = mix(c, w, smoothstep(0.35, 0.62, COLOR.r + (mid.r - 0.5) * 0.9));
 	float steep = smoothstep(0.86, 0.72, wn.y + (mid.g - 0.5) * 0.16);
 	vec3 ax = abs(wn);

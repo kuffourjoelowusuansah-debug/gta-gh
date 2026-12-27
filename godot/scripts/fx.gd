@@ -220,7 +220,7 @@ static func spout(at: Vector3) -> void:
 	_fade(p, 2.6)
 
 ## An explosion: fire, smoke, and everything near is thrown about.
-static func blast(at: Vector3) -> void:
+static func blast(at: Vector3, yours := true) -> void:
 	if world == null: return
 	var f := _puff(world, at, 34, 0.65, "fire", true, 2.4, Color(1.0, 0.5, 0.16))
 	f.spread = 180
@@ -254,4 +254,4 @@ static func blast(at: Vector3) -> void:
 		var d := c.global_position - at
 		if d.length() < 7 and d.length() > 0.8 and not c.wrecked: c.damage(75 * (1 - d.length() / 8))
 	if Folk.game: Folk.game.blast(at)
-	Folk.alarm(at, 45, 2)
+	Folk.alarm(at, 45, 2, null, yours)

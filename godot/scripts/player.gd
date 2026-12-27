@@ -37,16 +37,19 @@ func _ready() -> void:
 static func person(w: String) -> Person:
 	return Folk.look(WHO[w])
 
+## A fresh body in what you wear right now.
+func figure() -> Person:
+	if not suit: return person(who)
+	var l: Array = WHO[who]
+	return Space.dress(l[0], Color(l[1]), Color("2c6fa8") if who == "kwame" else Color("c8553d"))
+
 func become(w: String) -> void:
 	who = w
 	var gun := "fists"
 	if body:
 		gun = body.weapon
 		body.queue_free()
-	if suit:
-		var l: Array = WHO[w]
-		body = Space.dress(l[0], Color(l[1]), Color("2c6fa8") if w == "kwame" else Color("c8553d"))
-	else: body = person(w)
+	body = figure()
 	add_child(body)
 	if gun != "" and gun != "fists": body.hold(gun)
 	down = false

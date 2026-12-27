@@ -51,7 +51,9 @@ func _physics_process(dt: float) -> void:
 		if d < 38:
 			_off = randf_range(2.6, 4.2)
 			_aim = p + craft.global_basis.z * 150 + craft.global_basis.x * (90 if randf() > 0.5 else -90) + Vector3.UP * randf_range(20, 70)
-		elif d < 190 and craft.global_basis.z.angle_to(me - p) < 0.2 and _burst < 0: _shoot(d)
+		elif d < 190 and craft.global_basis.z.angle_to(me - p) < 0.2 and _burst < 0 and game._t_shot < 0:
+			game._t_shot = 1.1          # one at a time
+			_shoot(d)
 	for o in game.fleet:                             # not into each other
 		if o != self and is_instance_valid(o.craft) and o.craft.global_position.distance_to(p) < 26: craft.lift = 0.6 if o.get_index() > get_index() else -0.2
 	if p.y > maxf(Town.land(p.x, p.z), Town.sea) + 240: craft.lift = minf(craft.lift, -0.35)

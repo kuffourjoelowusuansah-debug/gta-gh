@@ -15,6 +15,7 @@ uniform int pattern = 0;
 uniform float seed = 0.0;
 uniform bool female = false;
 uniform bool straight = false;
+uniform float bulk = 0.0;    // a space suit: thick, white all over
 
 varying vec3 rest;
 varying vec3 rest_n;
@@ -24,6 +25,11 @@ void vertex() {
 	rest = CUSTOM0.xyz;
 	rest_n = CUSTOM1.xyz;
 	cls = CUSTOM0.w;
+	if (bulk > 0.0) {
+		float low = smoothstep(-0.12, 0.2, rest.y);
+		float limb = 1.0 + 0.4 * sin(rest.y * 75.0) * smoothstep(0.05, 0.3, abs(rest.y - levels.y));   // the rings of the joints
+		VERTEX += NORMAL * bulk * low * limb * (1.0 - smoothstep(levels.x - 0.03, levels.x + 0.02, rest.y));
+	}
 }
 
 float hash(vec3 p) {
@@ -46,6 +52,7 @@ float seen(float freq, float fw) { return clamp(1.0 - fw * freq * 1.6, 0.0, 1.0)
 
 void fragment() {
 	int c = int(cls + 0.5);
+	if (bulk > 0.0 && c == 0) c = 1;
 	vec3 p = rest;
 	vec3 n = normalize(rest_n);
 	float fw = length(fwidth(p)) + 1e-6;

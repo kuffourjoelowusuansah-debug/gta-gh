@@ -117,7 +117,7 @@ func _physics_process(dt: float) -> void:
 				drive(g.prey.global_position, dt, false, clampf((away - 13) * 0.7 + absf(g.prey.speed), 0, 19))
 		"pickup", "drive": 
 			if g.in_car:
-				if Town.wild: off_road(g.target(), dt, true)
+				if Town.wild: off_road(g.target() if g.me().distance_to(g.target()) < 25 or g.me().z > 25 or g.target().z < -20 else Vector3(-60 if g.me().x < -60 or g.me().z < 0 and g.me().x < -45 else -10, 0, 20 if g.me().z < 0 else 44), dt, true)
 				else: drive(g.target(), dt, true)
 			else: walk_in(g.car)
 		"reach", "take":
@@ -159,14 +159,15 @@ func drive_about(dt: float) -> void:
 
 func drift(p: Vector3) -> void:
 	var at: Vector3 = g.me()
-	if not g.space.out and absf(p.x) > 1.6 and absf(at.z - p.z) > 1.2 and absf(at.x) < 1.6: p = Vector3(0, 1.35, p.z)
-	elif not g.space.out and absf(at.x) > 1.6 and absf(at.z - p.z) > 1.2: p = Vector3(0, 1.35, at.z)
-	elif g.space.out and at.distance_to(p) > 5: p.y = maxf(p.y, 9.0)
+	var mid := 4.4 if p.z > 0 else -10.5
+	if not g.space.out and absf(p.x) > 1.6 and absf(at.z - mid) > 0.5 and absf(at.x) < 2.2: p = Vector3(0, 1.35, mid)
+	elif not g.space.out and absf(at.x) > 1.0 and absf(at.z - p.z) > 1.6: p = Vector3(0, 1.35, 4.4 if at.z > 0 else -10.5)
+	elif g.space.out and Vector2(at.x - p.x, at.z - p.z).length() > 3: p.y = maxf(p.y, 9.0)
 	var to := p - at
 	g.player.want = to.limit_length(1.0)
 	g.player.running = to.length() > 4
 	var s: Dictionary = g.now()
-	if s["do"] == "reach" and g._float_words() in ["Go out", "Go in"] and s.get("out", false) == g.space.out: g.use()
+	if s["do"] in ["reach", "fix"] and g._float_words() in ["Go out", "Go in"] and (s.get("out", false) != g.space.out): g.use()
 
 ## Straight there, over open ground.
 func off_road(p: Vector3, dt: float, stop := false) -> void:
@@ -174,12 +175,13 @@ func off_road(p: Vector3, dt: float, stop := false) -> void:
 	if absf(c.speed) < 0.8: _held += dt
 	else: _held = maxf(0, _held - dt)
 	if _held > 2: _rev = 1.4; _held = 0
+	if _rev > -3: _rev -= dt
 	if _rev > 0:
-		_rev -= dt
 		c.throttle = -1
 		c.steer = 0.6
 		return
 	var d: float = g.me().distance_to(p)
+	if _rev > -3: p = c.global_position + (p - c.global_position).rotated(Vector3.UP, 1.3)
 	c.head_for(p, clampf(d * 0.4, 0, 9) if stop else 10.0, dt)
 
 ## Boats, planes and saucers.
@@ -216,15 +218,16 @@ func sail(s: Dictionary, dt: float) -> void:
 			var d := Vector2(at.x - p.x, at.z - p.z).length()
 			if c.way == "hover":
 				c.head_for(at + Vector3.UP * (40 if d > 60 else 0), clampf(d * 0.35, 0, 40), dt)
-				if d < 25:
+				if d < 7:
 					c.lift = -1
 					c.throttle = -signf(c.speed) if absf(c.speed) > 1.5 else 0.0
 			elif c.flying and (absf(p.x - 655) > 30 or p.z > 250 or absf(c.heading) > 0.5) and p.y > 14:
-				var on := Vector3(655, 90, -820)
-				if absf(p.x - 655) < 160 and p.z < -560: on = Vector3(655, 80, p.z + 160)
+				var on := Vector3(655, 85, -620)
+				if absf(p.x - 655) < 160 and p.z < -520: on = Vector3(655, 80, p.z + 160)
 				c.head_for(on, 34 if on.distance_to(p) < 500 else 50, dt)
 			elif c.flying: c.head_for(Vector3(655, 0.0 if p.y < 8 else maxf(2, p.y - 14), p.z + 110), (15 if p.y < 9 else 24) if p.y < 30 else 30, dt)
 			if c.flying: c.lift = clampf((-0.16 - c.pitch) * 3, -0.9, 0) if c._low > 9 else 0.0
+			elif absf(p.x - 655) > 16 or absf(p.z) > 400: c.head_for(Vector3(655, 0, clampf(p.z, -390, 390) + 30), 9, dt)
 			else: c.throttle = -1.0 if c.air_speed > 1 else 0.0
 
 func stop_out(_dt: float) -> void:
@@ -276,7 +279,7 @@ func battle(s: Dictionary) -> void:
 			return
 		walk(at)
 		return
-	g.player.want = Vector3.ZERO
+	g.player.want = Vector3.ZERO if (_n / 150) % 3 < 2 else d.cross(Vector3.UP).normalized() * _way     # round whatever is in the way
 	var c: Vector3 = at - g.cam.global_position
 	g._yaw = atan2(c.x, c.z)
 	g._pitch = atan2(c.y, Vector2(c.x, c.z).length())

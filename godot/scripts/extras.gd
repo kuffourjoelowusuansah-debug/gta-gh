@@ -108,7 +108,7 @@ func _again(c: Craft, k: String, t: Transform3D) -> Craft:
 func ashore(p: Vector3) -> Vector3:
 	if has_jetty:
 		var l := jetty.affine_inverse() * p
-		if absf(l.x) < 6.5 and l.z > 5 and l.z < 25: return jetty * Vector3(0, 0.1, clampf(l.z, 10, 19))
+		if absf(l.x) < 6.5 and l.z > 5 and l.z < reach + 10: return jetty * Vector3(0, 0.1, clampf(l.z, 10, reach + 4.5))
 	for r: float in [3.0, 5.0, 7.5, 10.0]:
 		for k in 16:
 			var q := p + Vector3(sin(k * PI / 8), 0, cos(k * PI / 8)) * r

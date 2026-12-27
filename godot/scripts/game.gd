@@ -477,7 +477,7 @@ func _sit() -> void:
 	player.active = false
 	player.collision_layer = 0
 	player.global_position = Vector3(0, -40, 0)
-	if car.driver == null: car.seat(Player.person(who))
+	if car.driver == null: car.seat(player.figure())
 	if car.rails: traffic.drop(car)
 	car.set_driven(true)
 	car.sensitivity = ui.settings["steering"]
@@ -638,7 +638,7 @@ func _place_of(n: int) -> String:
 
 ## A place in words: "home", "airport", "jetty", "plane", "launch", the name of a famous place, or [one of these, so far from it].
 func _spot(v: Variant) -> Vector3:
-	if v is Vector3: return v
+	if v is Vector3: return v if Town.id != "moon" or v.y != 0 else Vector3(v.x, Town.height(v.x, v.z), v.z)
 	if v is Array:
 		var p: Vector3 = _spot(v[0]) + v[1]
 		if v.size() < 3: return p
@@ -729,7 +729,8 @@ func _work_out(s: Dictionary) -> void:
 	s["known"] = true
 	for k: String in ["at", "stand", "rival", "from", "guard"]:
 		if s.has(k): s[k] = _spot(s[k])
-	for f: Array in s.get("foes", []): f[0] = _spot(f[0])
+	if s["do"] == "take": s["at"] = _stand_free(s["at"])
+	for f: Array in s.get("foes", []): f[0] = _stand_free(_spot(f[0]))
 	if s.has("van"): s["van"][0] = _spot(s["van"][0])
 	if s.get("way") is String and s["way"].begins_with("water "): s["way"] = _river(int(s["way"].substr(6)))
 	elif s.get("way") is Array and s["way"][0] is String and s["way"][0] == "air":
@@ -743,6 +744,23 @@ func _work_out(s: Dictionary) -> void:
 	elif s.get("way") is Array:
 		for i in s["way"].size():
 			if not s["way"][i] is int: s["way"][i] = _spot(s["way"][i])
+			if s["do"] == "fix" and Town.id != "station": s["way"][i] = _stand_free(s["way"][i])
+
+## The nearest place to this one where somebody can stand: not in a wall, a bench or a car.
+func _stand_free(p: Vector3) -> Vector3:
+	var b := SphereShape3D.new()
+	b.radius = 0.6
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = b
+	q.collision_mask = 3
+	for k in 80:
+		var a := k * 2.4
+		var o := p + Vector3(sin(a), 0, cos(a)) * sqrt(k) * 0.9
+		var y := Town.floor_at(Vector3(o.x, p.y, o.z))
+		if absf(y - p.y) > 2.0: continue
+		q.transform.origin = Vector3(o.x, y + 1.0, o.z)
+		if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty(): return Vector3(o.x, y, o.z)
+	return p
 
 ## The car, boat or whatever this part needs, if you have not got it: you stay where you are.
 func _bring_car(s: Dictionary) -> void:
@@ -954,10 +972,14 @@ func target() -> Vector3:
 		return s[1] if s.size() else Vector3.INF
 	var s := now()
 	if s.is_empty(): return Vector3.INF
+	if player.floating and s["do"] in ["fix", "reach"] and s.get("out", false) != space.out: return Space.HATCH if not space.out else Space.OUTSIDE
 	match s["do"]:
 		"enter": return car.global_position if is_instance_valid(car) else Vector3.INF
 		"gates": return s["way"][mini(leg, s["way"].size() - 1)]
-		"tail", "escort": return prey.global_position if is_instance_valid(prey) else Vector3.INF
+		"tail", "escort":
+			for f in foes:
+				if s["do"] == "escort" and is_instance_valid(f) and not f.dead: return f.global_position
+			return prey.global_position if is_instance_valid(prey) else Vector3.INF
 		"rocket": return Town.spots.get("launch", Space.GATE)
 		"swarm":
 			var near := Vector3.INF
@@ -1132,7 +1154,7 @@ func _mission(dt: float) -> void:
 			if _still > 1.2: _next_step()
 		"land":
 			_show_ring(s["at"], 8)
-			if in_car and car is Craft and not (car as Craft).flying and absf(car.speed) < 3 and _flat(s["at"]) < s.get("r", 420.0): _next_step()
+			if in_car and car is Craft and (not (car as Craft).flying or (car as Craft).way == "hover" and (car as Craft)._low < 10) and absf(car.speed) < 3 and _flat(s["at"]) < s.get("r", 420.0): _next_step()
 		"rocket":
 			if Town.id == "station":
 				if me().distance_to(Space.GATE) < 1.6 and not space.out: _voyage(s["to"], true)
@@ -1214,6 +1236,7 @@ func _corner(v: Variant) -> Vector3:
 func _flat(p: Vector3) -> float: return Vector2(me().x - p.x, me().z - p.z).length()
 
 func _physics_process(dt: float) -> void:
+	_t_shot -= dt
 	if state != "play" or mission < 0 or _over: return
 	var what: String = now().get("do", "")
 	if not what in ["race", "chase", "tail", "escort"]: return
@@ -1257,8 +1280,9 @@ func _run_on(r: Array, what: String, dt: float) -> void:
 		c.head_for(y, want, dt)
 		return
 	if want <= 0.1:
-		c.throttle = 0
-		c.handbrake = true
+		c.handbrake = absf(c.speed) < 1.5
+		c.throttle = 0.0 if c.handbrake else -signf(c.speed)
+		c.steer = 0
 		return
 	# held up: back a little, and in the end past whatever stands there
 	r[3] = r[3] + dt if absf(c.speed) < 1.0 else maxf(0, r[3] - dt * 2)
@@ -1444,11 +1468,11 @@ func _escort(s: Dictionary, dt: float) -> void:
 				n += 1
 			ui.note("An ambush! Clear the road!")
 	for f in foes:
-		if is_instance_valid(f) and not f.dead and f.doing == "fight" and f.global_position.distance_to(prey.global_position) < 55 and randf() < dt * (0.55 - 0.08 * mercy()):
+		if is_instance_valid(f) and not f.dead and f.doing == "fight" and f.global_position.distance_to(prey.global_position) < 55 and randf() < dt * (0.42 - 0.07 * mercy()):
 			var from := f.eyes()
 			Fx.tracer(from, prey.global_position + Vector3.UP)
 			Sound.at("pistol-1", from, -2)
-			prey.hp -= 1.6
+			prey.hp -= 1.2
 	if at >= legs.size() and absf(prey.speed) < 1.5:
 		ui.boss("", 0)
 		s_at_prey()
@@ -1483,6 +1507,7 @@ func _gates(s: Dictionary) -> void:
 
 var _gates_of := -1
 var _seen_for := 0.0
+var _t_shot := 0.0                          # when the next enemy plane may shoot
 var _prey_hp := 100.0
 
 func _hoop() -> Node3D:
@@ -1582,7 +1607,7 @@ func _rocks(dt: float, often: float) -> void:
 	t.tween_property(n, "global_position", p, 1.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	t.tween_callback(func() -> void:
 		n.queue_free()
-		if run == _run: Fx.blast(p))
+		if run == _run: Fx.blast(p, false))
 
 ## A small job is done: money, and on you go.
 func _paid() -> void:
@@ -2974,6 +2999,7 @@ func _airlock(out: bool) -> void:
 	space.out = out
 	_dress()
 	_stand(Space.OUTSIDE if out else Space.HATCH, -PI / 2 if out else PI / 2)
+	if out: _yaw = PI * 0.75
 	take("fists")
 	busy = false
 	if out: ui.note("Don't let go of the station")
