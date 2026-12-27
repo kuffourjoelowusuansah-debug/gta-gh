@@ -199,9 +199,14 @@ func _draw() -> void:
 	_world.visible = false
 	var o := to_screen(-Earth.ROUND * 0.5, -270000)
 	while o.x > 0: o.x -= wide
-	while o.x < size.x:                       # always there, for the edges until the finer picture is ready
-		draw_texture_rect(_tint, Rect2(o, Vector2(wide, wide * 0.5)), false)
-		o.x += wide
+	if zoom < 0.02 or _made.is_empty():
+		while o.x < size.x:
+			draw_texture_rect(_tint, Rect2(o, Vector2(wide, wide * 0.5)), false)
+			o.x += wide
+	else:                                     # under the finer picture, for the edges until the next one is ready
+		_world.visible = true
+		_world.size = Vector2(wide, wide * 0.5)
+		_world.position = o if o.x + wide > _centre().x else o + Vector2(wide, 0)
 	_near.visible = _made.size() > 0 and zoom >= 0.006
 	if _near.visible:
 		_near.size = Vector2(PIC) * float(_made[2]) * zoom
