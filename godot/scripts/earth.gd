@@ -286,7 +286,7 @@ static func bit(x0: float, z0: float, size: float, margin := 0.0) -> Bit:
 		var z := t.z - z0
 		if t.great:
 			if x + 900 + 700 > -margin and x - 700 - 700 < size + margin and absf(z - size * 0.5) < 704 + 700 + r: s.boxes.append([x, z, t.y, great.get(t.id, PackedFloat32Array())])
-		elif Vector2(x - size * 0.5, z - size * 0.5).length() < r * 1.42 + (t.r * 1.6 + 200 if not t.port else 1000.0): s.pads.append([x, z, t.y, t.r, t.port])
+		elif Vector2(x - size * 0.5, z - size * 0.5).length() < r * 1.42 + (t.r + 1050.0 if not t.port else 1700.0): s.pads.append([x, z, t.y, t.r, t.port])
 	for n: int in roads_near(cx, cz, r + 225): _cut(way(n), s, s.segs, -margin - 225, size + margin + 225, false)
 	for n: int in rivers_near(cx, cz, r + 215): _cut(way(n, true), s, s.wets, -margin - 215, size + margin + 215, true)
 	for i in 4:
@@ -402,6 +402,27 @@ static func field(s: Bit, x0: float, z0: float, n: int, c: float, streets := tru
 			var y := ry[k]
 			if e < 0: hs[k] = minf(hs[k], y - minf(3.2, 0.3 - e * 0.32))
 			else: hs[k] = clampf(hs[k], lerpf(y + 0.5, hs[k], smooth(8, 170, e)), y + 0.4 + e * 0.5)
+	# mountains step back from a town: slopes, not walls
+	var most := -1e9
+	for h in hs: most = maxf(most, h)
+	for p: Array in s.pads:
+		if most < p[2] + 25.0: continue
+		for j in n:
+			for i in n:
+				var k := j * n + i
+				if hs[k] < p[2] + 6.0: continue
+				var px: float = x0 + i * c - p[0]
+				var pz: float = z0 + j * c - p[1]
+				var r: float = sqrt(px * px + pz * pz) - p[3] - 30.0
+				if p[4]: r = minf(r, maxf(maxf(440 - px, px - 726), absf(pz) - 502) - 20.0)
+				if r > 1000: continue
+				var lim: float = p[2] + 5.0 + maxf(0, r) * 0.27
+				if hs[k] > lim: hs[k] = lim + (hs[k] - lim) * lerpf(0.22, 1.0, smooth(150, 1000, r))
+	if s.segs.size():                              # and from a road
+		for k in many:
+			if way[k] > 215 or hs[k] < -900: continue
+			var lim := wy[k] + 1.0 + maxf(0, way[k] - 12.0) * 0.5
+			if hs[k] > lim: hs[k] = lim + (hs[k] - lim) * lerpf(0.15, 1.0, smooth(50, 215, way[k]))
 	# level ground for towns and airfields
 	for p: Array in s.pads:
 		var flat: float = p[3] + 16.0

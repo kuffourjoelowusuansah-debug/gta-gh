@@ -308,6 +308,8 @@ func _make(p: Piece) -> void:
 		tints.append(Earth.tint_at(p.x0 + p.size * (k % 5) / 4.0, p.z0 + p.size * (k / 5) / 4.0).srgb_to_linear())
 		var cc: Color = tints[k]
 		tints[k] = Color(cc.r / (1 + cc.r * 1.9), cc.g / (1 + cc.g * 2.1), cc.b / (1 + cc.b * 2.6)) * 0.95
+		var lum := maxf(tints[k].get_luminance(), 0.012)             # dark woods seen from space are not black from close by
+		if lum < 0.13: tints[k] *= pow(0.13 / lum, 0.6)
 		lives.append(Earth.life_at(p.x0 + p.size * (k % 5) / 4.0, p.z0 + p.size * (k / 5) / 4.0))
 	var ws := PackedFloat32Array()              # woods, fields, sand, snow in the 25 points
 	for l in lives: ws.append_array([{"taiga": 0.75, "woods": 0.75, "jungle": 0.85, "tropic": 0.45, "farm": 0.1, "med": 0.12}.get(l, 0.0), 1.0 if l == "farm" else 0.0, {"sand": 1.0, "rock": 0.25}.get(l, 0.0), {"ice": 1.0, "tundra": 0.32}.get(l, 0.0)])

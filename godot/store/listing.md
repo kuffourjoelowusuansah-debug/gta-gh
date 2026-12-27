@@ -2,7 +2,7 @@
 
 **Name:** Open World (many apps use these words; choose a name of your own before you publish, and search the store for it first. Don't use "GTA" in the name, text or pictures: it is a trademark.)
 
-**Short text (80 letters at most):** Drive, fly and fight across eight cities, then ride a rocket to the Moon.
+**Short text (80 letters at most):** Drive, sail and fly across a whole Earth, then ride a rocket to the Moon.
 
 **Long text:**
 
@@ -11,8 +11,8 @@ A taxi driver in Accra picks up the wrong passenger. By the end of the week he i
 A story of 25 missions
 Car chases, races, sieges, air battles, a rocket launch and a spacewalk. Every mission has a reason, and people who talk to you while you play. If you fail, you try only that part again.
 
-Eight cities
-Accra, London, Paris, New York, Rio de Janeiro, Cairo, Tokyo and Sydney, each with its own streets, landmarks, people and countryside. Book a seat on a plane, or fly there yourself.
+A whole Earth
+More than 7,000 real towns and cities in every part of the world, with real coasts, mountains, rivers and borders between them. Drive from one country to the next, book a seat from 1,757 airports, or fly there yourself. Accra, London, Paris, New York, Rio de Janeiro, Cairo, Tokyo and Sydney are built in the most detail.
 
 Do what you like
 Drive cars and motorbikes, take a speedboat out, fly a light plane, ride horses, camels and elephants, adopt a dog, take small jobs or explore.

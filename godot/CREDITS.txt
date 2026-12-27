@@ -26,7 +26,9 @@ Music
 CC0, OpenGameArt. "New Sunrise" and "Production Theme Intro" by nene, "The Hunt" by Sudocolon, "A Flawless Getaway" by vitalezzz, "The Rush" by tebruno99, "Super Wreck Roadway" by Umplix, "Sunset Plains" by Yoiyami, "Skypole Gorge" by jomusic, "Observing the Star" by yd, "The Magnificent Cosmos" by Adiutorium.
 
 World map
-Made with Natural Earth (naturalearthdata.com), public domain.
+Coasts, borders, rivers, lakes, towns and roads: Natural Earth (naturalearthdata.com), public domain.
+Heights: Terrain Tiles on AWS (Mapzen, now Tilezen), made from SRTM, GMTED2010 and ETOPO1, courtesy of the U.S. Geological Survey and NOAA, and others.
+Colours of the land: Blue Marble, NASA Earth Observatory.
 
 Lettering
 Sofia Sans Extra Condensed and Overpass, SIL Open Font License. Shop signs abroad: Noto Sans, SIL Open Font License.
