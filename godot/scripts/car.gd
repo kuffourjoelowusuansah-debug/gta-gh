@@ -209,6 +209,7 @@ func _voices() -> void:
 	add_child(_skid)
 
 
+var care := 1.0               # how much of a knock your own car feels
 func _on_hit(b: Node) -> void:
 	if b is PhysicalBone3D: return
 	var f := (_last_v - linear_velocity).length()
@@ -216,8 +217,8 @@ func _on_hit(b: Node) -> void:
 	if f > 2.0 and _quiet <= 0:
 		_quiet = 0.35
 		crashed.emit(f, b)
-		if f > 5: damage((f - 4) * (0.9 if driven else 2.0))
-		if b is Car and f > 3: (b as Car).damage((f - 2) * (1.2 if (b as Car).driven else 3.0))
+		if f > 5: damage((f - 4) * (0.9 * care if driven else 2.0))
+		if b is Car and f > 3: (b as Car).damage((f - 2) * (1.2 * (b as Car).care if (b as Car).driven else 3.0))
 		Sound.at("crash-%d" % (1 + randi() % 2), global_position, clampf(-14 + f * 1.4, -14, 2))
 
 

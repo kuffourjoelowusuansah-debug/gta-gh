@@ -542,7 +542,7 @@ func quay(q: Vector2, r: Vector2) -> void:
 		var p := a.lerp(b, x / l)
 		rod("paint", p, p + Vector3.UP * 1.1, 0.05, c)
 		x += 2.0
-	block_solid(Vector3(l, 1.4, 0.2), Transform3D(Basis(Vector3.UP, -d.angle()), (a + b) * 0.5 + Vector3.UP * 0.7))
+	block_solid(Vector3(l, 1.1, 0.2), Transform3D(Basis(Vector3.UP, -d.angle()), (a + b) * 0.5 + Vector3.UP * 0.55))
 
 ## A row of houses along one side of a block.
 func houses(sides: Array[Stretch], i: int, deep: float) -> void:

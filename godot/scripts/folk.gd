@@ -63,6 +63,14 @@ var _voice := 1.0
 var _old_doing := ""
 var _pushed := Vector3.ZERO
 
+## Somebody else's looks: a boss, for one.
+func wear(p: Person) -> void:
+	if body: body.queue_free()
+	body = p
+	add_child(p)
+	woman = p.id.begins_with("f-") or p.id == "abena"
+	arm(weapon)
+
 static func look(l: Array) -> Person:
 	return Person.make(l[0], Color(l[1]), Color(l[2]), Color(l[3]), Color(l[4]), Color(l[5]), l[6])
 

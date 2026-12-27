@@ -31,6 +31,8 @@ func build() -> void:
 		for x: float in [-7.0, 7.0]: line.call(v(RUN + x, 0.03, s * 330), v(RUN + x, 0.03, s * 290), 5.0, "e8e6de")
 		line.call(v(600, 0.03, s * 100), v(RUN, 0.03, s * 100), 0.25, YELLOW)
 	line.call(v(600, 0.03, -108), v(600, 0.03, 108), 0.25, YELLOW)
+	for s: float in [-1.0, 1.0]:                          # the way on foot from the gates to the stairs of the planes
+		for o: float in [-1.1, 1.1]: line.call(v(566.2, 0.03, s * 8 + o), v(578.6 + o * 0.6, 0.03, s * 63.5 + o), 0.16, "e8e6de")
 	for z: float in [-72.0, 0.0, 72.0]: line.call(v(572, 0.03, z), v(600, 0.03, z), 0.25, YELLOW)
 	b.finish("AirLines", null, 0, false)
 	for s: float in [-1.0, 1.0]:
@@ -39,12 +41,12 @@ func build() -> void:
 	hall()
 	tower()
 	things()
-	for z: float in [-72.0, 72.0]: jet(Transform3D(Basis(Vector3.UP, -PI / 2), v(590, 0.02, z)))
+	for z: float in [-72.0, 72.0]: jet(Transform3D(Basis(Vector3.UP, -PI / 2), v(590, 0.02, z)), -signf(z))
 	b.spots["airport"] = v(551, K, 0)
 	b.spots["runway"] = RUN
 	b.spots["gate_out"] = v(538, K, 0)
 
-func jet(t: Transform3D) -> void:
+func jet(t: Transform3D, side: float) -> void:
 	if not ResourceLoader.exists("res://air/jet.scn"): return
 	var j: Node3D = (load("res://air/jet.scn") as PackedScene).instantiate()
 	j.transform = t
@@ -52,6 +54,23 @@ func jet(t: Transform3D) -> void:
 	b.block_solid(v(4.4, 4.4, 34), t * Transform3D(Basis(), v(0, 4.6, 0)))
 	b.block_solid(v(32, 0.8, 5), t * Transform3D(Basis(), v(0, 3.6, -1)))
 	for p: Vector3 in [v(0, 0, 12), v(-3, 0, -2), v(3, 0, -2)]: b.post(t * p, 0.7, 3)
+	# stairs up to the front door, on the side of the hall
+	b.xf = t
+	var n := 12
+	for i in n:
+		var top := 3.36 * (i + 1) / n
+		var out := 2.25 + (n - 1 - i) * 0.3 + (0.0 if i < n - 1 else -0.25)
+		var lo := minf(side * out, side * (2.25 + (n - i) * 0.3))
+		var hi := maxf(side * out, side * (2.25 + (n - i) * 0.3))
+		b.box("metal", v(lo, 0.0, 10.4), v(hi, top, 11.8), col("c9cdcc"), "b")
+		b.block_solid(v(hi - lo, top, 1.4), t * Transform3D(Basis(), v((lo + hi) * 0.5, top * 0.5, 11.1)))
+	for z: float in [10.36, 11.84]:
+		b.rod("metal", v(side * 5.8, 1.15, z), v(side * 2.3, 4.4, z), 0.04, col("f5c518"))
+		for i in 5: b.rod("metal", v(side * (5.8 - i * 0.875), 0.12 + i * 0.8, z), v(side * (5.8 - i * 0.875), 1.15 + i * 0.812, z), 0.03, col("d8d6ce"))
+		b.rod("metal", v(side * 5.8, 0.1, z), v(side * 2.3, 3.3, z), 0.09, col("2f5f8c"))
+	b.box("paint", v(minf(side * 2.02, side * 2.26), 3.36, 10.55), v(maxf(side * 2.02, side * 2.26), 5.25, 11.65), col("22343c"), "")
+	b.xf = Transform3D.IDENTITY
+	b.finish("Stairs%d" % int(t.origin.z), null, 260)
 
 func text(s: String, at: Vector3, yaw: float, size: float, c: String, far := 300.0) -> void:
 	var l := Label3D.new()
@@ -108,7 +127,7 @@ func hall() -> void:
 		var x: float = side[0]
 		var z := -half
 		while z < half - 0.1:
-			var door: bool = side[1] and (absf(z + 2.0) < 4.5)
+			var door: bool = absf(z + 2.0) < 4.5 if side[1] else absf(absf(z + 2.0) - 8.0) < 0.1      # to the town, and out to the planes
 			var y0 := 2.9 if door else K
 			var top: float = ry.call((x - W + 6.5) / (E - W + 9.5)) - 0.5
 			var tint := Color(0.42, 0.55, 0.6, 0.28)
@@ -179,6 +198,7 @@ func tower() -> void:
 	# hangars
 	for k in 2:
 		var z := 170.0 + k * 46
+		b.quad("concrete", v(574, 0.03, z + 20.4), v(620, 0.03, z + 20.4), v(620, 0.03, z - 20.4), v(574, 0.03, z - 20.4), col("a7a49b"))
 		var ring := func(a: float) -> Vector3: return v(0, sin(a) * 15, cos(a) * 20)
 		for i in 12:
 			var p: Vector3 = ring.call(PI * i / 12)
@@ -188,7 +208,10 @@ func tower() -> void:
 			b.quad("metal", o + p + v(36, 0, 0), o + p, o + q, o + q + v(36, 0, 0), c)
 			b.quad("metal", o + p, o + p + v(36, 0, 0), o + q + v(36, 0, 0), o + q, b.shade(c, 0.4))
 			b.quad("metal", o + p, o + v(0, 0, 0), o + v(0, 0.01, 0), o + q, b.shade(c, 0.7))
-		b.block_solid(v(36, 14, 38), Transform3D(Basis(), v(593, 7, z)))
+		b.block_solid(v(0.6, 14, 38), Transform3D(Basis(), v(575, 7, z)))          # open towards the runway
+		b.block_solid(v(36, 1, 26), Transform3D(Basis(), v(593, 14.2, z)))
+		for s: float in [-1.0, 1.0]:
+			for i in 4: b.block_solid(v(36, 3.4, 0.5), Transform3D(Basis(), v(593, 1.5 + i * 3, z + s * cos(asin(minf(1, (1.5 + i * 3) / 15.0))) * 20)))
 		b.shade_boxes.append([v(575, 0, z - 15), v(611, 12, z + 15), Transform3D.IDENTITY])
 	b.finish("Tower", null, 0, false)
 	b.finish_shadows()

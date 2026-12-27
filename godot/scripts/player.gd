@@ -18,6 +18,7 @@ var active := true
 var down := false
 var suit := false
 var floating := false         # no weight at all
+const STEP := 0.46
 var _pace := 0.0
 var _step := 0.0
 
@@ -79,7 +80,10 @@ func _physics_process(dt: float) -> void:
 		_up = 0
 	else: velocity.y = velocity.y - Town.gravity * dt if air else (-0.5 if velocity.y <= 0 else velocity.y)
 	var before := global_position
+	_step_up(dt)
 	move_and_slide()
+	_rise = move_toward(_rise, 0, (1.6 + absf(_rise) * 6) * dt)
+	if not floating: body.position.y = _rise
 	var real := Vector2(global_position.x - before.x, global_position.z - before.z).length() / dt
 	_pace = minf(_pace, real + 1.2)
 	body.hands.aiming = aim
@@ -102,7 +106,25 @@ func _physics_process(dt: float) -> void:
 var _up := 0.0
 
 func jump() -> void:
-	if active and not down and not floating and is_on_floor() and Town.gravity < 5: _up = 3.4
+	if active and not down and not floating and is_on_floor(): _up = 3.4 if Town.gravity < 5 else 5.8
+
+var _rise := 0.0               # the body follows a step a little later, so it never jerks
+
+## Kerbs, stairs and low ledges are climbed, not walls to stand in front of.
+func _step_up(dt: float) -> void:
+	var v := Vector3(velocity.x, 0, velocity.z)
+	if v.length() < 0.3 or not is_on_floor() and velocity.y > 1.0: return
+	var way := v.normalized()
+	if not test_move(global_transform, way * maxf(v.length() * dt, 0.04)): return
+	var up := global_transform.translated(Vector3.UP * STEP)
+	if test_move(global_transform, Vector3.UP * STEP) or test_move(up, way * 0.2): return
+	var hit := KinematicCollision3D.new()
+	if not test_move(up.translated(way * 0.2), Vector3.DOWN * STEP, hit) or hit.get_normal().y < 0.6: return
+	var high := STEP - hit.get_travel().length()
+	if high < 0.03: return
+	global_position += Vector3.UP * (high + 0.01) + way * 0.05
+	_rise -= high
+	if velocity.y < 0: velocity.y = 0
 
 ## Weightless: you push off, drift, and slow down by yourself.
 func _drift(dt: float) -> void:

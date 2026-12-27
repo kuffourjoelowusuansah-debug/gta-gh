@@ -238,7 +238,8 @@ func _paris() -> void:
 		b.xf = here * Transform3D(Basis(Vector3.UP, s * PI / 2), Vector3.ZERO)
 		var a: float = half.call(0.0)
 		b.box("stone", v(a - 21, -1, a - 21), v(a + 2, 1.6, a + 2), col("cdbd9a"), "b")
-		b.block_solid(v(21, 14, 21), b.xf * Transform3D(Basis(), v(a - 9.5, 5, a - 9.5)))
+		b.block_solid(v(23, 2.6, 23), b.xf * Transform3D(Basis(), v(a - 9.5, 0.3, a - 9.5)))
+		b.block_solid(v(17, 14, 17), b.xf * Transform3D(Basis(), v(a - 10.5, 7, a - 10.5)))
 		b.shade_boxes.append([v(a - 14, 1, a - 14), v(a - 4, 30, a - 4), b.xf])
 		var n := 18                       # the round arch between the legs
 		for i in n:

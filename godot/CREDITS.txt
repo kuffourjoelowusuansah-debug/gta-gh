@@ -32,7 +32,7 @@ Heights: Terrain Tiles on AWS (Mapzen, now Tilezen), made from SRTM, GMTED2010 a
 Colours of the land: Blue Marble, NASA Earth Observatory.
 
 Lettering
-Sofia Sans Extra Condensed and Overpass, SIL Open Font License. Shop signs abroad: Noto Sans, SIL Open Font License.
+Sofia Sans Extra Condensed and Overpass, SIL Open Font License. Shop signs abroad: Noto Sans, SIL Open Font License. Spare letters: Inter, SIL Open Font License.
 
 Engine
 Godot Engine, copyright 2014 to present Godot Engine contributors, MIT licence (godotengine.org/license).

@@ -26,6 +26,9 @@ func make_mark(s: String) -> void:
 
 var foot := Vector3(40, 40, 40)
 func hard(size: Vector3, at: Vector3) -> void: block_solid(size, Transform3D(Basis(), at + v(0, size.y * 0.5, 0)))
+## A round block, out of eight turned ones.
+func hard_round(r: float, h: float, at := Vector3.ZERO) -> void:
+	for k in 8: block_solid(v(r * 1.96, h, r * 0.4), Transform3D(Basis(Vector3.UP, k * PI / 8), at + v(0, h * 0.5, 0)))
 func dark(a: Vector3, b: Vector3) -> void: shade_boxes.append([a, b, Transform3D.IDENTITY])
 func turn(a: float, at := Vector3.ZERO) -> void: xf = Transform3D(Basis(Vector3.UP, a), at)
 func flat() -> void: xf = Transform3D.IDENTITY
@@ -268,7 +271,7 @@ func _cntower() -> void:
 	turned("concrete", v(0, H * 0.62, 0), [[14, 4.2], [48, 2.9], [48.1, 4.6], [51, 4.6], [51.1, 2.6]], c, 16)
 	turned("metal", v(0, H * 0.62 + 51, 0), [[0, 2.2], [25, 1.3], [25, 0.9], [50, 0.6], [50, 0.3], [74, 0.08]], col("eceae4"), 10)
 	turned("concrete", Vector3.ZERO, [[0, 22], [3.4, 21.6], [3.8, 0]], shade(c, 0.95), 24)
-	hard(v(34, 3.6, 34), Vector3.ZERO)
+	hard_round(21.8, 3.6)
 	hard(v(12, 240, 12), Vector3.ZERO)
 	dark(v(-4, 0, -4), v(4, 240, 4)); dark(v(-10, H * 0.62, -10), v(10, H * 0.62 + 12, 10))
 
@@ -290,7 +293,7 @@ func _needle() -> void:
 			var r := 4.0 + 15 * pow(1 - minf(1.0, u / 0.72), 1.9)
 			var e := v(sin(a) * r, u * 142, cos(a) * r)
 			rod("metal", e - v(cos(a), 0, -sin(a)) * 1.4, e + v(cos(a), 0, -sin(a)) * 1.4, 0.35, w)
-		block_solid(v(4, 40, 4), Transform3D(Basis(), v(sin(a) * 16, 20, cos(a) * 16)))
+		block_solid(v(4.2, 20, 5), Transform3D(Basis(Vector3.UP, a), v(sin(a) * 16.5, 10, cos(a) * 16.5)))
 	turned("glass", Vector3.ZERO, [[0, 2.6], [142, 2.2]], col("26343a"), 6)
 	turned("paint", Vector3.ZERO, [[0, 14], [4.5, 14], [5, 15], [5.5, 14.6], [5.6, 0]], w, 30)
 	turned("glass", Vector3.ZERO, [[0.6, 14.1], [4.0, 14.1]], col("26343a"), 30)
@@ -299,7 +302,7 @@ func _needle() -> void:
 	turned("paint", v(0, 138, 0), [[10.6, 18], [11.2, 18], [13.5, 11], [15, 9], [15.1, 6]], col("e9a03a"), 40)
 	turned("paint", v(0, 138, 0), [[15, 6], [20, 3.2], [20.1, 2.2], [24, 1.2]], w, 20)
 	rod("metal", v(0, 160, 0), v(0, 184, 0), 0.22, w)
-	hard(v(26, 5.5, 26), Vector3.ZERO); hard(v(6, 140, 6), Vector3.ZERO)
+	hard_round(14.4, 5.5); hard(v(6, 140, 6), Vector3.ZERO)
 	dark(v(-2, 0, -2), v(2, 140, 2)); dark(v(-13, 143, -13), v(13, 149, 13))
 
 func _twins() -> void:
@@ -350,10 +353,11 @@ func _heaven() -> void:
 			box("stone", v(sin(a) * r - 0.14, k * 2.0 + 2, cos(a) * r - 0.14), v(sin(a) * r + 0.14, k * 2.0 + 3.2, cos(a) * r + 0.14), w, "b")
 			var b := a + TAU / 56
 			rod("stone", v(sin(a) * r, k * 2.0 + 2.9, cos(a) * r), v(sin(b) * r, k * 2.0 + 2.9, cos(b) * r), 0.12, w)
-		hard(v(r * 1.7, 2, r * 1.7), v(0, k * 2.0, 0)); hard(v(r * 1.95, 2, r * 1.0), v(0, k * 2.0, 0)); hard(v(r * 1.0, 2, r * 1.95), v(0, k * 2.0, 0))
+		hard_round(r, 2, v(0, k * 2.0, 0))
 		for s in 4:
 			turn(s * PI / 2)
 			for j in 5: box("stone", v(-3.5, k * 2.0, r + j * 0.6 - 0.2), v(3.5, k * 2.0 + 2 - (j + 1) * 0.33, r + 0.6 + j * 0.6), w, "bk")
+			for j in 5: block_solid(v(7, 2 - (j + 1) * 0.33, 0.8), xf * Transform3D(Basis(), v(0, k * 2.0 + 1 - (j + 1) * 0.165, r + j * 0.6 + 0.2)))
 		flat()
 	var red := col("8f2a20")
 	var blue := col("1f3f7a")
@@ -512,7 +516,8 @@ func _parthenon() -> void:
 	foot = v(44, 82, 20)
 	var c := col("dfcfa8")
 	turned("ground" if false else "stone", Vector3.ZERO, [[0, 56], [2.4, 50], [2.5, 0]], col("a89878"), 28)
-	hard(v(76, 2.4, 76), Vector3.ZERO); hard(v(96, 2.4, 40), Vector3.ZERO); hard(v(40, 2.4, 96), Vector3.ZERO)
+	hard_round(55, 0.45)
+	for k in 5: hard_round(54.4 - k * 1.1, 0.88 + k * 0.38)          # the slope can be walked up
 	for k in 3: box("stone", v(-17.4 + k * 0.7, 2.4 + k * 0.5, -36.7 + k * 0.7), v(17.4 - k * 0.7, 2.9 + k * 0.5, 36.7 - k * 0.7), shade(c, 0.95 + 0.05 * (k % 2)), "b")
 	hard(v(33, 1.5, 72), v(0, 2.4, 0))
 	var y := 3.9
@@ -647,7 +652,7 @@ func _pearl() -> void:
 	var p := col("b84a6a")
 	var c := col("cfd3d4")
 	turned("concrete", Vector3.ZERO, [[0, 30], [2.2, 29], [2.6, 0]], col("d4cfc4"), 32)
-	hard(v(48, 2.4, 48), Vector3.ZERO)
+	hard_round(29.6, 2.3)
 	for s in 3:
 		var a := s * TAU / 3 + 0.4
 		var d := v(sin(a), 0, cos(a))
@@ -715,6 +720,7 @@ func _arun() -> void:
 				xf = Transform3D(Basis(Vector3.UP, q * PI / 4), at)
 				var e := r * (1.0 if q == 0 else 0.86)
 				box("stone", v(-e, y, -e), v(e, y + h, e), c.lerp(col(tint[k % 4]), 0.28), "b")
+				if k < 6: block_solid(v(e * 2, h, e * 2), xf * Transform3D(Basis(), v(0, y + h * 0.5, 0)))
 				box("stone", v(-e - 0.25 * s, y + h * 0.8, -e - 0.25 * s), v(e + 0.25 * s, y + h, e + 0.25 * s), shade(c, 1.1), "")
 			y += h
 		xf = Transform3D.IDENTITY
@@ -727,11 +733,11 @@ func _arun() -> void:
 	for x: float in [-26.0, 26.0]:
 		for z: float in [-26.0, 26.0]:
 			prang.call(v(x, 0, z), 0.4)
-			hard(v(12, 26, 12), v(x, 0, z)); dark(v(x - 4, 0, z - 4), v(x + 4, 18, z + 4))
+			hard(v(5, 26, 5), v(x, 0, z)); dark(v(x - 4, 0, z - 4), v(x + 4, 18, z + 4))
 	for s in 4:
 		turn(s * PI / 2)
 		for k in 22: box("stone", v(-1.8, 0, 15 + k * 0.34), v(1.8, 11 - k * 0.5, 15.34 + k * 0.34), shade(c, 1.05), "bk")
 		block_solid(v(3.6, 11, 4), xf * Transform3D(Basis(), v(0, 3, 17)))
 	flat()
-	hard(v(34, 8, 34), Vector3.ZERO); hard(v(20, 40, 20), Vector3.ZERO)
+	hard(v(12, 60, 12), Vector3.ZERO)
 	dark(v(-14, 0, -14), v(14, 6, 14)); dark(v(-8, 6, -8), v(8, 26, 8)); dark(v(-3, 26, -3), v(3, 52, 3))

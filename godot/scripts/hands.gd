@@ -4,7 +4,7 @@ extends SkeletonModifier3D
 ## The people face +z, so their right side is -x.
 
 # from the gun models: grip, end of the stock, other hand, barrel length
-const GRIP := {"pistol": Vector3(0, -0.055, -0.006), "smg": Vector3(0, -0.06, -0.006), "shotgun": Vector3(0, -0.055, -0.085), "rifle": Vector3(0, -0.055, -0.018)}
+const GRIP := {"pistol": Vector3(0, -0.055, -0.006), "smg": Vector3(0, -0.06, -0.006), "shotgun": Vector3(0, -0.055, -0.085), "rifle": Vector3(0, -0.055, -0.018), "bomb": Vector3.ZERO}
 const BUTT := {"pistol": Vector3(0, 0, -0.03), "smg": Vector3(0, 0, -0.265), "shotgun": Vector3(0, -0.02, -0.405), "rifle": Vector3(0, 0, -0.28)}
 const OTHER := {"pistol": Vector3(0.012, -0.062, 0.012), "smg": Vector3(0, -0.05, 0.24), "shotgun": Vector3(0, -0.035, 0.33), "rifle": Vector3(0, -0.04, 0.3)}
 const LENGTH := {"pistol": 0.18, "smg": 0.39, "shotgun": 0.65, "rifle": 0.67, "bomb": 0.1}
@@ -100,8 +100,8 @@ func _turn(sk: Skeleton3D, n: String, q: Quaternion) -> void:
 	sk.set_bone_pose_rotation(i, (par.inverse() * q * par * sk.get_bone_pose_rotation(i)).normalized())
 
 func _hold(sk: Skeleton3D) -> void:
-	var k := smoothstep(0.0, 1.0, _aim)
-	var long := gun != "pistol"
+	var k := smoothstep(0.0, 1.0, _aim) if gun != "bomb" else 0.0      # a bomb just lies in the hand
+	var long := gun != "pistol" and gun != "bomb"
 	if k > 0:                                    # square up to the target and lean into it
 		_turn(sk, "spine03", Quaternion(Vector3.RIGHT, -pitch * 0.35 * k))
 		_turn(sk, "spine01", Quaternion(Vector3.UP, (0.28 if long else 0.0) * -k) * Quaternion(Vector3.RIGHT, -pitch * 0.35 * k + 0.08 * k))
@@ -130,7 +130,7 @@ func _hand_gun(sk: Skeleton3D) -> Transform3D:
 	var w := sk.get_bone_global_pose(_b["wrist_R"])
 	var h := w.basis.orthonormalized() * (r["hand"] as Basis)      # columns: fingers, palm, across
 	var b := Basis(h.y, -h.z if (Basis(h.y, h.z, h.x).determinant() < 0) else h.z, h.x)
-	return Transform3D(b.orthonormalized(), w.origin + w.basis * (r["hold"] as Vector3) - b * (GRIP["pistol"] as Vector3))
+	return Transform3D(b.orthonormalized(), w.origin + w.basis * (r["hold"] as Vector3) - b * (GRIP["bomb" if gun == "bomb" else "pistol"] as Vector3))
 
 func _place(sk: Skeleton3D, t: Transform3D, wr: float, wl: float) -> void:
 	var b := t.basis

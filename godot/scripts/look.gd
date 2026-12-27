@@ -404,6 +404,7 @@ static func scroll(into: Control, gap_ := 0.0) -> VBoxContainer:
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
 	sc.scroll_deadzone = px(6)
 	var bar := sc.get_v_scroll_bar()
 	for k in ["grabber", "grabber_highlight", "grabber_pressed"]: bar.add_theme_stylebox_override(k, box(Color(1, 1, 1, 0.22), 3, 2, 0))

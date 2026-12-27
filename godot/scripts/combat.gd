@@ -9,6 +9,8 @@ const GUNS := {
 	"rifle": {"name": "Rifle", "gap": 0.115, "dmg": 29.0, "clip": 30, "spread": 0.011, "auto": true, "kick": 0.8, "reload": 1.9, "ready": "ready-rifle", "price": 1500, "ammo": 110},
 	"bomb": {"name": "Bomb", "gap": 1.1, "dmg": 0.0, "clip": 5, "spread": 0.0, "auto": false, "kick": 0.2, "reload": 0.6, "ready": "ready-pistol", "price": 1200, "ammo": 400},
 }
+## What you own from the very start, the same as in the web game.
+const START := {"fists": 1, "pistol": 96, "smg": 210, "shotgun": 40, "rifle": 180, "bomb": 15}
 const ORDER := ["fists", "pistol", "smg", "shotgun", "rifle", "bomb"]
 
 ## `by` is the Folk who fired, or null for you. `skip` is the car the shooter sits in.

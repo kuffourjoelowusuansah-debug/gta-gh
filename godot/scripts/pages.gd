@@ -12,7 +12,7 @@ const PAINTS := ["f59e0b", "10b981", "e11d48", "06b6d4", "ffffff", "8b5cf6"]
 const LESSONS := [["patrol", "Patrol & Combat", "Move, run, change weapon and win a street fight."], ["driving", "Pursuit Driving", "Take a car, steer, drift round corners and use a police siren."], ["heist", "Buildings & Heists", "Go inside to eat or rest, or crack a bank vault."]]
 const KEYS := [["Keyboard", [["Move or drive", "W A S D"], ["Run", "Shift"], ["Jump, or drift", "Space"], ["Shoot or punch", "Click"], ["Aim", "Right click"], ["Kick", "K"], ["Change weapon", "1 to 6, or wheel"], ["Get in or out", "F"], ["Use, talk, enter", "E"]]],
 	["More keys", [["Map", "M"], ["Camera", "C"], ["Horn or siren", "H"], ["Lights", "L"], ["Radio station", "N"], ["Reload", "R"], ["Fly up", "Space"], ["Fly down", "Ctrl"], ["Pause", "Esc"]]],
-	["Controller", [["Move or steer", "Left stick"], ["Look", "Right stick"], ["Fire", "RT, or X in a car"], ["Aim", "LT"], ["Gas and brake", "RT and LT"], ["Jump, or drift", "A"], ["Use", "X"], ["Get in or out", "Y"], ["Change weapon", "LB, RB"], ["Pause", "Start"]]]]
+	["Controller", [["Move or steer", "Left stick"], ["Look", "Right stick"], ["Fire", "RT, or X in a car"], ["Aim", "LT"], ["Gas and brake", "RT and LT"], ["Jump, drift, fly up", "A"], ["Kick, horn, fly down", "B"], ["Use, get in or out", "Y"], ["Change weapon", "LB, RB"], ["Camera and map", "Right stick click, Back"], ["Pause", "Start"]]]]
 
 var ui: GameUi
 var tab := "missions"
@@ -788,7 +788,7 @@ func _settings(body: Control) -> void:
 			_one(v, "Station", "", _choice("station", l))
 		"game":
 			_one(v, "Play without internet", "Everything is on your device. You never need a connection.", null, true)
-			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "0.6"), null, true)
+			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "0.6.1"), null, true)
 			_one(v, "Credits", "Who made the models, sounds, music and maps", _tap(Look.button("Read"), credits), true)
 			_one(v, "Start over", "Erases missions, medals, cash and weapons. Settings stay.", _tap(Look.button("Erase my progress"), func() -> void:
 				confirm("Erase your progress?", "All missions, medals, cash and weapons are gone for good.", "Erase", "Keep them", func() -> void: ui.erase.emit())), true)

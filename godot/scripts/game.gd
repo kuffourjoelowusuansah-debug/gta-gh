@@ -62,6 +62,7 @@ var bot := false             # a test script is playing
 var hp := 100.0
 var armour := 0.0
 var cash := 100
+var joy: Joy
 var guns := {}               # gun: bullets left in all
 var clip := {}               # gun: bullets in it now
 var gun := "fists"
@@ -110,6 +111,9 @@ func _ready() -> void:
 	Car.all.clear()
 	ui = GameUi.new()
 	add_child(ui)
+	joy = Joy.new()
+	joy.g = self
+	add_child(joy)
 	_load_saved()
 	ui.play.connect(begin)
 	ui.roam.connect(free_play)
@@ -309,6 +313,8 @@ func _load_saved() -> void:
 			for k in s.get_section_keys("sights"): sights[k] = true
 		for g: String in Combat.ORDER:
 			if s.has_section_key("guns", g): guns[g] = int(s.get_value("guns", g))
+		if not s.has_section_key("you", "armed"):       # saved before everybody began with every weapon
+			for g: String in Combat.START: guns[g] = maxi(int(guns.get(g, 0)), Combat.START[g])
 		for m: Dictionary in Missions.ALL:
 			if s.has_section_key("missions", m["id"]): done[m["id"]] = str(s.get_value("missions", m["id"]))
 			if s.has_section_key("times", m["id"]): times[m["id"]] = float(s.get_value("times", m["id"]))
@@ -317,6 +323,7 @@ func _load_saved() -> void:
 		paint = str(s.get_value("you", "paint", ""))
 		if s.has_section("cards"):
 			for k in s.get_section_keys("cards"): cards[k] = true
+	else: guns = Combat.START.duplicate()
 	guns["fists"] = 1
 
 func _save() -> void:
@@ -326,6 +333,7 @@ func _save() -> void:
 	if bot: return
 	var s := ConfigFile.new()
 	s.set_value("you", "cash", cash)
+	s.set_value("you", "armed", true)
 	s.set_value("you", "who", who)
 	s.set_value("you", "armour", armour)
 	s.set_value("you", "place", Town.id if Town.id != "open" else Earth.nearest(Earth.ox, Earth.oz).id)
@@ -751,6 +759,7 @@ func free_play() -> void:
 	_roam()
 	ui.show_hud(true)
 	ui.fade(false, 0.5)
+	if not bot and gun == "fists": _tell_guns()
 
 ## Waits until the finest ground lies round a place far from where you were.
 func _ground_at(at: Vector3) -> void:
@@ -1271,13 +1280,15 @@ func target() -> Vector3:
 func _crash(f: float, _other: Node, which: Car) -> void:
 	if not in_car or car != which or state != "play": return
 	_shake = minf(0.35, f * 0.03)
-	if f > 8: hurt((f - 7) * 1.4, Vector3.INF)
+	car.care = (0.45 if mission >= 0 and _steps_do() == "race" else 1.0) * (1.0 - 0.15 * mercy())      # racing is knocking
+	if f > 8: hurt((f - 7) * 1.4 * car.care, Vector3.INF)
 	if f > 4 and mission >= 0:
 		dents += 1
 		if passenger and not ui.talking():
 			ui.say([[_rider, ["Careful!", "I would like to arrive in one piece.", "My notes are on the floor now." if _rider == "Dr. Owusu" else "Easy! Easy!"][dents % 3]]])
 
 ## How often this very part went wrong: each time it gets a little gentler.
+func _steps_do() -> String: return str(job["steps"][step].get("do", "")) if job.has("steps") and step < job["steps"].size() else ""
 func mercy() -> int: return mini(_tries, 4) if mission >= 0 and _hard == Vector2i(mission, step) else 0
 
 func fail(why: String, word := "Mission failed") -> void:
@@ -1972,8 +1983,7 @@ func _wave_in(s: Dictionary) -> void:
 		var a := _wave * 2.1
 		var b := _guard(at + Vector3(sin(a), 0, cos(a)) * (9.0 if s.get("wait", false) else 24.0), 9, "rifle" if mission > 12 else "smg", 330.0)
 		if Cast.WHO.has(s["boss"]) and not Town.wild:
-			var body := Cast.body(s["boss"])
-			b.wear(body)
+			b.wear(Cast.body(s["boss"]))
 		b.set_meta("boss", b.hp)
 		b.pay = 200
 		ui.card(s["boss"], Look.LOST)
@@ -2514,7 +2524,7 @@ func _fight(dt: float) -> void:
 	_next_shot -= dt
 	_raised -= dt
 	var pad := ui.pad
-	var held: bool = pad.fire or not pad.touch and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var held: bool = pad.fire or joy.fire() or not pad.touch and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if bot: held = bot_fire
 	var tap := held and not _was_fire
 	_was_fire = held
@@ -2535,7 +2545,7 @@ func _fight(dt: float) -> void:
 		if held and not in_car and not busy and not player.down: punch("")
 		return
 	var g: Dictionary = Combat.GUNS[gun]
-	var aiming: bool = pad.aim or not pad.touch and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var aiming: bool = pad.aim or joy.aim() or not pad.touch and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	if held or aiming: _raised = 1.3
 	# a short tap still counts when the gun has to come up first
 	_wish = 0.8 if tap else _wish - dt
@@ -2549,9 +2559,9 @@ func _fight(dt: float) -> void:
 	_aimed = Vector3.INF
 	if not player.aim: return
 	var f := -cam.global_basis.z
-	var foe := _mark(cam.global_position, f, 0.24 if pad.touch or bot else 0.07, 48)
+	var foe := _mark(cam.global_position, f, 0.24 if pad.touch or joy.on or bot else 0.07, 48)
 	var at: Vector3
-	var tin: Car = null if foe else _mark_car(cam.global_position, f, 0.2 if pad.touch or bot else 0.05, 80)
+	var tin: Car = null if foe else _mark_car(cam.global_position, f, 0.2 if pad.touch or joy.on or bot else 0.05, 80)
 	if foe: at = foe.global_position + Vector3.UP * (1.28 if foe.doing != "cower" else 0.7)
 	elif tin: at = tin.global_position + Vector3.UP * 0.8
 	else:
@@ -2916,7 +2926,6 @@ func _controls(dt: float) -> void:
 	pad.stereo = in_car and way not in ["hover", "beast"] and not Town.wild
 	pad.swim = not in_car and Town.water(player.global_position.x, player.global_position.z) > player.global_position.y + 0.7
 	var icon := "hand"
-	pad.jumps = Town.id == "moon"
 	var words := ""
 	if in_car: words = "Exit"
 	elif player.floating: words = _float_words()
@@ -2925,7 +2934,7 @@ func _controls(dt: float) -> void:
 			words = _in_words()
 			icon = "enter" if words == "Exit" else "hand"
 		elif mission < 0 and player.global_position.distance_to(SHOP_AT) < 2.6: words = "Shop"; icon = "enter"
-		elif _at_desk(): words = "Book a flight"; icon = "plane"
+		elif _at_desk(): words = "Board" if _at_jet() else "Book a flight"; icon = "plane"
 		elif _at_launch(): words = "Board"; icon = "enter"
 		elif _at_work(): words = "Small jobs"
 		else:
@@ -2946,8 +2955,11 @@ func _controls(dt: float) -> void:
 	pad.queue_redraw()
 	var lk := pad.look
 	pad.look = Vector2.ZERO
-	var x := _key(KEY_D, KEY_RIGHT) - _key(KEY_A, KEY_LEFT)
-	var y := _key(KEY_W, KEY_UP) - _key(KEY_S, KEY_DOWN)
+	var jr := joy.right()
+	lk += jr * jr.length() * 640.0 * dt * float(ui.settings["look"])
+	var jl := joy.left()
+	var x := _key(KEY_D, KEY_RIGHT) - _key(KEY_A, KEY_LEFT) + jl.x
+	var y := _key(KEY_W, KEY_UP) - _key(KEY_S, KEY_DOWN) - (jl.y if not in_car else 0.0)
 	if in_car:
 		_swing = clampf(_swing - lk.x * 0.005, -PI, PI)
 		_pitch = clampf(_pitch - lk.y * 0.003, -0.6, 0.12 if way not in ["air", "hover"] else 0.4)
@@ -2960,12 +2972,12 @@ func _controls(dt: float) -> void:
 		elif bot: car.handbrake = false
 		else:
 			car.steer = clampf(x + signf(pad.wheel) * pow(absf(pad.wheel), 1.25), -1, 1)
-			car.throttle = clampf(y + float(pad.gas) - float(pad.brake), -1, 1)
-			car.handbrake = pad.hand or Input.is_physical_key_pressed(KEY_SPACE)
+			car.throttle = clampf(y + float(pad.gas) - float(pad.brake) + joy.gas() - joy.brake(), -1, 1)
+			car.handbrake = pad.hand or joy.down(JOY_BUTTON_A) or Input.is_physical_key_pressed(KEY_SPACE)
 			if way in ["air", "hover"]:
-				(car as Craft).lift = clampf(float(pad.rise) - float(pad.sink) + _key(KEY_SPACE, KEY_PAGEUP) - _key(KEY_CTRL, KEY_PAGEDOWN), -1, 1)
+				(car as Craft).lift = clampf(float(pad.rise) - float(pad.sink) + _key(KEY_SPACE, KEY_PAGEUP) - _key(KEY_CTRL, KEY_PAGEDOWN) + joy.lift(), -1, 1)
 				if _pilot != "":
-					if car.steer != 0 or (car as Craft).lift != 0 or pad.brake or y < 0: _pilot = ""
+					if car.steer != 0 or (car as Craft).lift != 0 or pad.brake or joy.brake() > 0.2 or y < 0: _pilot = ""
 					else: _self_flown()
 	else:
 		var slow := 0.6 if player.aim else 1.0
@@ -2975,16 +2987,16 @@ func _controls(dt: float) -> void:
 			var v := Vector2(x, y)
 			if pad.stick != Vector2.ZERO: v = Vector2(pad.stick.x, -pad.stick.y)
 			var f := Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, -_pitch)
-			var up := float(pad.rise) - float(pad.sink) + _key(KEY_SPACE, KEY_PAGEUP) - _key(KEY_CTRL, KEY_C)
+			var up := float(pad.rise) - float(pad.sink) + _key(KEY_SPACE, KEY_PAGEUP) - _key(KEY_CTRL, KEY_C) + joy.lift()
 			player.want = (f.z * v.y - f.x * v.x + Vector3.UP * up).limit_length(1.0) if not _over and not busy else Vector3.ZERO
-			player.running = pad.run or Input.is_physical_key_pressed(KEY_SHIFT)
+			player.running = pad.run or joy.run() or Input.is_physical_key_pressed(KEY_SHIFT)
 		elif player.down or _over: player.want = Vector3.ZERO
 		elif not bot:
 			var v := Vector2(x, y) * (1.0 if Input.is_physical_key_pressed(KEY_SHIFT) or not Input.is_physical_key_pressed(KEY_CTRL) else 0.5)
 			if pad.stick != Vector2.ZERO: v = Vector2(pad.stick.x, -pad.stick.y)
 			var f := Basis(Vector3.UP, _yaw)
 			player.want = (f.z * v.y - f.x * v.x).limit_length(1.0)
-			player.running = (pad.run or Input.is_physical_key_pressed(KEY_SHIFT)) and not _puffed
+			player.running = (pad.run or joy.run() or Input.is_physical_key_pressed(KEY_SHIFT)) and not _puffed
 			var hard: bool = player.running and player.want.length() > 0.3
 			breath = clampf(breath + (-7.0 if hard else 15.0) * dt, 0, 100)
 			if breath <= 0: _puffed = true
@@ -3748,7 +3760,13 @@ func _next_sight() -> Array:
 	return best
 
 func _at_desk() -> bool:
-	return mission < 0 and not in_car and Town.spots.has("airport") and player.global_position.distance_to(Town.spots["airport"]) < 4.2
+	if mission >= 0 or in_car or not Town.spots.has("airport"): return false
+	return player.global_position.distance_to(Town.spots["airport"]) < 4.2 or _at_jet()
+
+## Beside one of the airliners outside, or on its stairs.
+func _at_jet() -> bool:
+	var p := player.global_position
+	return absf(p.x - 590) < 20 and absf(absf(p.z) - 72) < 8.5
 
 ## Between missions: rings, famous places and the way somebody asked for.
 func _free(_dt: float) -> void:
@@ -4393,7 +4411,7 @@ func _nearest_city() -> void:
 func _erase() -> void:
 	done.clear(); times.clear(); sights.clear(); cards.clear()
 	cash = 100; armour = 0; rep = 0; takedowns = 0; jobs = 0; pet = ""; paint = ""
-	guns = {"fists": 1}
+	guns = Combat.START.duplicate()
 	clip.clear()
 	_last = []
 	if Town.id != "accra": await _travel("accra", "On the way to Accra")
@@ -4409,3 +4427,11 @@ func _work() -> void:
 	ui.work(Missions.SIDE)
 
 func _side_job(k: int) -> void: begin(SIDE + k, 0)
+
+# ---- once, the first time you look around
+var _told := false
+func _tell_guns() -> void:
+	if _told: return
+	_told = true
+	await get_tree().create_timer(5.0, false).timeout
+	if state == "play" and gun == "fists": ui.note("Tap the fist on the right to change weapon" if ui.pad.touch else ("LB and RB change your weapon" if joy.on else "Keys 1 to 6 change your weapon"))

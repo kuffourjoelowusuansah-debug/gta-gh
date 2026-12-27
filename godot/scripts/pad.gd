@@ -38,7 +38,6 @@ var rise := false
 var sink := false
 var look := Vector2.ZERO      # how far a finger was dragged since the last read
 var beast := false            # no horn, no drift
-var jumps := true
 var hold := "wheel"           # wheel, bars or yoke
 var siren := 0                # 0 no siren in this car, 1 off, 2 on
 var lit := false

@@ -41,8 +41,9 @@ func _ready() -> void:
 	await tap("kick"); ok("kick", g.player.body.acting()); await wait(1.4)
 	g.guns["pistol"] = 45; g.take("pistol"); await wait(0.8); var n: int = g._shots_left()
 	await tap("fire", 0.25); await wait(0.6); ok("one shot: %d to %d" % [n, g._shots_left()], g._shots_left() < n)
-	await tap("swap"); ok("back to fists", g.gun == "fists")
-	await tap("swap"); ok("and to the pistol", g.gun == "pistol"); g.take("fists")
+	var seen := []
+	for i in 6: await tap("swap"); await wait(0.3); seen.append(g.gun)
+	ok("the weapon button goes through %s" % [seen], seen == ["smg", "shotgun", "rifle", "bomb", "fists", "pistol"]); g.take("fists")
 	g.police.reset()
 	g.player.global_position = g.car.global_position + Vector3(2.4, 0.2, 0); await wait(0.3)
 	ok("get in shows", pad.use_text != "")
