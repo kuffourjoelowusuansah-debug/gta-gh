@@ -79,6 +79,13 @@ static func use(p: Dictionary) -> void:
 		_grid.connect_points(l["a"], l["b"])
 
 static func grid() -> AStar2D: return _grid
+## A crossing inside the town, with more than one street of the town at it: not where the highway begins or ends.
+static func inner(i: int) -> bool:
+	if _boxed and absf(nodes[i].y) > 640: return false
+	var n := 0
+	for k in _grid.get_point_connections(i):
+		if not links[_of[Vector2i(i, k)]].has("way"): n += 1
+	return n > 1
 static func crossing(i: int) -> Vector2: return nodes[i]
 static func street(a: int, b: int) -> Dictionary: return links[_of[Vector2i(a, b)]]
 

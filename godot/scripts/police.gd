@@ -140,9 +140,15 @@ func _patrol() -> void:
 		if free and s < score:
 			score = s
 			best = i
-	if best < 0: return
-	var at := Town.crossing(best)
+	var at := Vector2.ZERO
+	if best >= 0: at = Town.crossing(best)
+	else:                                      # out in the country: along the road behind you
+		if fwd == Vector3.ZERO: fwd = Vector3(sin(randf() * TAU), 0, cos(randf() * TAU))
+		var o := Town.road_near(me - fwd * 130)
+		if o.is_empty() or (o[0] as Vector3).distance_to(me) < 60 or (o[0] as Vector3).distance_to(me) > 260: return
+		at = Vector2(o[0].x, o[0].z)
 	var c := Car.make_kind("interceptor")
+	c.position = Vector3(at.x, Town.height(at.x, at.y) + 0.3, at.y)
 	add_child(c)
 	var r := Town.route(Vector3(at.x, 0, at.y), last)
 	var to := (r[1] - at).normalized() if r[1].distance_to(at) > 1 or r.size() < 3 else (r[2] - at).normalized()
@@ -232,6 +238,7 @@ func board(w: Folk) -> void:
 func _cruise(c: Car, dt: float) -> void:
 	var g: Vector3 = c.get_meta("goal", Vector3.INF)
 	if g == Vector3.INF or c.global_position.distance_to(g) < 14:
+		if Town.nodes.is_empty(): return
 		var p := Town.crossing(randi() % Town.nodes.size())
 		c.set_meta("goal", Vector3(p.x, 0, p.y))
 		g = Vector3(p.x, 0, p.y)

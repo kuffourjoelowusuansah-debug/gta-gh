@@ -1275,7 +1275,7 @@ func _physics_process(dt: float) -> void:
 	var what: String = now().get("do", "")
 	if not what in ["race", "chase", "tail", "escort"]: return
 	for r: Array in runners:
-		if is_instance_valid(r[0]) and r[0].driver and not r[0].wrecked: _run_on(r, what, dt)
+		if is_instance_valid(r[0]) and r[0].driver and not r[0].wrecked and not (what == "chase" and r[0].hp <= 40): _run_on(r, what, dt)
 
 ## One of the others drives, sails or flies to the next corner.
 func _run_on(r: Array, what: String, dt: float) -> void:
@@ -1367,8 +1367,8 @@ func _auto(n: int, c: Car, from := -1, last := -1) -> Array:
 		last = l["a"] if to_b else l["b"]
 		out.append(from)
 	for i in n:
-		var l: Array = Array(g.get_point_connections(from)).filter(func(x: int) -> bool: return x != last and g.get_point_connections(x).size() > 1 and Town.crossing(x).x < 330)       # not out to the airport
-		if l.is_empty(): l = [last]
+		var l: Array = Array(g.get_point_connections(from)).filter(func(x: int) -> bool: return x != last and Town.inner(x) and Town.crossing(x).x < 330)       # not out to the airport
+		if l.is_empty(): l = [last] if last >= 0 else Array(g.get_point_connections(from))
 		var fresh := l.filter(func(x: int) -> bool: return not out.has(x) and not legs.has(x))
 		if fresh.size(): l = fresh
 		last = from

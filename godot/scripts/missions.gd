@@ -280,6 +280,7 @@ static func side(k: int, g: Node) -> Dictionary:
 static func _corner(from: Vector3, near: float, far: float) -> Vector3:
 	var l: Array = []
 	for i in Town.grid().get_point_ids():
+		if not Town.inner(i): continue
 		var c := Town.crossing(i)
 		var d := c.distance_to(Vector2(from.x, from.z))
 		if d > near and d < far: l.append(c)
