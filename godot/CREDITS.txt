@@ -27,6 +27,7 @@ CC0, OpenGameArt. "New Sunrise" and "Production Theme Intro" by nene, "The Hunt"
 
 World map
 Coasts, borders, rivers, lakes, towns and roads: Natural Earth (naturalearthdata.com), public domain.
+Villages and suburbs: GeoNames (geonames.org), Creative Commons Attribution 4.0. Changed here: some places were moved a little to find level ground or a road.
 Heights: Terrain Tiles on AWS (Mapzen, now Tilezen), made from SRTM, GMTED2010 and ETOPO1, courtesy of the U.S. Geological Survey and NOAA, and others.
 Colours of the land: Blue Marble, NASA Earth Observatory.
 

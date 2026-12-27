@@ -161,7 +161,7 @@ func earth(a: Array) -> void:
 	await shot("shop")
 	if Town.spots.has("airport"):
 		await put(Town.spots["airport"]); await wait(1.5); g._controls(0.0)
-		ok("desk: " + g.ui.pad.use_text, g.ui.pad.use_text == "Book")
+		ok("desk: " + g.ui.pad.use_text, g.ui.pad.use_text == "Book a flight")
 		await shot("desk")
 	if next == null: return
 	var c: Car = null

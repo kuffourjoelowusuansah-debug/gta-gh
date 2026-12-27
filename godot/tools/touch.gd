@@ -58,14 +58,20 @@ func _ready() -> void:
 	await press("Resume"); await wait(0.3); ok("goes on", g.state == "play" and not get_tree().paused)
 	g.begin(0, 3); await wait(3.0); g.left = 0.3; await wait(4.0); ok("time runs out", g.state == "end")
 	await press("Try again"); await wait(1.6); ok("same part again: step %d, %.0f s" % [g.step, g.left], g.state == "play" and g.step == 3 and g.left > 40)
-	g.car.global_position = g.target() + Vector3(0, 0.3, 0); g.car.linear_velocity = Vector3.ZERO; await wait(9); ok("passed screen", g._ended and g.next_mission() == 1)
+	if is_instance_valid(g.hunters): g.hunters.queue_free()
+	print("    at ", g.target())
+	for k in 6:
+		if g.step == 3 and not g.busy and not g._ended and g.target() != Vector3.INF: g.car.global_position = g.target() + Vector3(0, 0.3, 0); g.car.linear_velocity = Vector3.ZERO
+		await wait(2.5)
+		if g.state == "scene": await press("Skip the story"); break
+	await wait(2.0); ok("passed screen", g._ended and g.next_mission() == 1)
 	var money: int = g.cash
 	await press("Look around"); await wait(1.0); ok("free play", g.state == "play" and g.mission == -1)
 	if g.in_car: g.use(); await wait(1.6)
-	g.player.global_position = Vector3(11.7, 0.2, 30); await wait(0.4); ok("shop button: " + pad.use_text, pad.use_text != "")
+	await wait(2.0); g._stand(g.SHOP_AT, 0.0); await wait(0.6); ok("shop button: " + pad.use_text, pad.use_text != "")
 	await tap("use"); await wait(0.4); ok("shop open", g.state == "paused")
 	g._buy("pistol", 300); ok("bought: %d to %d" % [money, g.cash], g.guns.has("pistol") and g.cash == money - 300)
-	await press("Leave"); await wait(0.3)
+	await wait(0.4); await press("Leave"); await wait(0.4)
 	g.police.set_stars(2); await wait(0.2); ok("stars %d" % g.police.stars, g.police.stars == 2)
 	g.hurt(500, g.player.global_position + Vector3(3, 1, 0)); await wait(0.5); ok("down", g.hp <= 0)
 	await wait(6.0); ok("up again: hp %.0f stars %d" % [g.hp, g.police.stars], g.hp > 50 and g.police.stars == 0 and g.state == "play" and not g.busy)
@@ -88,7 +94,7 @@ func _ready() -> void:
 			var at: Vector2 = (b[0] as Rect2).get_center()
 			finger(6, at, true); await wait(0.05); finger(6, at, false); await wait(0.3); break
 	ok("tapped the airport sign: guided to " + str(g.gps.get("name", "")), g.gps.get("name", "") == "Airport" and g.state == "play")
-	g.cash = 500; g._stand(Town.spots["airport"], 0.0); await wait(0.5); ok("desk button: " + pad.use_text, pad.use_text == "Book")
+	g.cash = 500; g._stand(Town.spots["airport"], 0.0); await wait(0.5); ok("desk button: " + pad.use_text, pad.use_text == "Book a flight")
 	await tap("use"); await wait(0.4)
 	var find: LineEdit = g.ui.find_children("*", "LineEdit", true, false)[0]
 	find.text = "tokyo"; find.text_changed.emit("tokyo"); await wait(0.4)

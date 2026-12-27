@@ -98,7 +98,7 @@ func front() -> void:
 	m.add_child(_stand)
 	_stand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stand.anchor_left = left
-	var v := Look.col(4)
+	var v := Look.col(1)
 	m.add_child(v)
 	v.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	v.anchor_right = left
@@ -118,7 +118,7 @@ func front() -> void:
 	s.add_child(h)
 	var c := Look.wide(Look.col(3)) as VBoxContainer
 	h.add_child(c)
-	c.add_child(Look.head("Play", 34))
+	c.add_child(Look.head("Play", 31))
 	var l := Look.row(8)
 	c.add_child(l)
 	var t: String = Missions.ALL[next]["title"] if next >= 0 else "Every mission is passed"
@@ -151,7 +151,7 @@ func front() -> void:
 		s.queue_redraw())
 	v.add_child(Look.gap(2))
 	for r: Array in [["Explore " + Places.label(Town.id), func() -> void: ui.roam.emit()], ["Missions", func() -> void: hub("missions")], ["Characters", func() -> void: hub("character")], ["Cities", func() -> void: hub("cities")], ["Settings", func() -> void: hub("settings")]]:
-		v.add_child(_menu_row(r[0], 22, 28, r[1]))
+		v.add_child(_menu_row(r[0], 21, 27, r[1]))
 	# who you are, at the bottom of the picture
 	var bar := ColorRect.new()
 	bar.color = Color(Look.NIGHT, 0.86)

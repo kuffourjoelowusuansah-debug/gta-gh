@@ -1,6 +1,6 @@
 # Open World in Godot
 
-The whole Earth, about 37 times smaller than the real one: 7,374 towns and cities in 240 countries and territories, 1,757 airports, and real coasts, mountains, rivers and lakes. You can drive, sail and fly across it without stopping. Eight cities (Accra, London, Paris, New York, Rio de Janeiro, Cairo, Tokyo, Sydney) are built by hand; the others are put together from building sets of their part of the world. There is traffic, people and police, a launch pad, the space station and the Moon. A story of 25 missions goes round the world, to the Moon and back; there are small jobs, a plane, a boat, animals to ride and pets, and free play everywhere. Made with Godot 4.7.2.
+The whole Earth, about 37 times smaller than the real one: 7,374 towns and cities in 240 countries and territories, 227,000 villages and suburbs, 1,757 airports, and real coasts, mountains, rivers and lakes. You can drive, sail and fly across it without stopping. Eight cities (Accra, London, Paris, New York, Rio de Janeiro, Cairo, Tokyo, Sydney) are built by hand; the others are put together from building sets of their part of the world. There is traffic, people and police, a launch pad, the space station and the Moon. A story of 25 missions goes round the world, to the Moon and back; there are small jobs, a plane, a boat, animals to ride and pets, and free play everywhere. Made with Godot 4.7.2.
 
 ## Open it
 1. Get "Godot Engine 4.7.2" (the standard version, not .NET) from godotengine.org and unzip it.
@@ -14,7 +14,7 @@ Left mouse button to punch or fire, right button to aim, K to kick, Q to change 
 | Folder | What |
 | --- | --- |
 | `scripts/game.gd` | the rules: missions, free play, money, saving, camera, controls |
-| `scripts/missions.gd` | the 25 missions and the small jobs, written as lists of steps |
+| `scripts/missions.gd` | the 100 missions and the small jobs, written as lists of steps |
 | `scripts/cast.gd` | the people in the story: bodies, clothes and pictures |
 | `scripts/craft.gd`, `scripts/flyer.gd` | what flies and floats, and enemy pilots |
 | `scripts/extras.gd`, `scripts/wildlife.gd` | the plane, boat, jetty and launch pad of each city; animals and pets |
@@ -46,7 +46,7 @@ Run them with `godot --headless --fixed-fps 60 --path . <tool>`, except where no
 | `res://tools/roam.tscn -- - earth munich rosenheim` | takes a taxi to a town, then drives to the next |
 | `res://tools/tour.tscn -- kumasi mumbai cusco` | flies and rides from town to town, and writes down memory and speed |
 | `res://tools/keep.tscn -- kumasi 60 40`, then without a town | whether you start again where you stopped (writes saved progress) |
-| `python3 -I tools/earth/places.py`, `roads.py`, `life.py`, `borders.py` | make the files in `earth/` from open map data |
+| `python3 -I tools/earth/places.py`, `roads.py`, `life.py`, `borders.py`, `villages.py` | make the files in `earth/` from open map data |
 | `-s tools/make_great.gd` | run after `build_city.gd`: hands the ground of the cities to the Earth |
 | `res://tools/flow.tscn` | watches the traffic and the people for three minutes |
 | `res://tools/look.tscn -- <prefix> gun police` | takes pictures of moments in the game (not headless) |

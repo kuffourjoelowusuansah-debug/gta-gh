@@ -8,11 +8,11 @@
 
 A taxi driver in Accra picks up the wrong passenger. By the end of the week he is racing through Paris, flying over the Pyramids and standing on the Moon.
 
-A story of 25 missions
+100 missions
 Car chases, races, sieges, air battles, a rocket launch and a spacewalk. Every mission has a reason, and people who talk to you while you play. If you fail, you try only that part again.
 
 A whole Earth
-More than 7,000 real towns and cities in every part of the world, with real coasts, mountains, rivers and borders between them. Drive from one country to the next, book a seat from 1,757 airports, or fly there yourself. Accra, London, Paris, New York, Rio de Janeiro, Cairo, Tokyo and Sydney are built in the most detail.
+More than 7,000 real towns and cities and 227,000 villages and suburbs, in every part of the world, with real coasts, mountains, rivers and borders between them. Drive from one country to the next, book a seat from 1,757 airports, or fly there yourself. Accra, London, Paris, New York, Rio de Janeiro, Cairo, Tokyo and Sydney are built in the most detail.
 
 Do what you like
 Drive cars and motorbikes, take a speedboat out, fly a light plane, ride horses, camels and elephants, adopt a dog, take small jobs or explore.

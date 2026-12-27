@@ -109,7 +109,8 @@ func _physics_process(dt: float) -> void:
 			elif g.player.floating: drift(g.target() if s["do"] != "meet" else s["at"])
 			elif g.in_car:
 				_idle = _idle + dt if absf(g.car.speed) < 2 else maxf(0, _idle - dt * 0.3)
-				if g.me().distance_to(g.target()) < 22 or _idle > 7 and g.me().distance_to(g.target()) < 150: stop_out(dt)
+				if s.has("peak") and _idle < 9 and g.me().distance_to(g.target()) > 9: off_road(g.target(), dt)
+				elif g.me().distance_to(g.target()) < 22 or _idle > 7 and g.me().distance_to(g.target()) < 150: stop_out(dt)
 				else: drive(g.target(), dt, true)
 			elif g.me().distance_to(g.target()) > (70 if _idle < 7 else 160) and is_instance_valid(g.car) and not g.car.wrecked and s["do"] == "fix": walk_in(g.car)
 			elif g.me().distance_to(g.target()) > 0.9: walk(g.target(), g.me().distance_to(g.target()) > 5)

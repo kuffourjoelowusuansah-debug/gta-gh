@@ -11,6 +11,7 @@ func _ready() -> void:
 	while g.state != "play": await get_tree().process_frame
 	await get_tree().create_timer(1.0).timeout
 	if a.size():
+		g.cash = 90000
 		g._taxi(a[0])
 		await get_tree().create_timer(1.0).timeout
 		while g.state != "play" or g.busy: await get_tree().process_frame
