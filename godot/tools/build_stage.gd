@@ -11,7 +11,7 @@ func v(x: float, y: float, z: float) -> Vector3: return Vector3(x, y, z)
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
-	for p: String in (a if a.size() else PackedStringArray(["jetty", "pad", "booster", "capsule", "station", "moon"])):
+	for p: String in (a if a.size() else PackedStringArray(["jetty", "jetty_low", "pad", "booster", "capsule", "station", "moon"])):
 		id = p
 		surf = {}; mats = {}; tris = 0; shade_boxes = []; spots = {}
 		_start()
@@ -43,11 +43,15 @@ func save_place(heights: PackedFloat32Array, n: int, cell: float, corner: Vector
 
 ## Weathered planks: from the shore at z = 0 down a ramp to a landing at z = 9…20. y = 0 is the landing.
 func _jetty() -> void:
+	_wharf(2.0, 20.0, "jetty")
+
+func _jetty_low() -> void: _wharf(0.6, 34.0, "jetty_low")        # for flat beaches
+
+func _wharf(up: float, long: float, file: String) -> void:
 	var wood := ["8a7457", "7d684d", "967f60", "857052"]
-	var up := 2.0
 	var y := func(z: float) -> float: return up if z < 1.5 else lerpf(up, 0.0, clampf((z - 1.5) / 7.5, 0, 1))
 	var z := -3.0
-	while z < 20.0:
+	while z < long:
 		var y0: float = y.call(z)
 		var y1: float = y.call(z + 0.24)
 		var c := shade(col(wood[rng.randi() % 4]), rng.randf_range(0.75, 1.1))
@@ -57,21 +61,22 @@ func _jetty() -> void:
 			if s > 0: quad("concrete", v(1.25, y1 - 0.2, z + 0.24), v(1.25, y0 - 0.2, z), v(1.25, y0, z), v(1.25, y1, z + 0.24), shade(c, 0.7))
 			else: quad("concrete", v(-1.25, y0 - 0.2, z), v(-1.25, y1 - 0.2, z + 0.24), v(-1.25, y1, z + 0.24), v(-1.25, y0, z), shade(c, 0.7))
 		z += 0.265
-	for k in 8:
+	var posts := int((long + 0.5) / 2.9) + 1
+	for k in posts:
 		for s: float in [-1.0, 1.0]:
 			var pz := -0.5 + k * 2.9
 			var py: float = y.call(pz)
 			turned("concrete", v(s * 1.34, 0, pz), [[-5.0, 0.13], [py + 1.0, 0.12], [py + 1.02, 0.0]], shade(col("6b573f"), rng.randf_range(0.8, 1.1)), 9)
-			if k < 7:
+			if k < posts - 1:
 				var qy: float = y.call(pz + 2.9)
 				for h: float in [0.5, 0.92]: rod("concrete", v(s * 1.34, py + h, pz), v(s * 1.34, qy + h, pz + 2.9), 0.02, col("cfc4a8"))
-	for e: Array in [[1.34, 12.0], [1.34, 17.0]]:       # bollards and rubber rings for the boat
+	for e: Array in [[1.34, long - 8.0], [1.34, long - 3.0]]:       # bollards and rubber rings for the boat
 		turned("metal", v(e[0] - 0.35, 0, e[1]), [[0, 0.09], [0.22, 0.07], [0.24, 0.13], [0.32, 0.13], [0.33, 0]], col("2b3034"), 10)
 	finish("Wood")
 	block_solid(v(2.6, 0.4, 4.6), Transform3D(Basis(), v(0, up - 0.2, -0.8)))
 	block_solid(v(2.6, 0.4, 7.9), Transform3D(Basis(Vector3.RIGHT, atan2(up, 7.5)), v(0, up * 0.5 - 0.19, 5.25)))
-	block_solid(v(2.6, 0.4, 11.4), Transform3D(Basis(), v(0, -0.2, 14.6)))
-	save("res://space/jetty.scn")
+	block_solid(v(2.6, 0.4, long - 8.6), Transform3D(Basis(), v(0, -0.2, 8.9 + (long - 8.6) / 2)))
+	save("res://space/%s.scn" % file)
 
 ## The pad stands on flat ground; the rocket stands at 0, 1.2, 0. The tower is on its -x side.
 func _pad() -> void:

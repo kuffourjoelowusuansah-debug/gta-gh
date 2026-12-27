@@ -16,6 +16,8 @@ var aim_yaw := 0.0
 var aim_pitch := 0.0
 var active := true
 var down := false
+var suit := false
+var floating := false         # no weight at all
 var _pace := 0.0
 var _step := 0.0
 
@@ -41,13 +43,19 @@ func become(w: String) -> void:
 	if body:
 		gun = body.weapon
 		body.queue_free()
-	body = person(w)
+	if suit:
+		var l: Array = WHO[w]
+		body = Space.dress(l[0], Color(l[1]), Color("2c6fa8") if w == "kwame" else Color("c8553d"))
+	else: body = person(w)
 	add_child(body)
 	if gun != "" and gun != "fists": body.hold(gun)
 	down = false
 
 func _physics_process(dt: float) -> void:
 	if not active or down: return
+	if floating:
+		_drift(dt)
+		return
 	var push := minf(want.length(), 1.0)
 	var fighting := body.acting()
 	var top: float = body.pace["run"] * 1.2 if running and not aim else (body.pace["walk"] if push < 0.55 or aim and body.weapon != "smg" else body.pace["jog"])
@@ -62,7 +70,11 @@ func _physics_process(dt: float) -> void:
 		rotation.y = lerp_angle(rotation.y, atan2(want.x, want.z), 1.0 - exp(-11.0 * dt))
 	velocity.x = dir.x * _pace
 	velocity.z = dir.z * _pace
-	velocity.y = velocity.y - 20.0 * dt if not is_on_floor() else -0.5
+	var air := not is_on_floor()
+	if _up > 0:
+		velocity.y = _up
+		_up = 0
+	else: velocity.y = velocity.y - Town.gravity * dt if air else (-0.5 if velocity.y <= 0 else velocity.y)
 	var before := global_position
 	move_and_slide()
 	var real := Vector2(global_position.x - before.x, global_position.z - before.z).length() / dt
@@ -74,7 +86,37 @@ func _physics_process(dt: float) -> void:
 	else:
 		body.move_at(minf(_pace, real + 0.3))
 		if aim and dir.dot(global_basis.z) < -0.3: body.anim.speed_scale *= -1
+	if Town.gravity < 5:                           # long, slow, bouncing steps
+		body.anim.speed_scale *= 0.55 if not air else 0.2
+		if not air and push > 0.5 and running: velocity.y = 1.5
 	_step += real * dt
 	if _step > (0.72 if real < 2.2 else 1.15):
 		_step = 0
-		Sound.at("step-road-%d" % (1 + randi() % 5), global_position, -12 if real < 2.2 else -7, randf_range(0.93, 1.07))
+		if Town.wild: return
+		var soft: bool = not Town.on_road(global_position) and not Town.in_city(global_position)
+		Sound.at("step-%s-%d" % (["sand" if Town.id == "cairo" else "grass", 1 + randi() % 3] if soft else ["road", 1 + randi() % 5]), global_position, -12 if real < 2.2 else -7, randf_range(0.93, 1.07))
+
+var _up := 0.0
+
+func jump() -> void:
+	if active and not down and not floating and is_on_floor() and Town.gravity < 5: _up = 3.4
+
+## Weightless: you push off, drift, and slow down by yourself.
+func _drift(dt: float) -> void:
+	var sp: Space = Folk.game.space
+	if not is_instance_valid(sp): return
+	velocity = velocity.lerp(want * (4.2 if running else 2.3) * (1.7 if sp.out else 1.0), 1.0 - exp(-2.2 * dt))
+	var p := global_position + Vector3.UP * 0.95 + velocity * dt
+	var q := Space.clear_of(p, 0.7) if sp.out else Space.hold(p, 0.42)
+	if q.distance_to(p) > 0.001: velocity *= 1.0 - 4.0 * dt
+	global_position = q - Vector3.UP * 0.95
+	var flat := Vector2(velocity.x, velocity.z).length()
+	var yaw := atan2(velocity.x, velocity.z) if flat > 0.35 else rotation.y
+	rotation.y = lerp_angle(rotation.y, yaw, 1.0 - exp(-3.5 * dt))
+	body.play("idle", 0.5)
+	body.anim.speed_scale = 0.4
+	# leaning into it, head first when fast
+	var lean := clampf(flat * 0.32, 0, 1.15)
+	body.rotation.x = lerp_angle(body.rotation.x, lean, 1.0 - exp(-3.0 * dt))
+	body.rotation.z = sin(Time.get_ticks_msec() * 0.0004) * 0.08
+	body.position = Vector3(0, 0.95, 0) + body.basis * Vector3(0, -0.95, 0)

@@ -139,6 +139,7 @@ func shape() -> void:
 			for p: Array in pads:
 				var d := Vector2(x, z).distance_to(p[0])
 				if d < p[2] + 24: h = lerpf(p[1] - 0.12, h, w(d, p[2] + 5, p[2] + 24))
+			if off(Vector2(x, z)) < -2: h = minf(h, -0.12)
 			heights[j * N.x + i] = h
 			var wood := n1.get_noise_2d(x * 1.7 + 400, z * 1.7) * 0.9 + 0.5
 			if b.plan["relief"] in ["wooded", "peaks", "bush"]: wood += 0.25
@@ -157,7 +158,10 @@ func ground_at(x: float, z: float) -> float:
 	if q < h:
 		if q < 0: h = q
 		else: h = minf(h, q * 1.6 + 0.2)
-	return maxf(h, peaks(x, z))
+	h = maxf(h, peaks(x, z))
+	# nothing high where planes come in
+	var low := maxf(0.0, absf(z) - 500) * 0.045
+	return minf(h, lerpf(low, maxf(h, low), smoothstep(60.0, 170.0, absf(x - 655)))) if absf(z) > 480 and h > 0 else h
 
 ## How far a point lies outside the town (less than 0 inside).
 func off(p: Vector2) -> float:
@@ -240,7 +244,7 @@ func near_land() -> void:
 	var inside := PackedByteArray()
 	inside.resize(heights.size())
 	for j in N.y:
-		for i in N.x: inside[j * N.x + i] = 1 if off(CORNER + Vector2(i, j) * CELL) < -2.0 else 0
+		for i in N.x: inside[j * N.x + i] = 1 if off(CORNER + Vector2(i, j) * CELL) < -60.0 else 0       # it runs on a little under the edge of the town
 	for cj in range(0, N.y - 1, step):
 		for ci in range(0, N.x - 1, step):
 			var v := PackedVector3Array(); var n := PackedVector3Array(); var c := PackedColorArray(); var ix := PackedInt32Array()

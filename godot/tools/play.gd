@@ -82,14 +82,48 @@ func _physics_process(dt: float) -> void:
 	if s["do"] == "lose" and _n % 120 == 0:
 		var cops := Folk.all.filter(func(w: Folk) -> bool: return w.role == "cop" and not w.dead)
 		say("   hp %.0f car %.0f %.0f km/h stars %d seen %s heat %.1f units %s cops %s" % [g.hp, g.car.hp, g.car.speed * 3.6, g.police.stars, g.police.seen, g.police._heat, g.police.units.map(func(c: Car) -> int: return int(c.global_position.distance_to(g.me()))), cops.map(func(w: Folk) -> int: return int(w.global_position.distance_to(g.me())))])
+	if g.in_car and s["do"] in ["gates", "swarm", "land", "race", "chase"] and g.car is Craft:
+		sail(s, dt)
+		return
 	match s["do"]:
 		"enter": walk_in(g.car)
+		"swarm", "land": walk_in(g.car)
+		"gates":
+			if g.in_car: off_road(g.target(), dt)
+			else: walk_in(g.car)
+		"meet", "rocket", "fix":
+			if g.target() == Vector3.INF: g.player.want = Vector3.ZERO
+			elif g.player.floating: drift(g.target() if s["do"] != "meet" else s["at"])
+			elif g.in_car:
+				if g.me().distance_to(g.target()) < 22: stop_out(dt)
+				else: drive(g.target(), dt, true)
+			elif g.me().distance_to(g.target()) > 70 and is_instance_valid(g.car) and not g.car.wrecked and s["do"] == "fix": walk_in(g.car)
+			elif g.me().distance_to(g.target()) > 0.9: walk(g.target(), g.me().distance_to(g.target()) > 5)
+			else: g.player.want = Vector3.ZERO
+		"tail":
+			var away: float = g.prey.global_position.distance_to(g.me())
+			if not g.in_car: walk_in(g.car)
+			else: drive(g.prey.global_position, dt, false, clampf((away - 32) * 0.7 + absf(g.prey.speed), 0, 19))
+		"escort":
+			var foe: Folk = null
+			for f: Variant in g.foes:
+				if is_instance_valid(f) and not f.dead: foe = f
+			if foe and g.me().distance_to(g.prey.global_position) < 60:
+				if g.in_car: stop_out(dt)
+				else: battle(s)
+			elif not g.in_car: walk_in(g.car)
+			else:
+				var away: float = g.prey.global_position.distance_to(g.me())
+				drive(g.prey.global_position, dt, false, clampf((away - 13) * 0.7 + absf(g.prey.speed), 0, 19))
 		"pickup", "drive": 
-			if g.in_car: drive(g.target(), dt, true)
+			if g.in_car:
+				if Town.wild: off_road(g.target(), dt, true)
+				else: drive(g.target(), dt, true)
 			else: walk_in(g.car)
 		"reach", "take":
 			var d: float = g.me().distance_to(g.target())
-			if g.in_car:
+			if g.player.floating: drift(g.target())
+			elif g.in_car:
 				if d < 24 or s["do"] == "take": stop_out(dt)
 				else: drive(g.target(), dt, true)
 			elif d > 45: walk_in(g.car)
@@ -101,7 +135,9 @@ func _physics_process(dt: float) -> void:
 		"chase":
 			var p: Car = g.prey
 			var away: float = p.global_position.distance_to(g.car.global_position)
-			if away < 18 and Town.clear(g.car.global_position + Vector3.UP, p.global_position + Vector3.UP): g.car.head_for(p.global_position, absf(p.speed) + 8, dt)
+			if Town.wild: off_road(p.global_position + p.linear_velocity * 0.4, dt)
+			elif not g.in_car: walk_in(g.car)
+			elif away < 18 and Town.clear(g.car.global_position + Vector3.UP, p.global_position + Vector3.UP): g.car.head_for(p.global_position, absf(p.speed) + 8, dt)
 			else: drive(p.global_position, dt, false, 23)
 		"fight", "wreck":
 			if g.in_car:
@@ -121,9 +157,79 @@ func drive_about(dt: float) -> void:
 		_goal = Vector3(p.x, 0, p.y)
 	drive(_goal, dt, false, 19 if g.police.stars > 0 else 12)
 
+func drift(p: Vector3) -> void:
+	var at: Vector3 = g.me()
+	if not g.space.out and absf(p.x) > 1.6 and absf(at.z - p.z) > 1.2 and absf(at.x) < 1.6: p = Vector3(0, 1.35, p.z)
+	elif not g.space.out and absf(at.x) > 1.6 and absf(at.z - p.z) > 1.2: p = Vector3(0, 1.35, at.z)
+	elif g.space.out and at.distance_to(p) > 5: p.y = maxf(p.y, 9.0)
+	var to := p - at
+	g.player.want = to.limit_length(1.0)
+	g.player.running = to.length() > 4
+	var s: Dictionary = g.now()
+	if s["do"] == "reach" and g._float_words() in ["Go out", "Go in"] and s.get("out", false) == g.space.out: g.use()
+
+## Straight there, over open ground.
+func off_road(p: Vector3, dt: float, stop := false) -> void:
+	var c: Car = g.car
+	if absf(c.speed) < 0.8: _held += dt
+	else: _held = maxf(0, _held - dt)
+	if _held > 2: _rev = 1.4; _held = 0
+	if _rev > 0:
+		_rev -= dt
+		c.throttle = -1
+		c.steer = 0.6
+		return
+	var d: float = g.me().distance_to(p)
+	c.head_for(p, clampf(d * 0.4, 0, 9) if stop else 10.0, dt)
+
+## Boats, planes and saucers.
+func sail(s: Dictionary, dt: float) -> void:
+	var c: Craft = g.car
+	if c.way == "water":
+		c.head_for(g.prey.global_position if s["do"] == "chase" else g.target(), 24 if s["do"] != "chase" else absf(g.prey.speed) + 7, dt)
+		if s["do"] == "chase":
+			var d: Vector3 = g.prey.global_position + Vector3.UP * 0.6 - g.cam.global_position
+			g._swing = angle_difference(g._yaw, atan2(d.x, d.z))
+			g._pitch = atan2(d.y, Vector2(d.x, d.z).length())
+			g.bot_fire = d.length() < 60
+		return
+	var p := c.global_position
+	if c.way == "air" and not c.flying and s["do"] != "land":       # to the runway and off
+		if p.x < 640: c.head_for(Vector3(600 if absf(p.z - 100) > 14 and p.x < 606 else 655, 0, 100), 9, dt)
+		elif absf(angle_difference(c.heading, PI)) > 0.3 and c.air_speed < 14: c.head_for(Vector3(655, 0, p.z - 60), 7, dt)
+		else: c.head_for(Vector3(655, 60 if c.air_speed > 30 else 0, p.z - 200), 60, dt)
+		return
+	match s["do"]:
+		"gates":
+			var t: Vector3 = g.target()
+			c.head_for(t, 40, dt)
+		"swarm":
+			var t: Vector3 = g.target()
+			if t == Vector3.INF:
+				c.head_for(p + c.global_basis.z * 200 + Vector3.UP * 5, 38, dt)
+				return
+			t.y = maxf(t.y, 45)
+			c.head_for(t, 46, dt)
+			g.bot_fire = c.global_basis.z.angle_to(t - p) < 0.28 and p.distance_to(t) < 260
+		"land":
+			var at: Vector3 = s["at"]
+			var d := Vector2(at.x - p.x, at.z - p.z).length()
+			if c.way == "hover":
+				c.head_for(at + Vector3.UP * (40 if d > 60 else 0), clampf(d * 0.35, 0, 40), dt)
+				if d < 25:
+					c.lift = -1
+					c.throttle = -signf(c.speed) if absf(c.speed) > 1.5 else 0.0
+			elif c.flying and (absf(p.x - 655) > 30 or p.z > 250 or absf(c.heading) > 0.5) and p.y > 14:
+				var on := Vector3(655, 90, -820)
+				if absf(p.x - 655) < 160 and p.z < -560: on = Vector3(655, 80, p.z + 160)
+				c.head_for(on, 34 if on.distance_to(p) < 500 else 50, dt)
+			elif c.flying: c.head_for(Vector3(655, 0.0 if p.y < 8 else maxf(2, p.y - 14), p.z + 110), (15 if p.y < 9 else 24) if p.y < 30 else 30, dt)
+			if c.flying: c.lift = clampf((-0.16 - c.pitch) * 3, -0.9, 0) if c._low > 9 else 0.0
+			else: c.throttle = -1.0 if c.air_speed > 1 else 0.0
+
 func stop_out(_dt: float) -> void:
 	g.car.throttle = -signf(g.car.speed) * 1.0 if absf(g.car.speed) > 1 else 0.0
-	if absf(g.car.speed) < 2: g.use()
+	if absf(g.car.speed) < 2 and _n % 20 == 0: g.use()
 
 func walk(p: Vector3, run := false) -> void:
 	var to: Vector3 = Town.step(g.player.global_position, p) - g.player.global_position
@@ -146,7 +252,7 @@ func battle(s: Dictionary) -> void:
 	var best: Folk = null
 	for f: Variant in g.foes:
 		if is_instance_valid(f) and not f.dead and (best == null or f.global_position.distance_to(g.me()) < best.global_position.distance_to(g.me())): best = f
-	var arms: String = Missions.ALL[m].get("arms", "fists")
+	var arms: String = g.job.get("arms", "fists")
 	var at: Vector3
 	if best: at = best.global_position + Vector3.UP * 1.2
 	elif s["do"] == "wreck": at = g.prey.global_position + Vector3.UP * 0.9

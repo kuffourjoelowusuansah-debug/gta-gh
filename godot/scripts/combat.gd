@@ -23,7 +23,7 @@ static func fire(from: Vector3, dir: Vector3, gun: String, by: Folk, skip: Car, 
 	Folk.alarm(from, 38, 1, by)
 
 static func _one(from: Vector3, d: Vector3, dmg: float, by: Folk, skip: Car, trace: bool) -> void:
-	var far := 90.0
+	var far := 90.0 if not (skip is Craft) else 340.0
 	var q := PhysicsRayQueryParameters3D.create(from, from + d * far, 1 | 2)
 	if skip: q.exclude = [skip.get_rid()]
 	var hit := Town.space.intersect_ray(q) if Town.space else {}
@@ -43,15 +43,24 @@ static func _one(from: Vector3, d: Vector3, dmg: float, by: Folk, skip: Car, tra
 		if t > 0 and t < far:
 			far = t
 			me = true
+	var beast: Array = []
+	if is_instance_valid(Folk.game.wild):
+		beast = Folk.game.wild.aim_at(from, d, far)
+		if beast.size() and beast[1] and beast[0] > 0 and beast[0] < far:
+			far = beast[0]
+			got = null
+			me = false
+		else: beast = []
 	var at := from + d * far
 	if trace: Fx.tracer(from, at)
 	if me: Folk.game.hurt(dmg * 0.34, from)
+	elif beast.size(): Folk.game.wild.hurt(beast[1], dmg, d * 1.6, by == null)
 	elif got: got.hurt(dmg * (3.5 if head else 1.0), d * 1.6, at, by == null)
 	elif hit:
 		Fx.sparks(at, hit["normal"])
 		if hit["collider"] is Car:
 			var c: Car = hit["collider"]
-			c.damage(dmg * (0.1 if c == Folk.game.car and Folk.game.in_car else 0.2))
+			c.damage(dmg * (0.1 if c == Folk.game.car and Folk.game.in_car else (0.2 if not c is Craft else 0.42)))
 			if by == null and c.driver and c != Folk.game.car: Folk.game.traffic.scare(c)
 			if c == Folk.game.car and Folk.game.in_car: Folk.game.hurt(dmg * 0.11, from)
 

@@ -183,6 +183,7 @@ func _air(dt: float, used: bool) -> void:
 		var vy := sin(pitch) * air_speed - sink
 		if low < 12 and vy < -2.4 - low * 0.8 and lift > -0.5: vy = -2.4 - low * 0.8
 		if low < 2.0 and lift <= 0.05: vy = maxf(vy, -1.8)
+		if low < 3.5 and lift <= 0.05 and throttle <= 0 and (Town.sea < -50 or Town.land(global_position.x, global_position.z) > Town.sea): vy = minf(vy, -0.9)
 		linear_velocity = Basis(Vector3.UP, heading).z * air_speed * cos(pitch) + Vector3.UP * vy
 		if low < 0.22 and vy < 0.5:
 			if vy < -8.5:

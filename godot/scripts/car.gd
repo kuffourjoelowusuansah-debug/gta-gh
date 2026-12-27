@@ -11,6 +11,7 @@ const KINDS := {
 	"trotro": {"base": 3.28, "r": 0.38, "mass": 2100.0, "push": 2500.0, "power": 45000.0, "voice": "diesel", "seat": Vector3(0.45, 0.92, 0.95), "size": Vector3(2.08, 2.1, 5.3), "scale": 0.98},
 	"cruiser": {"base": 3.0, "r": 0.43, "mass": 1900.0, "push": 3100.0, "power": 62000.0, "voice": "diesel", "seat": Vector3(0.42, 0.66, 0.05), "size": Vector3(2.1, 1.7, 4.85), "scale": 0.96},
 	"interceptor": {"base": 2.92, "r": 0.34, "mass": 1500.0, "push": 3000.0, "power": 66000.0, "voice": "v8", "seat": Vector3(0.4, 0.43, 0.02), "size": Vector3(1.98, 1.4, 4.7), "scale": 0.94},
+	"rover": {"base": 1.25, "r": 0.36, "mass": 700.0, "push": 900.0, "power": 13000.0, "voice": "electric", "seat": Vector3(0.42, 0.72, 0.1), "size": Vector3(2.4, 1.2, 3.2), "scale": 1.0},
 	"okada": {"base": 1.66, "r": 0.30, "mass": 260.0, "push": 480.0, "power": 7800.0, "voice": "single", "seat": Vector3(0, 1.02, -0.36), "size": Vector3(0.6, 0.9, 2.1), "bike": true, "scale": 1.0},
 	"superbike": {"base": 1.58, "r": 0.31, "mass": 270.0, "push": 760.0, "power": 19000.0, "voice": "superbike", "seat": Vector3(0, 0.99, -0.34), "size": Vector3(0.6, 0.9, 2.0), "bike": true, "scale": 1.0},
 }

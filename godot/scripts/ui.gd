@@ -16,6 +16,9 @@ signal open_map
 signal flight_view
 signal flight_quick
 signal flight_skip
+signal launch(to: String)
+signal hop(to: String)
+signal job(k: int)
 
 var pad: Pad
 var settings := {"steering": 1.0, "volume": 1.0, "music": 1.0, "blood": 1.0, "fps": 0.0}
@@ -343,9 +346,9 @@ func map(at: Vector2, facing: float, route: PackedVector2Array, target: Vector2)
 	_map.at = at; _map.facing = facing; _map.route = route; _map.target = target
 	_map.queue_redraw()
 
-func speed(kmh: float, on: bool) -> void:
+func speed(kmh: float, on: bool, high := -1.0) -> void:
 	_speed.visible = on and not _talk.visible
-	_speed.text = "%d km/h" % absf(kmh)
+	_speed.text = "%d km/h" % absf(kmh) + ("   %d m up" % high if high > 2 else "")
 
 func clock(left: float) -> void:
 	_clock.visible = left >= 0
@@ -382,12 +385,11 @@ func _process(dt: float) -> void:
 			_talk.visible = false
 	elif not _lines.is_empty():
 		var l: Array = _lines.pop_front()
-		var pics := {"Kwame": "kwame", "Abena": "abena", "Kojo": "kojo", "Dr. Owusu": "owusu"}
 		_talk_name.text = l[0]
 		_talk_text.text = l[1]
-		_talk_pic.visible = pics.has(l[0])
-		if pics.has(l[0]):
-			_talk_pic.texture = load("res://ui/%s.webp" % pics[l[0]])
+		_talk_pic.visible = Cast.WHO.has(l[0])
+		if Cast.WHO.has(l[0]):
+			_talk_pic.texture = load(Cast.file(l[0]))
 		_talk.reset_size()
 		_talk.visible = true
 		_talk_left = 1.6 + String(l[1]).length() * 0.045
@@ -446,7 +448,8 @@ func title(done: Dictionary, next: int, cash: int, who: String, place := "Accra"
 	var c := VBoxContainer.new()
 	c.add_theme_constant_override("separation", -2)
 	var m: Dictionary = Missions.ALL[next] if next >= 0 else {}
-	c.add_child(Look.label(m.get("title", "The town is yours"), 34, true))
+	if next >= 0: c.add_child(Look.label("%d of %d, %s" % [next + 1, Missions.ALL.size(), Places.label(m.get("place", "accra"))], 17, false, Look.SAND))
+	c.add_child(Look.label(m.get("title", "The world is yours"), 34, true))
 	var l := Look.label(m.get("about", "Every mission is done. Play any of them again."), 18)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = 320
@@ -525,7 +528,7 @@ func _missions() -> void:
 	for i in Missions.ALL.size():
 		var m: Dictionary = Missions.ALL[i]
 		var open: bool = next < 0 or i <= next
-		_row(b, "%d. %s" % [i + 1, m["title"]] if open else "%d. Locked" % (i + 1), m["about"] if open else "Pass the one before it first", done.get(m["id"], "New" if open else ""), func() -> void: play.emit(i, 0), open)
+		_row(b, "%d. %s" % [i + 1, m["title"]] if open else "%d. Locked" % (i + 1), "%s. %s" % [Places.label(m.get("place", "accra")), m["about"]] if open else "Pass the one before it first", done.get(m["id"], "New" if open else ""), func() -> void: play.emit(i, 0), open)
 	_add_button(v, "Back", _title_again, true)
 
 func shop(goods: Array, cash: int) -> void:
@@ -553,7 +556,7 @@ func paused(on_job: bool) -> void:
 	_add_button(v, "Settings", func() -> void: _settings(again))
 	_add_button(v, "Main menu", func() -> void: to_title.emit())
 	if not pad.touch:
-		v.add_child(Look.label("W A S D to move and drive, Shift to run\nMouse to look, left button to punch or fire,\nright button to aim, wheel or Q to change weapon\nE to get in, out or talk, R to reload, K to kick\nSpace to drift, H for the horn", 16, false, Look.SAND))
+		v.add_child(Look.label("W A S D to move and drive, Shift to run\nMouse to look, left button to punch or fire,\nright button to aim, wheel or Q to change weapon\nE to get in, out or talk, R to reload, K to kick\nSpace to drift, H for the horn\nFlying: W for gas, Space up, Ctrl down", 16, false, Look.SAND))
 
 func failed(word: String, why: String) -> void:
 	show_hud(false)
@@ -850,7 +853,77 @@ func flying(from: String, to: String) -> void:
 
 func flight_share(k: float, quick: bool, inside: bool) -> void:
 	if _air == null: return
+	_air_quick.text = "Normal speed" if quick else "Faster"
+	if _air_map == null: return
 	_air_map.share = k
 	_air_map.queue_redraw()
-	_air_quick.text = "Normal speed" if quick else "Faster"
 	_air_view.text = "Look outside" if inside else "Window seat"
+
+# ------------------------------------------------------------ rockets, your own plane, small jobs
+func _words(v: Control, t: String) -> void:
+	var l := Look.label(t, 20, false, Look.SAND)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 340
+	v.add_child(l)
+
+func launches(l: Array, cash: int) -> void:
+	show_hud(false)
+	var v := _side(true)
+	_heading(v, "Rocket flights", 50)
+	_words(v, "You have ₵%d" % cash)
+	var b := _scroll(v, 380)
+	for e: Array in l:
+		_row(b, Places.label(e[0]) if e[0] != "newyork" else "Back to Earth", {"station": "400 km up, round the world in 92 minutes", "moon": "384,000 km away", "newyork": "Landing in New York"}[e[0]], "₵%d" % e[1] if e[1] else "Free", func() -> void: launch.emit(e[0]), cash >= e[1])
+	_add_button(v, "Stay here", func() -> void: resume.emit(), true)
+
+func where_to(from: String) -> void:
+	show_hud(false)
+	var v := _side(true)
+	_heading(v, "Where to?", 50)
+	_words(v, "You are leaving %s." % Places.label(from))
+	var b := _scroll(v, 380)
+	for k: String in Places.ORDER:
+		if k != from: _row(b, Places.label(k), "%s km" % _thousands(int(Places.distance(from, k))), "Go", func() -> void: hop.emit(k))
+	_add_button(v, "Turn round", func() -> void: resume.emit(), true)
+
+func work(l: Array) -> void:
+	show_hud(false)
+	var v := _side(true)
+	_heading(v, "Small jobs", 50)
+	_words(v, "Do them as often as you like.")
+	var b := _scroll(v, 380)
+	for i in l.size(): _row(b, l[i]["title"], l[i]["about"], "₵%d" % l[i]["pay"], func() -> void: job.emit(i))
+	_add_button(v, "Not now", func() -> void: resume.emit(), true)
+
+## On board a rocket.
+func voyage(to: String) -> void:
+	if _air: _air.queue_free()
+	_air = null
+	_air_map = null
+	if to == "": return
+	_air = Control.new()
+	_air.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_air)
+	_root.move_child(_air, 1)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Look.board(Color("2c6fa8"), 12, 16, Color.WHITE))
+	p.position = Vector2(46, 28)
+	_air.add_child(p)
+	p.add_child(Look.label("Back to Earth" if to == "newyork" else "To the " + Places.label(to).trim_prefix("The ").trim_prefix("the "), 34, true))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	h.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	h.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	h.offset_right = -46
+	h.offset_bottom = -28
+	_air.add_child(h)
+	_air_view = null
+	_air_quick = _add_button(h, "Faster", func() -> void: flight_quick.emit())
+	var skip := _add_button(h, "Skip", func() -> void: flight_skip.emit())
+	for b: Button in [_air_quick, skip]:
+		b.custom_minimum_size = Vector2(150, 68)
+		b.add_theme_font_size_override("font_size", 30)
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.add_theme_stylebox_override("normal", Look.board(Color(Look.NIGHT, 0.88), 12, 20))
