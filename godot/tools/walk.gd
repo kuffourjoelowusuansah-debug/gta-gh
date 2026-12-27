@@ -45,10 +45,10 @@ func _ready() -> void:
 	ok("in by the front door to the desk", await go([Vector2(538, 0), Vector2(553, 0)]))
 	ok("the desk offers flights: " + g.ui.pad.use_text, g.ui.pad.use_text == "Book a flight")
 	for s: float in [1.0, -1.0]:
-		ok("out by the gate and to the plane, z %d" % (72 * s), await go([Vector2(553, 8 * s), Vector2(566, 8 * s), Vector2(572, 10 * s), Vector2(579, 62 * s)]))
-		ok("up the stairs", await go([Vector2(579, 69.2 * s)]) and g.player.global_position.y > 2.6)
+		ok("out by the gate and to the plane, z %d" % (72 * s), await go([Vector2(553, 8 * s), Vector2(566, 8 * s), Vector2(572, 10 * s), Vector2(579, 60 * s)]))
+		ok("up the stairs", await go([Vector2(579, 68.9 * s)]) and g.player.global_position.y > 2.6)
 		await wait(0.2); ok("height %.1f, button: %s" % [g.player.global_position.y, g.ui.pad.use_text], g.ui.pad.use_text == "Board")
-		ok("down and back inside over the kerb", await go([Vector2(579, 62 * s), Vector2(572, 10 * s), Vector2(566, 8 * s), Vector2(553, 8 * s), Vector2(553, 0)]))
+		ok("down and back inside over the kerb", await go([Vector2(579, 60 * s), Vector2(572, 10 * s), Vector2(566, 8 * s), Vector2(553, 8 * s), Vector2(553, 0)]))
 	ok("under the wing and round the plane", await go([Vector2(553, 8), Vector2(568, 8), Vector2(584, 56), Vector2(613, 72), Vector2(584, 88), Vector2(566, 88)]))
 	ok("into the hangar", await go([Vector2(588, 100), Vector2(620, 130), Vector2(620, 170), Vector2(585, 170)]))
 	ok("to the light plane", await go([Vector2(620, 170), Vector2(620, 143), Vector2(590, 143.2)]))

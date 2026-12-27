@@ -51,7 +51,7 @@ func jet(t: Transform3D, side: float) -> void:
 	var j: Node3D = (load("res://air/jet.scn") as PackedScene).instantiate()
 	j.transform = t
 	b.add(b.town, j)
-	b.block_solid(v(4.4, 4.4, 34), t * Transform3D(Basis(), v(0, 4.6, 0)))
+	b.block_solid(v(5.7, 4.6, 34), t * Transform3D(Basis(), v(0, 5.2, 0)))
 	b.block_solid(v(32, 0.8, 5), t * Transform3D(Basis(), v(0, 3.6, -1)))
 	for p: Vector3 in [v(0, 0, 12), v(-3, 0, -2), v(3, 0, -2)]: b.post(t * p, 0.7, 3)
 	# stairs up to the front door, on the side of the hall
@@ -59,16 +59,23 @@ func jet(t: Transform3D, side: float) -> void:
 	var n := 12
 	for i in n:
 		var top := 3.36 * (i + 1) / n
-		var out := 2.25 + (n - 1 - i) * 0.3 + (0.0 if i < n - 1 else -0.25)
-		var lo := minf(side * out, side * (2.25 + (n - i) * 0.3))
-		var hi := maxf(side * out, side * (2.25 + (n - i) * 0.3))
-		b.box("metal", v(lo, 0.0, 10.4), v(hi, top, 11.8), col("c9cdcc"), "b")
-		b.block_solid(v(hi - lo, top, 1.4), t * Transform3D(Basis(), v((lo + hi) * 0.5, top * 0.5, 11.1)))
+		var near := 3.75 + (n - 2 - i) * 0.3 if i < n - 1 else 2.3        # the last one is a landing
+		var far := 3.75 + (n - 1 - i) * 0.3
+		b.box("metal", v(minf(side * near, side * far), 0.0, 10.4), v(maxf(side * near, side * far), top, 11.8), col("c9cdcc"), "b")
+		b.block_solid(v(far - near, top, 1.4), t * Transform3D(Basis(), v(side * (near + far) * 0.5, top * 0.5, 11.1)))
 	for z: float in [10.36, 11.84]:
-		b.rod("metal", v(side * 5.8, 1.15, z), v(side * 2.3, 4.4, z), 0.04, col("f5c518"))
-		for i in 5: b.rod("metal", v(side * (5.8 - i * 0.875), 0.12 + i * 0.8, z), v(side * (5.8 - i * 0.875), 1.15 + i * 0.812, z), 0.03, col("d8d6ce"))
-		b.rod("metal", v(side * 5.8, 0.1, z), v(side * 2.3, 3.3, z), 0.09, col("2f5f8c"))
-	b.box("paint", v(minf(side * 2.02, side * 2.26), 3.36, 10.55), v(maxf(side * 2.02, side * 2.26), 5.25, 11.65), col("22343c"), "")
+		b.rod("metal", v(side * 7.05, 1.15, z), v(side * 3.75, 4.4, z), 0.04, col("f5c518"))
+		b.rod("metal", v(side * 3.75, 4.4, z), v(side * 2.95, 4.4, z), 0.04, col("f5c518"))
+		for i in 5: b.rod("metal", v(side * (7.05 - i * 0.825), 0.12 + i * 0.8, z), v(side * (7.05 - i * 0.825), 1.15 + i * 0.812, z), 0.03, col("d8d6ce"))
+		b.rod("metal", v(side * 7.05, 0.1, z), v(side * 3.75, 3.3, z), 0.09, col("2f5f8c"))
+	var skin := [[3.4, 2.43], [3.8, 2.65], [4.2, 2.8], [4.6, 2.88], [5.0, 2.91], [5.3, 2.89]]      # how wide the plane is there
+	for i in skin.size() - 1:
+		for e: Array in [[10.5, 11.7, 0.03, "8f9a9d"], [10.6, 11.6, 0.045, "17232a"]]:
+			var x0: float = side * (skin[i][1] + e[2]); var x1: float = side * (skin[i + 1][1] + e[2])
+			var a := v(x0, skin[i][0], e[0]); var c := v(x0, skin[i][0], e[1])
+			var d := v(x1, skin[i + 1][0], e[1]); var f := v(x1, skin[i + 1][0], e[0])
+			if side < 0: b.quad("paint", a, c, d, f, col(e[3]))
+			else: b.quad("paint", c, a, f, d, col(e[3]))
 	b.xf = Transform3D.IDENTITY
 	b.finish("Stairs%d" % int(t.origin.z), null, 260)
 
