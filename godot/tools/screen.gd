@@ -213,3 +213,12 @@ func shells() -> void:
 	print("picture shells ", n, " surfaces ", surf, " materials ", seen.size(), " ", shad)
 	for mt: Material in seen.keys().slice(0, 3):
 		if mt is ShaderMaterial: print("picture ", mt.shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return "%s=%s" % [u["name"], str(mt.get_shader_parameter(u["name"])).left(40)]))
+func beasts() -> void:
+	RenderingServer.render_loop_enabled = false
+	var n := 0
+	for k: String in g.wild._by:
+		for b: Variant in g.wild._by[k]:
+			var a := n * 0.22 - 0.8
+			b.at = g.me() + (g.frame.basis * Vector3(sin(a), 0, cos(a)) * (9 if n % 2 else 27)) ; n += 1
+			b.at.y = Town.land(b.at.x, b.at.z)
+	g._yaw = g.frame.basis.get_euler().y + PI; await secs(0.4); await shot("beasts")
