@@ -430,7 +430,7 @@ func _gun(me: Vector3, l: float, dt: float) -> bool:
 		_shot = g["gap"] * 1.2 if _burst > 0 else randf_range(0.8, 1.7)
 		body.hands.kick = g["kick"]
 		var from := body.muzzle()
-		Combat.fire(from, (chest - from).normalized(), weapon, self, null, 0.028 + l * 0.0011 + (0.03 if game.moving() else 0.0) + (0.045 if game.in_car else 0.0))
+		Combat.fire(from, (chest - from).normalized(), weapon, self, null, 0.028 + l * 0.0011 + (0.03 if game.moving() else 0.0) + (0.045 if game.in_car else 0.0) + (0.02 * game.mercy() if role == "cop" else 0.0))
 	return true
 
 ## Police: only chase what they can see, else search the last place.

@@ -26,7 +26,7 @@ func _ready() -> void:
 	m = int(a[0]) if a.size() > 0 and a[0] != "roam" else (-1 if a.size() > 0 else 0)
 	if a.size() > 1 and a[1] != "-": pics = a[1]
 	if a.size() > 2: most = float(a[2])
-	seed(7 + m)
+	seed(7 + m + (int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 0))
 	g = load("res://scenes/main.tscn").instantiate()
 	g.bot = true
 	add_child(g)

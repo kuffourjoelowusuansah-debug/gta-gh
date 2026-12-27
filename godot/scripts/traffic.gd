@@ -69,11 +69,11 @@ func keep(count: int, cam: Camera3D) -> void:
 	for t: Trip in trips.duplicate():
 		var d := Vector2(t.car.global_position.x - me.x, t.car.global_position.z - me.z).length()
 		if t.alone or t.car == game.car: continue
-		if d > 330 or d > 210 and not cam.is_position_in_frustum(t.car.global_position):
+		if d > 360 or d > 290 and not cam.is_position_in_frustum(t.car.global_position):
 			drop(t.car)
 			t.car.queue_free()
 	if trips.size() >= count: return
-	for l: Array in _legs(70, 230):
+	for l: Array in _legs(70, 280):
 		var p := Town.lane(l[0], l[1], true, true)
 		var at := Vector3(p.x, 1, p.y)
 		if at.distance_to(me) < 60 or at.distance_to(me) < 150 and cam.is_position_in_frustum(at) and Town.clear(cam.global_position, at): continue
@@ -218,8 +218,11 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 		want = minf(want, 4.6 + left * 0.45)
 		if left < 11:
 			var held: Array = _busy.get(t.b, [])
-			if held.is_empty() or t.scared > 0: _busy[t.b] = [t, 0.0]
-			elif held[0] != t: want = minf(want, maxf(0, (left - 1.5) * 0.7))
+			var ahead: Array = c.get_meta("room", [26.0, null])
+			var second: bool = is_instance_valid(ahead[1]) and ahead[1] is Car and float(ahead[0]) < left        # only the first in the queue may take the crossing
+			if second and not held.is_empty() and held[0] == t: _busy.erase(t.b)
+			if held.is_empty() and not second or t.scared > 0: _busy[t.b] = [t, 0.0]
+			elif held.is_empty() or held[0] != t: want = minf(want, maxf(0, (left - 1.5) * 0.7))
 	else: want = minf(want, 5.2)
 	# whatever is ahead
 	if (_n + c.get_instance_id()) % 3 == 0 or t.v < 0.5:
@@ -233,7 +236,7 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 			t.hoot = randf_range(3, 7)
 			Sound.at("horn-1", c.global_position, -8, randf_range(0.9, 1.15))
 		var still: bool = r[1] is Car and trip_of(r[1]) == null
-		if t.wait > (4.0 if still else 14.0) and float(room(c, 20.0, 3.1 if not Town.left else -3.1)[0]) > 12: t.pass_left = 3.2
+		if t.wait > (4.0 if still else 14.0) and (still or left > 40) and float(room(c, 20.0, 3.1 if not Town.left else -3.1)[0]) > 12: t.pass_left = 3.2
 	else: t.wait = maxf(0, t.wait - dt * 0.5)
 	if t.pass_left > 0:
 		t.pass_left -= dt

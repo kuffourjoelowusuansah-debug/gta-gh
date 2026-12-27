@@ -566,7 +566,7 @@ func _set_step(n: int) -> void:
 			world.add_child(doctor)
 		"fight": _bring(s)
 		"take":
-			item_at = _by_car(s["at"]) if s.has("near_car") else s["at"]
+			item_at = _by_car(s["at"], 0 if not is_instance_valid(prey) or prey.to_local(me()).x > 0 else 1) if s.has("near_car") else s["at"]
 			item = _make_item(s["item"])
 			world.add_child(item)
 			item.global_position = item_at + Vector3.UP * (Town.height(item_at.x, item_at.z) + 0.02)
@@ -681,8 +681,14 @@ func _crash(f: float, _other: Node, which: Car) -> void:
 		if passenger and not ui.talking():
 			ui.say([["Dr. Owusu", ["Careful!", "I would like to arrive in one piece.", "My notes are on the floor now."][dents % 3]]])
 
+## How often this very part went wrong: each time it gets a little gentler.
+func mercy() -> int: return mini(_tries, 4) if mission >= 0 and _hard == Vector2i(mission, step) else 0
+
 func fail(why: String, word := "Mission failed") -> void:
 	if state != "play" or _over: return
+	if mission >= 0:
+		_tries = _tries + 1 if _hard == Vector2i(mission, step) else 1
+		_hard = Vector2i(mission, step)
 	_over = true
 	_run += 1
 	var it := _run
@@ -878,8 +884,8 @@ func _physics_process(dt: float) -> void:
 	var off := (3.4 if race else 3.8) if absf(c.x) < 1 and axis.x == 0 else 1.6
 	var lane := c + Vector2(-axis.y, axis.x) * off
 	var aim := lane - axis * maxf(0, (lane - here).dot(axis) - 13)
-	var want := 19.5 if race else 17.0
-	if race: want = clampf(want + (_left_of(prey_leg, prey.global_position) - _left_of(leg, me())) * 0.07, 12.5, 24.0)
+	var want := 18.8 - mercy() * 0.7 if race else 17.0
+	if race: want = clampf(want + (_left_of(prey_leg, prey.global_position) - _left_of(leg, me())) * (0.07 + 0.04 * mercy()), 12.0 - 1.5 * mercy(), 23.0 - mercy())
 	elif prey.global_position.distance_to(me()) > 55: want = 11.5
 	want = minf(want, 8.0 + maxf(0, d - 14) * 0.45)
 	var r := traffic.room(prey, 24.0)
@@ -891,7 +897,7 @@ func _physics_process(dt: float) -> void:
 
 func _chase(dt: float) -> void:
 	var far := prey.global_position.distance_to(me())
-	if in_car and far < 5.6 and car.throttle > 0.4 and prey.driver: prey.hp -= 3.5 * dt      # leaning on it wears it down as well
+	if in_car and far < 7.5 and car.throttle > 0.2 and prey.driver: prey.hp -= 3.5 * dt      # leaning on it wears it down as well
 	_far = _far + dt if far > 120 else 0.0
 	if _far > 6: fail("They got away with the lens.")
 	ui.boss("Their car", clampf((prey.hp - 40) / 60.0, 0, 1))
@@ -1367,6 +1373,9 @@ func _key(a: Key, b: Key) -> float:
 	return 1.0 if Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b) else 0.0
 
 var _tidy := 0.0
+var _more_cars := 0.0
+var _tries := 0
+var _hard := Vector2i(-1, -1)
 var _warned := false
 
 func _process(dt: float) -> void:
@@ -1388,6 +1397,10 @@ func _process(dt: float) -> void:
 		_hurt -= dt
 		if hp > 0 and _hurt < 0 and hp < 60: hp = minf(60, hp + 5 * dt)
 		if mission < 0: _music("chase" if police.stars >= 2 else "theme")
+		_more_cars -= dt
+		if _more_cars < 0:                     # one at a time, so nothing stutters
+			_more_cars = 0.6 if mission < 0 else 6.0
+			traffic.keep(CARS if mission < 0 else CARS - 2, cam)
 		_tidy -= dt
 		if _tidy < 0:
 			_tidy = 6
@@ -1408,7 +1421,6 @@ func _clean_up() -> void:
 	for c: Car in Car.all.duplicate():
 		if c == car or c == prey or _scenery.has(c) or c.driver or police.units.has(c) or traffic.trip_of(c): continue
 		if c.global_position.distance_to(me()) > 70 and not cam.is_position_in_frustum(c.global_position): c.queue_free()
-	traffic.keep(CARS, cam)
 
 ## A car that hits you on foot.
 func _run_down() -> void:
