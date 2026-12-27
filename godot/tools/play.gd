@@ -54,6 +54,7 @@ func _physics_process(dt: float) -> void:
 		say("step %d %s hp %.0f used %.0f dents %d stars %d" % [g.step, g.now().get("do", ""), g.hp, g.used, g.dents, g.police.stars])
 		_last = g.step
 		if pics != "": get_tree().create_timer(3.0).timeout.connect(func() -> void: shot("s%d" % g.step))
+	if _n % 3000 == 0 and g.state != "play": say("  .. %s, place %s, busy %s, flight %s, wide %s, talking %s, paused %s" % [g.state, Town.id, g.busy, [g.flight.get("phase"), g.flight.ready_below, g.wide.has(g.wide.here) if is_instance_valid(g.wide) and g.wide.here else "nohere", g.wide.heroes if is_instance_valid(g.wide) else ""] if is_instance_valid(g.flight) else "none", is_instance_valid(g.wide), g.ui.talking(), get_tree().paused])
 	if _n % 1500 == 0 and g.state == "play":
 		say("  .. at %s in_car %s busy %s target %s hp %.0f stars %d seen %s foes %d" % [g.me().snapped(Vector3.ONE), g.in_car, g.busy, g.target(), g.hp, g.police.stars, g.police.seen, g.foes.filter(func(f: Variant) -> bool: return is_instance_valid(f) and not f.dead).size()])
 	if g.state == "end" and not g._ended or _t > most:
@@ -234,13 +235,14 @@ func stop_out(_dt: float) -> void:
 	g.car.throttle = -signf(g.car.speed) * 1.0 if absf(g.car.speed) > 1 else 0.0
 	if absf(g.car.speed) < 2 and _n % 20 == 0: g.use()
 
+var _tried := 0
 func walk(p: Vector3, run := false) -> void:
 	var to: Vector3 = Town.step(g.player.global_position, p) - g.player.global_position
 	to.y = 0
 	g.player.running = run
-	if g.player.velocity.length() < 0.5: _blocked += 1
+	if Vector2(g.player.velocity.x, g.player.velocity.z).length() < 0.5: _blocked += 1
 	elif _side <= 0: _blocked = 0
-	if _blocked > 25: _side = 40; _blocked = 0; _way = -_way
+	if _blocked > 25: _side = 40 + 25 * _tried; _blocked = 0; _way = -_way; _tried = (_tried + 1) % 5
 	if _side > 0:
 		_side -= 1
 		to = to.rotated(Vector3.UP, _way * 1.3)

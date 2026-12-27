@@ -128,7 +128,7 @@ func _dist(k: Vector3i, wx: float, wz: float, high: float) -> float:
 	var dx := maxf(absf(Earth.dx((k.y + 0.5) * s - wx)) - s * 0.5, 0)
 	var dz := maxf(absf((k.z + 0.5) * s - wz) - s * 0.5, 0)
 	var p: Piece = pieces.get(k)
-	var dy := maxf(high - (p.top if p and p.made else 40.0), 0) * 0.8
+	var dy := maxf(high - (p.top if p and p.made and p.top > -900 else 40.0), 0) * 0.8
 	return Vector3(dx, dy, dz).length()
 
 ## Shows a piece, or its four quarters once all of them are there. Returns whether something is shown.
