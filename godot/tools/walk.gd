@@ -50,7 +50,7 @@ func _ready() -> void:
 		await wait(0.2); ok("height %.1f, button: %s" % [g.player.global_position.y, g.ui.pad.use_text], g.ui.pad.use_text == "Board")
 		ok("down and back inside over the kerb", await go([Vector2(579, 60 * s), Vector2(572, 10 * s), Vector2(566, 8 * s), Vector2(553, 8 * s), Vector2(553, 0)]))
 	ok("under the wing and round the plane", await go([Vector2(553, 8), Vector2(568, 8), Vector2(584, 56), Vector2(613, 72), Vector2(584, 88), Vector2(566, 88)]))
-	ok("into the hangar", await go([Vector2(588, 100), Vector2(620, 130), Vector2(620, 170), Vector2(585, 170)]))
+	ok("into the hangar", await go([Vector2(588, 100), Vector2(632, 125), Vector2(632, 170), Vector2(585, 170)]))
 	ok("to the light plane", await go([Vector2(620, 170), Vector2(620, 143), Vector2(590, 143.2)]))
 	await wait(0.2); print("      button: ", g.ui.pad.use_text)
 	g.player.jump(); var y: float = g.player.global_position.y; var top := 0.0
