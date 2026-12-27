@@ -200,13 +200,15 @@ func earth(a: Array) -> void:
 			g.car.throttle = -1; g.car.steer = signf(turn)
 		else:
 			g.car.steer = clampf(-turn * 2.2, -1, 1)
-			g.car.throttle = 1.0 if g.car.speed < (24.0 if absf(turn) < 0.25 else 9.0) else (0.0 if g.car.speed < 28 else -0.5)
+			g.car.throttle = 1.0 if g.car.speed < minf(24.0 if absf(turn) < 0.25 else 9.0, maxf(1.5, float(g.traffic.room(g.car, 40.0)[0]) * 0.8 - 1.0)) else -0.4
 		await wait(0.1); t += 0.1
 		stuck = stuck + 0.1 if absf(g.car.speed) < 1.0 else 0.0
+		if not g.in_car: break
 		if stuck > 2.5: back = 1.6; stuck = 0
 		var low: float = Town.height(g.me().x, g.me().z) - g.me().y
 		if Town.water(g.me().x, g.me().z) > g.me().y - 0.6: print('    wet at ', g.me(), ' land ', Town.land(g.me().x, g.me().z), ' road ', Town.height(g.me().x, g.me().z), ' water ', Town.water(g.me().x, g.me().z))
 		if int(t * 10) % 10 == 0 and t < 12: print('    t%d hp %.0f car %.0f v %.0f at %s on road %s busy %s over %s' % [t, g.hp, g.car.hp, g.car.speed, g.me().round(), Town.on_road(g.me()), g.busy, g._over])
+		if stuck > 1.9 and stuck < 2.05: print('    stuck %.0f s at %s look %s target %s turn %.2f cars %s' % [t, g.me(), q, g.target(), turn, Car.all.filter(func(o: Car) -> bool: return o != g.car and o.global_position.distance_to(g.me()) < 9).map(func(o: Car) -> String: return '%s %s driver %s v %.1f' % [o.kind, o.global_position.round(), o.driver, o.speed])])
 		if low > worst:
 			worst = low
 		if Town.id != was:
@@ -215,7 +217,7 @@ func earth(a: Array) -> void:
 			print("    %.0f s: now at %s, %.1f km from its middle, %.1f over the ground, %d cars" % [t, was, Vector2(w.x, w.z).length() / 1000, w.y - Town.height(w.x, w.z), Car.all.size()])
 			await shot("over_" + was)
 		if int(t * 10) % 300 == 0: await shot("road%d" % int(t))
-	print("    up %s speed %.1f at %s, near %s" % [g.car.global_basis.y, g.car.speed, g.car.global_position, Folk.all.filter(func(w: Folk) -> bool: return w.global_position.distance_to(g.me()) < 5).map(func(w: Folk) -> String: return w.role + " " + w.doing)])
+	if g.car: print("    up %s speed %.1f at %s, near %s" % [g.car.global_basis.y, g.car.speed, g.car.global_position, Folk.all.filter(func(w: Folk) -> bool: return w.global_position.distance_to(g.me()) < 5).map(func(w: Folk) -> String: return w.role + " " + w.doing)])
 	print("    in car %s, state %s, gps %s, car %s" % [g.in_car, g.state, g.gps.keys(), g.car.hp if is_instance_valid(g.car) else -1.0])
 	ok("drove to %s in %.0f s (at %s, %.0f m from its middle, never deeper than %.1f, hp %.0f)" % [next.name, t, Town.id, Vector2(g.me().x, g.me().z).length(), worst, g.hp], g.gps.is_empty() and Town.id == next.id)
 	await shot("there")
@@ -340,4 +342,28 @@ func gates(a: Array) -> void:
 	var t: Earth.Town1 = Earth.by_id[a[0]]
 	for q: Array in t.gates:
 		var w := Earth.way(q[1])
-		for s: Array in Wide.spots_of(q[1]): print("    ", Earth.towns[w.a].id, " - ", Earth.towns[w.b].id, " ", s)
+		for s: Dictionary in Wide.spots_of(q[1]): if s["what"] == "border": print("    border %s x %.0f z %.0f d %s" % [s["text"], Earth.dx(s["x"] - t.x), s["z"] - t.z, s["d"]])
+
+## prof town x z x2 z2 n : heights along a line, and what a ray down hits.
+func prof(a: Array) -> void:
+	if a[0] != Town.id:
+		g._taxi(a[0]); await wait(0.6); await ready_again()
+	var p := Vector3(float(a[1]), 0, float(a[2])); var q := Vector3(float(a[3]), 0, float(a[4]))
+	g.wide.mark.position = p; g.wide.land.focus = g.wide.mark
+	await wait(3)
+	for i in int(a[5]) + 1:
+		var o := p.lerp(q, float(i) / float(a[5]))
+		var h := g.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o + Vector3.UP * 60, o + Vector3.DOWN * 60, 1))
+		print("    (%.0f, %.0f) land %.2f height %.2f water %.2f lie %.2f ray %s %s" % [o.x, o.z, Town.land(o.x, o.z), Town.height(o.x, o.z), Town.water(o.x, o.z), g.wide.land.height(o.x, o.z), h["position"].y if h else "none", h["collider"].get_parent().name if h else ""])
+
+## feel town x y z : what stands round a place, by rays in all directions.
+func feel(a: Array) -> void:
+	if a[0] != Town.id:
+		g._taxi(a[0]); await wait(0.6); await ready_again()
+	var o := Vector3(float(a[1]), float(a[2]), float(a[3]))
+	g.wide.mark.position = o; g.wide.land.focus = g.wide.mark
+	await wait(4)
+	for y in [0.3, 0.8, 1.6]:
+		for i in 16:
+			var h := g.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o + Vector3.UP * y, o + Vector3.UP * y + Vector3(cos(i * TAU / 16), 0, sin(i * TAU / 16)) * 8, 7))
+			if h: print("    y %.1f to %s: %.1f m %s %s" % [y, Vector2(cos(i * TAU / 16), sin(i * TAU / 16)), h["position"].distance_to(o + Vector3.UP * y), h["collider"].get_path(), h["normal"]])

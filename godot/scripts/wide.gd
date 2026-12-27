@@ -222,6 +222,10 @@ func tend(x: float, z: float) -> void:
 			h["node"] = h["got"]
 			h.erase("got")
 			_put(h["node"], Earth.towns[n])
+			var wet: MeshInstance3D = h["node"].find_child("Water", true, false)
+			if wet and wet.mesh is PlaneMesh:            # up to the edge, where the water of the wide Earth begins
+				wet.mesh.size = Vector2(1600.5, 1408.5)
+				wet.position.y -= 0.03
 			add_child(h["node"])
 			_home(n)
 			return
@@ -344,9 +348,11 @@ static func spots_of(n: int) -> Array:
 		put.call(long - 60.0, -r, 7.2, "way", {"text": km.call(ta), "on": -1.0})
 	if ta.land != tb.land:
 		var was := ta.land
+		var from := -3000.0
 		for i in m:
 			var l := Earth.land_at(w.x[i] * 0.1, w.z[i] * 0.1)
-			if l >= 0 and l != was and run[i] > 80 and run[i] < long - 80:
+			if l >= 0 and l != was and run[i] > 80 and run[i] < long - 80 and run[i] - from > 1500:              # a road that runs along a border has one post, not ten
+				from = run[i]
 				put.call(run[i], r, 7.6, "border", {"text": Earth.lands[l][0], "on": 1.0})
 				put.call(run[i], -r, 7.6, "border", {"text": Earth.lands[was][0], "on": -1.0})
 				was = l
@@ -399,7 +405,9 @@ func _make(e: Dictionary) -> Node3D:
 		for q: Vector3 in [Vector3(-h.x, 0, 0), Vector3(h.x, 0, 0), Vector3(-h.x, 0, -h.y), Vector3(h.x, 0, -h.y), Vector3(0, 0, -h.y * 0.5)]:
 			var p := at + b * q
 			var g := land.height(p.x, p.z)
-			if land.water(p.x, p.z) > g - 0.5: return null
+			if land.water(p.x, p.z) > g - 0.5:
+				n.free()
+				return null
 			lo = minf(lo, g)
 			hi = maxf(hi, g)
 		if hi - lo > 1.7 or absf(hi - at.y) > 1.6: 
@@ -410,8 +418,8 @@ func _make(e: Dictionary) -> Node3D:
 	else:
 		y = land.height(at.x, at.z)
 		_board(n, e)
-	add_child(n)
 	n.position = Vector3(at.x, y, at.z)
+	add_child(n)
 	n.set_meta("x", e["x"]); n.set_meta("z", e["z"]); n.set_meta("y", y + Earth.oy)
 	n.reset_physics_interpolation()
 	return n

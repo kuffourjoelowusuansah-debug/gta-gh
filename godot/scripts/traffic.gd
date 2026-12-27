@@ -12,6 +12,8 @@ class Trip:
 	var s := 0.0
 	var v := 0.0
 	var wait := 0.0
+	var knot := 0.0          # how long it has stood wedged beside you
+	var away := 0.0          # backing off to let you out
 	var shift := 0.0
 	var pass_left := 0.0
 	var scared := 0.0
@@ -252,6 +254,26 @@ func _physics_process(dt: float) -> void:
 		if c.driver: c.driver.visible = game.cam == null or game.cam.global_position.distance_squared_to(c.global_position) < 2500
 		_drive(t, dt, near)
 
+## A driver who stands nose to nose with you backs off; when nothing helps, the two slip past each other.
+func _give(t: Trip, dt: float, near: bool) -> bool:
+	var c := t.car
+	var mine: Car = game.car if game.in_car else null
+	if t.away > 0:
+		t.away -= dt
+		c.handbrake = false
+		c.throttle = -0.7
+		c.steer = 0.0
+		return true
+	var held := near and mine != null and absf(c.speed) < 0.6 and absf(mine.speed) < 1.5 and mine.global_position.distance_to(c.global_position) < 7.0
+	if held: t.knot += dt
+	elif t.knot > 0:
+		t.knot = maxf(0, t.knot - dt * 0.4)
+		if t.knot == 0 and mine and c.get_collision_exceptions().has(mine) and mine.global_position.distance_to(c.global_position) > 7.0: c.remove_collision_exception_with(mine)
+	if t.knot > 14:
+		if not c.get_collision_exceptions().has(mine): c.add_collision_exception_with(mine)
+	elif held and int(t.knot / 4.0) != int((t.knot - dt) / 4.0): t.away = 1.4
+	return t.away > 0
+
 func _drive(t: Trip, dt: float, near: bool) -> void:
 	var c := t.car
 	t.scared -= dt
@@ -302,6 +324,7 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 			var was := c.global_basis.z
 			_put(t)
 			c._angle = clampf(was.signed_angle_to(c.global_basis.z, Vector3.UP) / maxf(t.v * dt, 0.001) * -c.base, -0.5, 0.5)
+	elif _give(t, dt, near): pass
 	else:
 		var look := t.way.sample_baked(minf(t.s + 4.5 + t.v * 0.35, t.way.get_baked_length()), true)
 		var d := (look - here).normalized()

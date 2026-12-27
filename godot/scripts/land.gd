@@ -296,8 +296,8 @@ func _make(p: Piece) -> void:
 	p.top = -1e9
 	p.low = 1e9
 	for k in many:
-		info[k] = Vector3(fd[k], fl[k], ft[k])
 		var h := p.heights[k]
+		info[k] = Vector3(maxf(fd[k], (h - fl[k] - 4.0) * 9.0) if fd[k] < 100 else fd[k], fl[k], ft[k])      # high above the water is not a beach
 		if h > -900:
 			p.top = maxf(p.top, h)
 			p.low = minf(p.low, h)

@@ -70,7 +70,7 @@ void fragment() {
 	vec3 ax = abs(wn);
 	vec3 r = (texture(rock, wp.zy / 12.0).rgb * ax.x + texture(rock, wp.xy / 12.0).rgb * ax.z + texture(rock, p / 12.0).rgb * ax.y) / (ax.x + ax.y + ax.z);
 	float bands = 0.85 + 0.3 * texture(noise, vec2(wp.y / 34.0, 0.3 + mid.b * 0.04)).g;
-	c = mix(c, r * mix(vec3(1.0), tint / max(dot(tint, vec3(0.34)), 0.03), 0.7) * bands, steep);
+	c = mix(c, r * mix(vec3(1.0), tint / max(dot(tint, vec3(0.34)), 0.03), mix(0.18, 0.7, smoothstep(0.1, 0.5, UV.x))) * bands * mix(0.62, 1.0, smoothstep(0.1, 0.5, UV.x)), steep);
 	float snow = smoothstep(0.42, 0.62, UV.y + grain * 0.5 - steep * 0.45);
 	c = mix(c, vec3(0.60, 0.65, 0.72) * (0.9 + mid.g * 0.15), snow);
 	ALBEDO = c;
