@@ -1,0 +1,64 @@
+# Builds the Godot game as an iPhone app on one of GitHub's Macs.
+# The app is not signed: a tool such as Sideloadly signs it with your own Apple ID when you install it.
+name: iPhone app
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/charming-goodall-relxu9, main]
+    paths: ['.github/workflows/iphone.yml']
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      GODOT: 4.7.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot
+        run: |
+          mkdir -p "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g"
+          U=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          curl -sSfL -o g.zip "$U/Godot_v$GODOT-stable_macos.universal.zip" &
+          curl -sSfL -o t.tpz "$U/Godot_v$GODOT-stable_export_templates.tpz" &
+          wait
+          unzip -q g.zip
+          T="$HOME/Library/Application Support/Godot/export_templates/$GODOT.stable"
+          mkdir -p "$T"
+          unzip -q -j t.tpz templates/ios.zip templates/version.txt -d "$T"
+          rm t.tpz
+          ls -la "$T"
+      - name: Read the project
+        working-directory: godot
+        run: |
+          "$RUNNER_TEMP/g/Godot.app/Contents/MacOS/Godot" --headless --import > "$RUNNER_TEMP/import.log" 2>&1 || true
+          tail -5 "$RUNNER_TEMP/import.log"
+      - name: Make the Xcode project
+        working-directory: godot
+        run: |
+          mkdir -p export/ios
+          "$RUNNER_TEMP/g/Godot.app/Contents/MacOS/Godot" --headless --path . --export-release iPhone export/ios/OpenWorld.ipa 2>&1 | tail -40
+          ls -la export/ios
+          test -d export/ios/OpenWorld.xcodeproj
+      - name: Build the app
+        working-directory: godot/export/ios
+        run: |
+          xcodebuild -project OpenWorld.xcodeproj -scheme OpenWorld -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > "$RUNNER_TEMP/x.log" 2>&1 || { grep -n "error" "$RUNNER_TEMP/x.log" | head -30; tail -30 "$RUNNER_TEMP/x.log"; exit 1; }
+          A=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name "*.app" | head -1)
+          mkdir Payload && cp -R "$A" Payload/
+          ls -la Payload/*.app
+          plutil -p Payload/*.app/Info.plist
+          zip -qry OpenWorld-iPhone.ipa Payload
+          ls -la OpenWorld-iPhone.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenWorld-iPhone
+          path: godot/export/ios/OpenWorld-iPhone.ipa
+          compression-level: 0
+          retention-days: 90
