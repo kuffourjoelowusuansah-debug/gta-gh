@@ -3,10 +3,11 @@ shader_type spatial;
 uniform sampler2D photo : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D bumps : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+global uniform vec2 shift;       // the drawn world moves under you as you travel; the picture on it must not
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec2 q = wp.xz;
+	vec2 q = wp.xz + shift;
 	vec3 a = mix(texture(photo, q / 2.6).rgb, texture(photo, q.yx / 7.3 + 0.37).rgb, 0.35);
 	vec3 big = texture(noise, q / 61.0).rgb;
 	vec3 mid = texture(noise, q / 13.0).rgb;

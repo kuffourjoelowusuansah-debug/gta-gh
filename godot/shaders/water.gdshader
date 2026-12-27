@@ -5,6 +5,7 @@ uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 uniform vec3 deep : source_color = vec3(0.02, 0.13, 0.17);
 uniform vec3 pale : source_color = vec3(0.10, 0.36, 0.38);
 uniform float rough_sea = 1.0;
+global uniform vec2 shift;       // the drawn world moves under you as you travel; the picture on it must not
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 vec2 slope(vec2 q) {
@@ -14,7 +15,7 @@ vec2 slope(vec2 q) {
 }
 void fragment() {
 	float t = TIME;
-	vec2 p = wp.xz;
+	vec2 p = wp.xz + shift;
 	float far = smoothstep(700.0, 60.0, length(wp - CAMERA_POSITION_WORLD));
 	vec2 s = slope(p / 38.0 + vec2(t * 0.012, t * 0.007)) * 1.4 + slope(p.yx / 13.0 - vec2(t * 0.022, t * 0.016)) * 0.8 * far + slope(p / 4.7 + vec2(-t * 0.05, t * 0.04)) * 0.4 * far;
 	vec3 n = normalize(vec3(-s.x * 0.55 * rough_sea, 1.0, -s.y * 0.55 * rough_sea));

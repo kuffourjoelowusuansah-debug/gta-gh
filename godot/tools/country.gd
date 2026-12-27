@@ -422,10 +422,12 @@ func tuft() -> Mesh:
 
 #             height, spread, bark, sheet, twigs, twig size, light, how flat
 const KINDS := {
-	"oak": [8.5, 3.6, "6b5a48", "leaves", 210, 0.95, "ffffff", 0.75], "round": [5.2, 2.0, "6b5a48", "leaves", 130, 0.75, "ffffff", 0.8],
+	"oak": [8.5, 3.6, "6b5a48", "leaves", 210, 0.95, "cdd3b4", 0.75], "round": [5.2, 2.0, "6b5a48", "leaves", 130, 0.75, "d8dcc0", 0.8],
 	"fir": [11.0, 2.5, "5a4636", "fir", 120, 1.1, "c8d8c0", 0.0], "gum": [12.0, 3.4, "cfc3b0", "gum", 170, 0.95, "eef0dc", 0.6],
-	"jungle": [11.0, 3.8, "5c5040", "jungle", 170, 1.35, "ffffff", 0.7], "acacia": [5.6, 3.6, "5a4636", "leaves", 150, 0.75, "e8dca8", 0.16],
-	"blossom": [5.2, 2.6, "4a3a34", "leaves", 190, 0.72, "blossom", 0.6], "scrub": [1.5, 0.95, "6b5a48", "leaves", 46, 0.62, "e0dcb8", 0.75]}
+	"jungle": [11.0, 3.8, "5c5040", "jungle", 170, 1.35, "a9bd92", 0.7], "acacia": [5.6, 3.6, "5a4636", "leaves", 150, 0.75, "e8dca8", 0.16],
+	"blossom": [5.2, 2.6, "4a3a34", "leaves", 190, 0.72, "blossom", 0.6], "scrub": [1.5, 0.95, "6b5a48", "leaves", 46, 0.62, "e0dcb8", 0.75],
+	"birch": [9.5, 2.3, "d9d6cc", "leaves", 170, 0.72, "d2dea8", 1.15], "cypress": [9.0, 0.95, "5a4636", "leaves", 150, 0.6, "8fa386", 3.3],
+	"low": [0.7, 0.85, "6b5a48", "leaves", 26, 0.5, "d8c08a", 0.4]}
 
 func tree(kind: String, far := false) -> ArrayMesh:
 	var key := kind + str(far)
@@ -437,10 +439,10 @@ func tree(kind: String, far := false) -> ArrayMesh:
 	var wide: float = k[1]
 	b.xf = Transform3D.IDENTITY
 	var bark: Color = b.col(k[2])
-	var crown := high * (0.66 if kind != "scrub" else 0.5)
+	var crown := high * (0.66 if kind not in ["scrub", "low"] else 0.5) * (0.62 if kind == "cypress" else 1.0)
 	var thick := high * 0.035
 	if kind == "fir": b.turned("concrete", Vector3.ZERO, [[0, 0.24], [high * 0.95, 0.03]], bark, 5 if far else 8)
-	elif kind != "scrub":
+	elif kind not in ["scrub", "low"]:
 		b.turned("concrete", Vector3.ZERO, [[0, thick * 1.5], [0.5, thick], [crown * 0.9, thick * 0.6]], bark, 4 if far else 9)
 		if not far:
 			for i in 8:

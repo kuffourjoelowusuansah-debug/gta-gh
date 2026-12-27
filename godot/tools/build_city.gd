@@ -96,7 +96,7 @@ func more_materials() -> void:
 	mats["waves"] = plain(0.75, 0.0, "waves", 7.0)
 	mats["grass"] = plain(0.97, 0.0, "grass", 3.6)
 	mats["runway"] = plain(0.92, 0.0, "asphalt", 6.0)
-	if id != "accra": mats["sign"] = plain(0.5, 0.0, "signs_" + id)
+	if ResourceLoader.exists("res://textures/signs_%s.png" % id): mats["sign"] = plain(0.5, 0.0, "signs_" + id)
 	var board := plain(0.4, 0.0, "boards")
 	board.emission_enabled = true
 	board.emission = Color.WHITE
