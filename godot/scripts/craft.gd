@@ -124,7 +124,7 @@ func _bump(b: Node) -> void:
 		crashed.emit(f, b)
 		damage(f * (3.2 if way == "air" else 1.1))
 		air_speed *= 0.45
-		Sound.at("crash-%d" % (1 + randi() % 2), global_position, clampf(-14 + f * 1.4, -14, 2))
+		Sound.at(Sound.one("crash", 2), global_position, clampf(-14 + f * 1.4, -14, 2))
 
 ## How far below the wheels the ground, a roof or the water is.
 func below() -> float:

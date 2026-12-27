@@ -87,7 +87,10 @@ var _swing := 0.0
 var _swing_rest := 0.0
 var _cam_pos := Vector3.ZERO
 var _still := 0.0
-var _shake := 0.0
+var _shake := 0.0:
+	set(v):                                       # whatever shakes the picture is felt in the controller
+		if v > _shake + 0.004 and joy: joy.rumble(v - _shake)
+		_shake = v
 var _run := 0                # goes up at every restart, so that old scenes stop
 var _next_shot := 0.0
 var _reload := 0.0
@@ -215,7 +218,8 @@ func _load() -> void:
 	ui.loading("Opening the shops")
 	# look at everything once behind the loading screen, so that nothing stutters later
 	await _look_round()
-	_beds = {"bed-traffic": Sound.loop("bed-traffic", -60), "bed-people": Sound.loop("bed-people", -60), "bed-birds": Sound.loop("bed-birds", -60), "bed-surf": Sound.loop("bed-surf", -60), "bed-jungle": Sound.loop("bed-jungle", -60), "bed-wind": Sound.loop("bed-wind", -60)}
+	Sound._world()
+	_beds = {"bed-traffic": Sound.loop("bed-traffic", -60)}
 	_music("theme")
 	_apply_settings()
 
@@ -1146,7 +1150,7 @@ func _set_step(n: int) -> void:
 	if police.off: police.reset()
 	var tune := "theme"
 	if s["do"] in ["fight", "wreck", "escort", "waves", "blow", "last", "clear"]: tune = "battle" if mission % 2 else "battle-2"
-	elif s["do"] in ["chase", "race", "lose", "swarm"] or s.has("rocks") or s.has("hunt"): tune = "chase" if mission % 2 else "chase-2"
+	elif s["do"] in ["chase", "race", "lose", "swarm"] or s.has("rocks") or s.has("hunt"): tune = ["chase", "chase-2", "chase-3"][mission % 3]
 	elif Town.wild: tune = "space"
 	elif s["do"] in ["gates", "land"]: tune = "sky"
 	_music(s.get("music", tune))
@@ -2652,6 +2656,7 @@ func _lock_on() -> void:
 		_locked = null
 		return
 	if not in_car: _locked = _mark(cam.global_position, -cam.global_basis.z, 0.6, 60)
+	Sound.ui("ui-pick" if _locked else "ui-no")
 	ui.note("Target locked" if _locked else "Nobody to lock on to")
 
 func _hold_lock(dt: float) -> void:
@@ -2929,9 +2934,9 @@ func hurt(n: float, from: Vector3, fist := false) -> void:
 	ui.pain(clampf(n / 25.0, 0.25, 1.0))
 	if not in_car:
 		var at := player.global_position + Vector3.UP * 1.25
-		if fist: Sound.at("body-fall-%d" % (1 + randi() % 3), at, -5, 1.5)
+		if fist: Sound.at(Sound.one("body-fall", 3), at, -5, 1.5)
 		elif from != Vector3.INF:
-			Sound.at("shot-body-%d" % (1 + randi() % 6), at, 0)
+			Sound.at(Sound.one("shot-body", 6), at, 0)
 			Fx.blood(at, (at - from).normalized())
 	if randf() < 0.5: Sound.at("pain-woman-%d" % (1 + randi() % 4) if who == "abena" else "pain-man-%d" % (1 + randi() % 6), me() + Vector3.UP, -3)
 	if hp <= 0: _die(from)
@@ -3001,7 +3006,9 @@ func _goods() -> Array:
 	return l
 
 func _buy(k: String, price: int) -> void:
-	if cash < price: return
+	if cash < price:
+		Sound.ui("ui-no")
+		return
 	cash -= price
 	match k:
 		"food": hp = 100
@@ -3085,7 +3092,7 @@ func _process(dt: float) -> void:
 		if _sharp:
 			var to := _sharp.frame(dt)
 			if to > 0: get_viewport().scaling_3d_scale = to
-		Car.eye = cam.global_position
+		Car.eye = cam.global_position; Sound.ear = Car.eye
 		if in_car and not is_instance_valid(car): _leave()
 		_tricks(dt)
 		_controls(dt)
@@ -3138,19 +3145,11 @@ func _run_down() -> void:
 			player.velocity = v * 0.7 + Vector3.UP * 3
 			return
 
-func _controls(dt: float) -> void:
-	var pad := ui.pad
-	var way: String = (car as Craft).way if in_car and car is Craft else ""
-	pad.mode = "none" if busy and not in_car or player.down or _over else (("air" if way in ["air", "hover"] else "car") if in_car else ("float" if player.floating else "foot"))
-	pad.beast = way == "beast"
-	pad.hold = "yoke" if way in ["air", "hover"] else ("bars" if in_car and car.bike else "wheel")
-	pad.afloat = way == "water"
-	pad.siren = 0 if not in_car or car.kind != "interceptor" else (2 if car.beacon else 1)
-	pad.lit = _lights
-	pad.auto = _pilot
-	pad.kmh = absf(car.speed) * 3.6 if in_car else 0.0
-	pad.stereo = in_car and way not in ["hover", "beast"] and not Town.wild
-	pad.swim = not in_car and Town.water(player.global_position.x, player.global_position.z) > player.global_position.y + 0.7
+var _offer := ["", "hand"]
+var _offer_t := 0
+var _offer_in := false
+## The word and the picture on the Use button.
+func _at_hand() -> Array:
 	var icon := "hand"
 	var words := ""
 	if in_car: words = "Jump" if _can_bail() else "Exit"
@@ -3175,8 +3174,28 @@ func _controls(dt: float) -> void:
 				for w in Folk.all:
 					if not w.dead and w.role != "thug" and w.doing in ["walk", "talk", "stay"] and w.global_position.distance_to(player.global_position) < 2.0: words = "Talk"; icon = "talk"
 				if _at_door(): words = "Enter"; icon = "enter"
-	pad.use_text = words
-	pad.use_icon = icon
+	return [words, icon]
+
+func _controls(dt: float) -> void:
+	var pad := ui.pad
+	var way: String = (car as Craft).way if in_car and car is Craft else ""
+	pad.mode = "none" if busy and not in_car or player.down or _over else (("air" if way in ["air", "hover"] else "car") if in_car else ("float" if player.floating else "foot"))
+	pad.beast = way == "beast"
+	pad.hold = "yoke" if way in ["air", "hover"] else ("bars" if in_car and car.bike else "wheel")
+	pad.afloat = way == "water"
+	pad.siren = 0 if not in_car or car.kind != "interceptor" else (2 if car.beacon else 1)
+	pad.lit = _lights
+	pad.auto = _pilot
+	pad.kmh = absf(car.speed) * 3.6 if in_car else 0.0
+	pad.stereo = in_car and way not in ["hover", "beast"] and not Town.wild
+	pad.swim = not in_car and Town.water(player.global_position.x, player.global_position.z) > player.global_position.y + 0.7
+	_offer_t -= 1
+	if _offer_t < 0 or in_car != _offer_in or busy:             # what is at hand is looked up ten times a second
+		_offer_t = 5
+		_offer_in = in_car
+		_offer = _at_hand()
+	pad.use_text = _offer[0]
+	pad.use_icon = _offer[1]
 	pad.gun = gun
 	pad.armed_car = in_car and way != "beast" or in_car and gun != "fists"
 	pad.locked = _locked != null
@@ -3671,13 +3690,43 @@ func _signs() -> void:
 		ui.guide(words, -1, 0, "part %d of %d" % [step + 1, job["steps"].size()] if mission >= 0 and job["steps"].size() > 1 else "")
 		ui.map(Vector2(at.x, at.z), facing, PackedVector2Array(), Vector2.INF)
 	else:
-		var r := Town.route(at, g) if in_car and not Town.wild and not car is Craft and Town.links.size() else PackedVector2Array([Vector2(at.x, at.z), Vector2(g.x, g.z)])
+		_route_t -= get_process_delta_time()
+		if in_car and not Town.wild and not car is Craft and Town.links.size() and (_route_t < 0 or _route_to != g or _route.size() < 2):
+			_route_t = 0.2
+			_route_to = g
+			_route = Town.route(at, g)
+		elif _route.size(): _route[0] = Vector2(at.x, at.z)
+		var r := _route if in_car and not Town.wild and not car is Craft and Town.links.size() else PackedVector2Array([Vector2(at.x, at.z), Vector2(g.x, g.z)])
 		var l := 0.0
 		for i in r.size() - 1: l += r[i].distance_to(r[i + 1])
 		if gps.has("town") and mission < 0: l += float(gps.get("left", 0.0))
 		var to := r[1] - r[0]
 		ui.guide(words, l, -angle_difference(facing, atan2(to.x, to.y)), "part %d of %d" % [step + 1, job["steps"].size()] if mission >= 0 and job["steps"].size() > 1 else "")
 		ui.map(Vector2(at.x, at.z), facing, r, Vector2(g.x, g.z))
+	_dots_t = (_dots_t + 1) % 3
+	if _dots_t == 0: _dots(at)
+	_where_t -= get_process_delta_time()
+	if _where_t < 0:
+		_where_t = 0.5
+		ui.place(where_words(), now_time(), ui.pad.swim)
+		_new_quarter()
+	ui.speed(car.speed * 3.6 if in_car else 0.0, in_car, me().y - maxf(Town.land(at.x, at.z), Town.water(at.x, at.z)) if in_car and car is Craft and (car as Craft).way in ["air", "hover"] else -1.0, clampf(car.hp / 100.0, 0, 1) if in_car else 1.0, _name_of(car) if in_car else "")
+	if now().get("do", "") != "last": ui.clock(left)
+	_who_is_it()
+	ui.sight(player.aim, _aimed, cam)
+	if mission < 0 or now().get("do", "") in ["enter", "reach", "drive", "pickup", "take", "lose", "fight", "wreck", "meet", "land", "rocket"]: ui.boss("", 0)
+	if now().get("do", "") == "race":
+		var place := 0
+		for r: Array in runners:
+			if is_instance_valid(r[0]) and _left_of(r[1], r[0].global_position) < _left_of(leg, at): place += 1
+		ui.boss("%s of %d, ring %d of %d" % [["1st", "2nd", "3rd", "4th", "5th"][mini(place, 4)], runners.size() + 1, mini(leg + 1, legs.size()), legs.size()], -1)
+
+var _dots_t := 0
+var _route := PackedVector2Array()
+var _route_t := 0.0
+var _route_to := Vector3.INF
+## Everything that moves on the small map.
+func _dots(at: Vector3) -> void:
 	var dots: Array = []
 	for w in Folk.all:
 		if w.dead: continue
@@ -3706,21 +3755,6 @@ func _signs() -> void:
 				if bustle.garage != Vector3.INF: dots.append([Vector2(bustle.garage.x, bustle.garage.z), Color("f08a4b"), "shop"])
 			for s: Array in _next_sights(): dots.append([s[0], Color("ffc928"), "star"])
 	ui.dots(dots)
-	_where_t -= get_process_delta_time()
-	if _where_t < 0:
-		_where_t = 0.5
-		ui.place(where_words(), now_time(), ui.pad.swim)
-		_new_quarter()
-	ui.speed(car.speed * 3.6 if in_car else 0.0, in_car, me().y - maxf(Town.land(at.x, at.z), Town.water(at.x, at.z)) if in_car and car is Craft and (car as Craft).way in ["air", "hover"] else -1.0, clampf(car.hp / 100.0, 0, 1) if in_car else 1.0, _name_of(car) if in_car else "")
-	if now().get("do", "") != "last": ui.clock(left)
-	_who_is_it()
-	ui.sight(player.aim, _aimed, cam)
-	if mission < 0 or now().get("do", "") in ["enter", "reach", "drive", "pickup", "take", "lose", "fight", "wreck", "meet", "land", "rocket"]: ui.boss("", 0)
-	if now().get("do", "") == "race":
-		var place := 0
-		for r: Array in runners:
-			if is_instance_valid(r[0]) and _left_of(r[1], r[0].global_position) < _left_of(leg, at): place += 1
-		ui.boss("%s of %d, ring %d of %d" % [["1st", "2nd", "3rd", "4th", "5th"][mini(place, 4)], runners.size() + 1, mini(leg + 1, legs.size()), legs.size()], -1)
 
 func _name_of(c: Car) -> String:
 	if c is Craft: return c.spec["name"]
@@ -4356,22 +4390,79 @@ func _ambience(dt: float) -> void:
 	if _bed_t > 0: return
 	_bed_t = 0.25
 	var p := me()
+	var inside := is_instance_valid(room)
+	var shut: bool = in_car and is_instance_valid(car) and not car.bike and not (car is Craft)
+	player.indoors = inside
+	Sound.air("none" if Town.id == "moon" or Town.wild and space.out else ("room" if inside else ("car" if shut else "")))
+	if Town.wild:
+		if Town.id == "station": _bed("bed-wind", _beds["bed-wind"].volume_db if _beds.has("bed-wind") else -58.0)
+		for k: String in _beds: _bed(k, -34.0 if k == "bed-wind" and Town.id == "station" and not space.out else -80.0)
+		return
 	var town := 1.0 if Town.in_city(p) else 0.0
 	var sea := 0.0
-	var life := Earth.life_at(p.x + Earth.ox, p.z + Earth.oz) if not Town.wild else ""
-	if not Town.wild and _up() < 60:
+	var stream := 0.0
+	var life := Earth.life_at(p.x + Earth.ox, p.z + Earth.oz)
+	var up := _up()
+	if up < 60:
 		for k in 8:
 			for d: float in [12.0, 35.0, 70.0]:
 				var q := p + Vector3(sin(k * PI / 4), 0, cos(k * PI / 4)) * d
-				if Town.land(q.x, q.z) < Town.water(q.x, q.z) and not Town.in_city(q): sea = maxf(sea, 1.0 - d / 90.0)
-	var high := clampf((_up() - 25) / 60.0, 0, 1) if not Town.wild else 0.0
-	var out := 0.0 if town > 0 or Town.wild or high > 0.3 else 1.0
-	if Town.wild:
-		for k: String in _beds: _beds[k].volume_db = move_toward(_beds[k].volume_db, -34.0 if k == "bed-wind" and Town.id == "station" and not space.out else -80.0, 5.0)
-		return
-	for e: Array in [["bed-jungle", -22.0 if out > 0 and life in ["jungle", "tropic"] else -60.0], ["bed-wind", -18.0 if high > 0.4 else (-30.0 if out > 0 and life in ["sand", "rock", "ice", "tundra", "steppe"] else -60.0)], ["bed-traffic", (-21.0 if town > 0 else (-36.0 if Town._boxed else -46.0)) - high * 30], ["bed-people", -23.0 if high < 0.2 and town > 0 or p.distance_to(Town.spots.get("airport", Vector3.INF)) < 45 else -60.0], ["bed-birds", (-40.0 if town > 0 else -21.0) if high < 0.3 and not life in ["sand", "ice"] else -60.0], ["bed-surf", linear_to_db(maxf(sea, 0.001) * 0.11)]]:
-		var a: AudioStreamPlayer = _beds[e[0]]
-		a.volume_db = move_toward(a.volume_db, e[1], 5.0)
+				var w := Town.water(q.x, q.z)
+				if Town.land(q.x, q.z) < w and not Town.in_city(q):
+					if absf(w - Town.sea) < 0.3: sea = maxf(sea, 1.0 - d / 90.0)
+					else: stream = maxf(stream, 1.0 - d / 90.0)
+	var high := clampf((up - 25) / 60.0, 0, 1)
+	var out := 0.0 if town > 0 or high > 0.3 else 1.0
+	var night := _hour < 5.7 or _hour > 19.2
+	var cold := life in ["ice", "tundra"]
+	var bare := cold or life in ["sand", "rock"]
+	var wet: float = _day.grey if is_instance_valid(_day) else 0.0
+	# a house or a car keeps some of it out, and rain sends people and birds home
+	var less := -14.0 if inside else (-5.0 - 5.0 * clampf(absf(car.speed) / 40.0, 0, 1) if shut else 0.0)
+	var hush := -9.0 * wet
+	_bed("bed-jungle", (-20.0 if night else -23.0) + less + hush if out > 0 and life in ["jungle", "tropic"] else -60.0)
+	_bed("bed-wind", (-18.0 if high > 0.4 else (-30.0 if out > 0 and (bare or life == "steppe") else (-40.0 if out > 0 else -60.0))) + less)
+	_bed("bed-traffic", (-21.0 if town > 0 else (-36.0 if Town._boxed else -46.0)) - high * 30 - (3.0 if night else 0.0) + less)
+	_bed("bed-people", (-23.0 - (6.0 if night else 0.0) + less + hush) if high < 0.2 and town > 0 or p.distance_to(Town.spots.get("airport", Vector3.INF)) < 45 else -60.0)
+	_bed("bed-birds", (-40.0 if town > 0 else -21.0) + less + hush if high < 0.3 and not bare and not night else -60.0)
+	_bed("bed-night", (-34.0 if town > 0 else (-30.0 if bare else -23.0)) + less + hush if high < 0.3 and night and not cold else -60.0)
+	_bed("bed-surf", linear_to_db(maxf(sea, 0.001) * 0.11) + less)
+	_bed("bed-river", linear_to_db(maxf(stream * (1.0 - sea), 0.001) * 0.09) + less)
+	_far_t -= 0.25
+	if _far_t < 0 and state == "play" and not inside and up < 50:
+		_far_t = randf_range(4, 13)
+		_far_off(town, sea, night, life, less)
+
+func _bed(n: String, to: float) -> void:
+	var a: AudioStreamPlayer = _beds.get(n)
+	if a == null:
+		if to < -59: return
+		a = Sound.loop(n, -60)
+		_beds[n] = a
+	a.volume_db = move_toward(a.volume_db, to, 5.0)
+	a.stream_paused = a.volume_db <= -59          # what nobody hears costs nothing
+
+var _far_t := 5.0
+## Now and then one thing from somewhere out of sight.
+func _far_off(town: float, sea: float, night: bool, life: String, less: float) -> void:
+	var l: Array = []
+	if town > 0: l += [["horn-1", -15], ["horn-1", -17], ["dog", -18]]
+	if _hour > 5.0 and _hour < 7.5: l += [["rooster", -15], ["rooster", -17]]
+	if sea > 0.2 and not night: l += [["gull", -14], ["gull", -17]]
+	if town <= 0:
+		if night and life in ["taiga", "tundra", "steppe"]: l += [["wolf", -16], ["wolf", -19]]
+		if night and life in ["woods", "farm", "taiga", "med"]: l += [["owl", -13], ["owl", -16]]
+		if night and life == "savanna": l += [["lion", -17]]
+		if life == "jungle": l += [["monkey-1", -17]]
+		if not night and life in ["woods", "farm", "med", "steppe"]: l += [["crow-1", -17]]
+	if l.is_empty(): return
+	var e: Array = l[randi() % l.size()]
+	var many := {"dog": 5, "rooster": 3, "gull": 3, "wolf": 2, "owl": 2, "lion": 2}
+	var a := randf() * TAU
+	var from := me() + Vector3(sin(a), 0.1, cos(a)) * 30.0
+	for k in {"dog": 3, "crow-1": 3, "horn-1": 1 + randi() % 2}.get(e[0], 1):
+		if k: await get_tree().create_timer(0.45, false).timeout
+		Sound.at(Sound.one(e[0], many[e[0]]) if many.has(e[0]) else e[0], from, e[1] + 12 + less, randf_range(0.92, 1.08))
 
 
 # ---------------------------------------------------------------- the air, the sea and space
@@ -4385,7 +4476,7 @@ func _mood(dt: float) -> void:
 	if is_instance_valid(_day) and not Town.wild: _hour = _day.hour
 	if police.stars >= 2 or fleet.size(): _music("chase")
 	elif _tuned() or _on_radio: _music("theme")
-	elif _mood_t < 0 or _track in ["chase", "battle", "battle-2", "chase-2"]:
+	elif _mood_t < 0 or _track in ["chase", "battle", "battle-2", "chase-2", "chase-3"]:
 		_mood_t = 14
 		if Town.wild: _music("space")
 		elif in_car and car is Craft and (car as Craft).flying: _music("sky")

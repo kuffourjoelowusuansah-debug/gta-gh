@@ -6,34 +6,34 @@ extends Node3D
 # walk and run in metres a second, metres in one stride, how near you may come, life, voice, height of the middle
 const KINDS := {
 	"cow": {"walk": 0.9, "run": 5.0, "stride": 1.5, "shy": 0.0, "hp": 120.0, "voice": ["cow-1"], "coat": 3, "r": 0.8, "h": 1.0},
-	"sheep": {"walk": 0.8, "run": 5.0, "stride": 0.9, "shy": 7.0, "hp": 50.0, "voice": ["sheep-1", "sheep-2"], "r": 0.5, "h": 0.7},
-	"goat": {"walk": 0.9, "run": 6.0, "stride": 0.9, "shy": 5.0, "hp": 50.0, "voice": ["sheep-2"], "coat": 4, "r": 0.45, "h": 0.7},
+	"sheep": {"walk": 0.8, "run": 5.0, "stride": 0.9, "shy": 7.0, "hp": 50.0, "voice": ["sheep-1", "sheep-2", "sheep-3"], "r": 0.5, "h": 0.7},
+	"goat": {"walk": 0.9, "run": 6.0, "stride": 0.9, "shy": 5.0, "hp": 50.0, "voice": ["sheep-1", "sheep-2", "sheep-3"], "deep": 1.16, "coat": 4, "r": 0.45, "h": 0.7},
 	"horse": {"walk": 1.4, "run": 12.0, "stride": 2.2, "shy": 0.0, "hp": 110.0, "voice": ["horse-1"], "ride": true, "r": 0.7, "h": 1.2},
 	"camel": {"walk": 1.2, "run": 9.0, "stride": 2.5, "shy": 0.0, "hp": 140.0, "voice": ["camel-1", "camel-2"], "ride": true, "r": 0.8, "h": 1.6},
-	"elephant": {"walk": 1.1, "run": 7.0, "stride": 2.8, "shy": 0.0, "hp": 700.0, "voice": ["camel-1"], "deep": 0.55, "ride": true, "temper": true, "bite": 45.0, "r": 1.4, "h": 1.9},
-	"pig": {"walk": 0.6, "run": 4.0, "stride": 0.7, "shy": 4.0, "hp": 60.0, "voice": ["pig-1", "pig-2"], "r": 0.5, "h": 0.5},
-	"chicken": {"walk": 0.5, "run": 3.0, "stride": 0.25, "shy": 3.0, "hp": 12.0, "voice": ["chicken-1", "chicken-2"], "r": 0.25, "h": 0.25},
+	"elephant": {"walk": 1.1, "run": 7.0, "stride": 2.8, "shy": 0.0, "hp": 700.0, "voice": ["lion-1", "lion-2"], "deep": 0.62, "ride": true, "temper": true, "bite": 45.0, "r": 1.4, "h": 1.9},
+	"pig": {"walk": 0.6, "run": 4.0, "stride": 0.7, "shy": 4.0, "hp": 60.0, "voice": ["pig-1", "pig-2", "pig-3", "pig-4"], "r": 0.5, "h": 0.5},
+	"chicken": {"walk": 0.5, "run": 3.0, "stride": 0.25, "shy": 3.0, "hp": 12.0, "voice": ["chicken-1", "chicken-2", "chicken-3"], "r": 0.25, "h": 0.25},
 	"deer": {"walk": 1.1, "run": 12.0, "stride": 1.7, "shy": 24.0, "hp": 70.0, "voice": [], "r": 0.6, "h": 1.0},
 	"antelope": {"walk": 1.1, "run": 14.0, "stride": 1.8, "shy": 24.0, "hp": 60.0, "voice": [], "r": 0.5, "h": 0.9},
-	"zebra": {"walk": 1.2, "run": 13.0, "stride": 2.0, "shy": 18.0, "hp": 100.0, "voice": ["horse-1"], "coat": 1, "r": 0.7, "h": 1.1},
+	"zebra": {"walk": 1.2, "run": 13.0, "stride": 2.0, "shy": 18.0, "hp": 100.0, "voice": ["horse-1"], "deep": 1.3, "coat": 1, "r": 0.7, "h": 1.1},
 	"giraffe": {"walk": 1.2, "run": 10.0, "stride": 3.0, "shy": 14.0, "hp": 190.0, "voice": [], "coat": 2, "r": 1.0, "h": 2.2},
 	"lion": {"walk": 1.0, "run": 11.0, "stride": 1.7, "shy": 0.0, "hp": 150.0, "voice": ["lion-1", "lion-2"], "hunts": 26.0, "bite": 24.0, "r": 0.7, "h": 0.8},
 	"bear": {"walk": 0.9, "run": 8.5, "stride": 1.5, "shy": 0.0, "hp": 220.0, "voice": ["bear-1", "bear-2"], "hunts": 18.0, "bite": 28.0, "r": 0.8, "h": 0.9},
-	"wolf": {"walk": 1.2, "run": 10.0, "stride": 1.2, "shy": 0.0, "hp": 65.0, "voice": ["wolf-1"], "hunts": 20.0, "bite": 13.0, "r": 0.5, "h": 0.6},
+	"wolf": {"walk": 1.2, "run": 10.0, "stride": 1.2, "shy": 0.0, "hp": 65.0, "voice": ["wolf-1", "wolf-2"], "hunts": 20.0, "bite": 13.0, "r": 0.5, "h": 0.6},
 	"fox": {"walk": 1.0, "run": 9.0, "stride": 0.8, "shy": 18.0, "hp": 30.0, "voice": [], "r": 0.35, "h": 0.4},
 	"rabbit": {"walk": 0.7, "run": 8.0, "stride": 0.7, "shy": 13.0, "hp": 12.0, "voice": [], "gait": 1, "r": 0.2, "h": 0.2},
 	"monkey": {"walk": 0.9, "run": 7.0, "stride": 0.7, "shy": 8.0, "hp": 35.0, "voice": ["monkey-1"], "r": 0.35, "h": 0.4},
 	"kangaroo": {"walk": 1.4, "run": 12.0, "stride": 2.8, "shy": 19.0, "hp": 80.0, "voice": [], "gait": 1, "r": 0.6, "h": 0.9},
 	"ostrich": {"walk": 1.3, "run": 14.0, "stride": 2.4, "shy": 20.0, "hp": 80.0, "voice": [], "r": 0.6, "h": 1.2},
 	"penguin": {"walk": 0.4, "run": 1.0, "stride": 0.2, "shy": 3.0, "hp": 25.0, "voice": [], "r": 0.25, "h": 0.4},
-	"dog": {"walk": 1.3, "run": 8.0, "stride": 0.95, "shy": 0.0, "hp": 60.0, "voice": ["dog-1", "dog-2"], "pet": "dog", "r": 0.4, "h": 0.5},
-	"husky": {"walk": 1.4, "run": 9.0, "stride": 1.0, "shy": 0.0, "hp": 70.0, "voice": ["dog-3", "dog-4"], "pet": "husky", "r": 0.4, "h": 0.5},
-	"blackLab": {"walk": 1.3, "run": 8.5, "stride": 1.0, "shy": 0.0, "hp": 70.0, "voice": ["dog-1", "dog-3"], "pet": "labrador", "r": 0.4, "h": 0.5},
-	"terrier": {"walk": 1.1, "run": 7.0, "stride": 0.55, "shy": 0.0, "hp": 45.0, "voice": ["dog-2", "dog-4"], "pet": "terrier", "r": 0.3, "h": 0.3},
+	"dog": {"walk": 1.3, "run": 8.0, "stride": 0.95, "shy": 0.0, "hp": 60.0, "voice": ["dog-1", "dog-2", "dog-3", "dog-4", "dog-5"], "deep": 0.95, "pet": "dog", "r": 0.4, "h": 0.5},
+	"husky": {"walk": 1.4, "run": 9.0, "stride": 1.0, "shy": 0.0, "hp": 70.0, "voice": ["dog-3", "dog-4", "dog-5", "dog-1"], "deep": 0.84, "pet": "husky", "r": 0.4, "h": 0.5},
+	"blackLab": {"walk": 1.3, "run": 8.5, "stride": 1.0, "shy": 0.0, "hp": 70.0, "voice": ["dog-1", "dog-3", "dog-5"], "deep": 0.88, "pet": "labrador", "r": 0.4, "h": 0.5},
+	"terrier": {"walk": 1.1, "run": 7.0, "stride": 0.55, "shy": 0.0, "hp": 45.0, "voice": ["dog-2", "dog-4", "dog-5"], "deep": 1.32, "pet": "terrier", "r": 0.3, "h": 0.3},
 	"dalmatian": {"walk": 1.4, "run": 9.0, "stride": 1.05, "shy": 0.0, "hp": 65.0, "voice": ["dog-3", "dog-1"], "coat": 6, "pet": "dalmatian", "r": 0.4, "h": 0.5},
-	"cat": {"walk": 0.7, "run": 6.0, "stride": 0.45, "shy": 0.0, "hp": 25.0, "voice": ["cat-1", "cat-2"], "coat": 5, "pet": "cat", "r": 0.25, "h": 0.25},
-	"gingerCat": {"walk": 0.7, "run": 6.0, "stride": 0.45, "shy": 0.0, "hp": 25.0, "voice": ["cat-1", "cat-2"], "coat": 5, "pet": "ginger cat", "r": 0.25, "h": 0.25},
-	"blackCat": {"walk": 0.7, "run": 6.0, "stride": 0.45, "shy": 0.0, "hp": 25.0, "voice": ["cat-2", "cat-1"], "pet": "black cat", "r": 0.25, "h": 0.25},
+	"cat": {"walk": 0.7, "run": 6.0, "stride": 0.45, "shy": 0.0, "hp": 25.0, "voice": ["cat-1", "cat-2", "cat-3"], "coat": 5, "pet": "cat", "r": 0.25, "h": 0.25},
+	"gingerCat": {"walk": 0.7, "run": 6.0, "stride": 0.45, "shy": 0.0, "hp": 25.0, "voice": ["cat-1", "cat-2", "cat-3"], "coat": 5, "pet": "ginger cat", "r": 0.25, "h": 0.25},
+	"blackCat": {"walk": 0.7, "run": 6.0, "stride": 0.45, "shy": 0.0, "hp": 25.0, "voice": ["cat-1", "cat-2", "cat-3"], "deep": 1.08, "pet": "black cat", "r": 0.25, "h": 0.25},
 }
 # what lives round each place: herds [kind, how many], pets in the streets, birds, what swims
 const HOMES := {
@@ -49,6 +49,8 @@ const HOMES := {
 const BIRDS := {"gull": [9.0, 0.55, 16.0, 11.0], "vulture": [4.0, 0.85, 55.0, 9.0], "songbird": [20.0, 0.1, 9.0, 8.0], "pigeon": [14.0, 0.25, 17.0, 11.0], "goose": [6.0, 0.2, 60.0, 15.0], "parrot": [15.0, 0.2, 14.0, 10.0], "flamingo": [6.0, 0.3, 24.0, 11.0]}
 
 class Beast:
+	var owed := 0.0
+	var beat := randi() % 6
 	var kind := ""
 	var at := Vector3.ZERO
 	var yaw := 0.0
@@ -285,9 +287,16 @@ func _process(dt: float) -> void:
 		for b: Beast in _by[k]:
 			var d := b.at.distance_to(me)
 			if d > 240 and b.at.distance_to(eye) > 240: continue
-			_live(b, d, me, dt)
 			# behind you nobody sees them, and further off nobody can tell the two bodies apart
 			var away := b.at.distance_to(eye)
+			if away > 30 and d > 30 and not _in_view(b.at) and not (b.doing in ["hunt", "flee", "follow"]):
+				b.owed += dt                          # fewer, longer steps
+				if (_tick + b.beat) % 6 == 0:
+					_live(b, d, me, b.owed)
+					b.owed = 0
+				continue
+			_live(b, d, me, dt + b.owed)
+			b.owed = 0
 			if away > 30 and not _in_view(b.at): continue
 			var near := away < 24.0
 			var mm := fine if near else lite
@@ -390,7 +399,13 @@ func _live(b: Beast, d: float, me: Vector3, dt: float) -> void:
 
 func _say(b: Beast, db: float) -> void:
 	var v: Array = KINDS[b.kind]["voice"]
-	if v.size(): Sound.at(v[randi() % v.size()], b.at + Vector3.UP * 0.6, db, float(KINDS[b.kind].get("deep", 1.0)) * randf_range(0.94, 1.06))
+	if v.is_empty(): return
+	# a dog hardly ever barks once
+	for k in (1 + randi() % 3 if KINDS[b.kind].has("pet") and v[0].begins_with("dog") else 1):
+		if k:
+			await get_tree().create_timer(randf_range(0.3, 0.42), false).timeout
+			if b.doing == "dead": return
+		Sound.at(v[randi() % v.size()], b.at + Vector3.UP * 0.6, db, float(KINDS[b.kind].get("deep", 1.0)) * randf_range(0.94, 1.06))
 
 func _follow(b: Beast, d: float, me: Vector3) -> float:
 	b.head = lerpf(b.head, 0.0, 0.1)
@@ -456,7 +471,7 @@ func hurt(b: Beast, n: float, dir: Vector3, by_you: bool) -> void:
 	b.hp -= n
 	var at := b.at + Vector3.UP * float(KINDS[b.kind]["h"])
 	Fx.blood(at, dir)
-	Sound.at("shot-body-%d" % (1 + randi() % 6), at, -1)
+	Sound.at(Sound.one("shot-body", 6), at, -1)
 	_say(b, 4)
 	if b.hp <= 0:
 		b.doing = "dead"
@@ -584,7 +599,8 @@ func _fly(dt: float, eye: Vector3) -> void:
 		_gull = randf_range(7, 20)
 		var f: Dictionary = _birds[randi() % _birds.size()]
 		var p: Vector3 = (f["mesh"].multimesh as MultiMesh).get_instance_transform(0).origin
-		if p.distance_to(eye) < 90 and f["kind"] in ["gull", "vulture"]: Sound.at("gull-%d" % (1 + randi() % 2) if f["kind"] == "gull" else "crow-1", p, 4)
+		var cry: Array = {"gull": [Sound.one("gull", 3), 1.0], "vulture": ["crow-1", 0.75], "goose": ["duck-1", 0.72], "flamingo": ["duck-1", 0.85]}.get(f["kind"], [])
+		if p.distance_to(eye) < 90 and cry.size(): Sound.at(cry[0], p, 4, cry[1])
 
 func _swim(dt: float, eye: Vector3) -> void:
 	for f: Dictionary in _sea:

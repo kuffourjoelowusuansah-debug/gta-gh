@@ -6,6 +6,8 @@ class Trip:
 	var car: Car
 	var stood := 0.0
 	var owed := 0.0
+	var slope := 0.0
+	var sloped := -99.0
 	var a: int
 	var b: int
 	var c: int
@@ -186,10 +188,11 @@ func _put(t: Trip) -> void:
 	var d := (q - o).normalized()
 	var side := Vector2(d.y, -d.x) * t.shift
 	var here := Vector2(p.x + side.x, p.y + side.y)
-	var y0 := Town.height(o.x, o.y)
-	var y1 := Town.height(q.x, q.y)
-	if absf(y1 - y0) > 1.0: y1 = y0
-	var f := Vector3(d.x, (y1 - y0) / maxf(o.distance_to(q), 0.5), d.y).normalized()
+	if absf(t.s - t.sloped) > 0.5:             # the slope of the road under it, felt every half metre
+		t.sloped = t.s
+		var up := Town.height(q.x, q.y) - Town.height(o.x, o.y)
+		t.slope = 0.0 if absf(up) > 1.0 else up / maxf(o.distance_to(q), 0.5)
+	var f := Vector3(d.x, t.slope, d.y).normalized()
 	var x := Vector3.UP.cross(f).normalized()
 	t.car.transform = Transform3D(Basis(x, f.cross(x), f), Vector3(here.x, Town.height(p.x, p.y) + 0.02, here.y))
 
@@ -218,8 +221,10 @@ func room(c: Car, reach: float, shift := 0.0) -> Array:
 	var wide: float = c.spec["size"].x * 0.5 + 0.45
 	var best := reach
 	var what: Node = null
-	for o in Car.all:
-		if o == c or absf(o.global_position.x - c.global_position.x) > 40 or absf(o.global_position.z - c.global_position.z) > 40: continue
+	var here := c.global_position
+	for v: Variant in Folk.cars_around(here):
+		if v == c or not is_instance_valid(v): continue
+		var o: Car = v
 		var l := inv * o.global_position
 		var f := absf((inv.basis * o.global_basis.z).z)
 		var oz: float = o.spec["size"].z * 0.5 * f + o.spec["size"].x * 0.5 * (1 - f)
@@ -227,8 +232,9 @@ func room(c: Car, reach: float, shift := 0.0) -> Array:
 		if l.z > 0 and absf(l.x - shift) < ox + wide - 0.35 and l.z - oz - half < best:
 			best = l.z - oz - half
 			what = o
-	for w in Folk.all:
-		if w.dead or absf(w.global_position.x - c.global_position.x) > 31 or absf(w.global_position.z - c.global_position.z) > 31: continue
+	for v: Variant in Folk.around(here):
+		if not is_instance_valid(v) or v.dead: continue
+		var w: Folk = v
 		var l := inv * w.global_position
 		if l.z > 0 and absf(l.x - shift) < wide + 0.35 and l.z - half - 0.6 < best and l.z < 30:
 			best = l.z - half - 0.6
@@ -246,6 +252,7 @@ func _physics_process(dt: float) -> void:
 		_busy[k][1] += dt
 		if _busy[k][1] > 9: _busy.erase(k)
 	var mine: Car = game.car if game.in_car else null
+	Folk._planes = game.cam.get_frustum()
 	for t: Trip in trips.duplicate():
 		var c := t.car
 		if not is_instance_valid(c) or c.wrecked:
@@ -259,7 +266,7 @@ func _physics_process(dt: float) -> void:
 			c.driver.visible = away < 3600
 			c.driver.anim.active = away < 1200
 		# far away a car on its rail takes fewer, longer steps
-		if c.rails and away > 4900 and t.scared <= 0:
+		if c.rails and (away > 4900 or away > 900 and not Folk.in_view(c.global_position, 6.0)) and t.scared <= 0:
 			t.owed += dt
 			if (_n + c.get_instance_id() / 64) % (2 if away < 14400 else 4): continue
 			var due := t.owed
@@ -356,3 +363,4 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 		var over := t.s - t.way.get_baked_length()
 		_leg(t, t.b, t.c)
 		t.s = maxf(0, over)
+		t.sloped = -99.0

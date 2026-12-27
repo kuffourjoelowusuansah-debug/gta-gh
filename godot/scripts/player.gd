@@ -201,8 +201,15 @@ func _physics_process(dt: float) -> void:
 	if _step > (0.72 if real < 2.2 else 1.15):
 		_step = 0
 		if Town.wild: return
-		var soft: bool = not Town.on_road(global_position) and not Town.in_city(global_position)
-		Sound.at("step-%s-%d" % (["sand" if Town.id == "cairo" else "grass", 1 + randi() % 3] if soft else ["road", 1 + randi() % 5]), global_position, -12 if real < 2.2 else -7, randf_range(0.93, 1.07))
+		Sound.at(Sound.one("step-" + ground(), 5), global_position, -12 if real < 2.2 else -7, randf_range(0.93, 1.07))
+
+## What is under your feet: floorboards, street, sand, snow or grass.
+func ground() -> String:
+	if indoors: return "wood"
+	if Town.on_road(global_position) or Town.in_city(global_position): return "road"
+	if Town.land(global_position.x, global_position.z) < Town.sea + 1.6: return "sand"
+	return "sand" if Earth.life_at(global_position.x + Earth.ox, global_position.z + Earth.oz) in ["sand", "ice", "rock"] else "grass"
+var indoors := false
 
 var _up := 0.0
 

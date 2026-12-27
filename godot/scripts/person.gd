@@ -118,6 +118,7 @@ func act(clip: String, speed := 1.0, blend := 0.08, until := 1.0) -> float:
 	if limp: return 0.0
 	var a := anim.get_animation(clip)
 	_once = a.length * until / speed
+	set_process(true)
 	_now = clip
 	anim.speed_scale = 1.0
 	anim.play(clip, blend, speed)
@@ -128,7 +129,8 @@ func acting() -> bool: return _once > 0
 func stop_act() -> void: _once = 0
 
 func _process(dt: float) -> void:
-	if _once > 0: _once -= dt
+	_once -= dt
+	if _once <= 0: set_process(false)
 
 
 ## Walks, jogs or runs so that the feet keep up with the ground.
@@ -295,5 +297,6 @@ func get_up(mover: Node3D) -> float:
 	hands.active = true
 	_now = clip
 	_once = anim.get_animation(clip).length / 1.35
+	set_process(true)
 	if gun: gun.visible = weapon != "" and weapon != "fists"
 	return _once

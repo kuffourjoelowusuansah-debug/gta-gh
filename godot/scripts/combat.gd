@@ -18,7 +18,7 @@ static func fire(from: Vector3, dir: Vector3, gun: String, by: Folk, skip: Car, 
 	var g: Dictionary = GUNS[gun]
 	Fx.muzzle(from, dir)
 	var ear := Folk.game.cam.global_position as Vector3
-	Sound.at("%s-%s" % [gun, "far" if ear.distance_to(from) > 45 else str(1 + randi() % 2)], from, 3 if by == null else 0, randf_range(0.96, 1.04))
+	Sound.at("%s-%s" % [gun, "far" if ear.distance_to(from) > 45 else str(1 + randi() % 2)], from, 3 if by == null else 0, randf_range(0.96, 1.04), true)
 	for i in int(g.get("pellets", 1)):
 		var s: float = g["spread"] + extra
 		var d := (dir + Vector3(randfn(0, s), randfn(0, s), randfn(0, s)) * 0.6).normalized()

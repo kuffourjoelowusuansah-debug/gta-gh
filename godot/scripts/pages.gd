@@ -764,8 +764,9 @@ func _settings(body: Control) -> void:
 			_one(v, "Look speed", "How far the view turns when you drag", Look.slider(s["look"], 0.4, 2.0, 0.1, pc, func(x: float) -> void: _put("look", x)))
 			_one(v, "Touch button size", "", _choice("size", [[1.0, "Normal"], [1.15, "Large"], [1.3, "Extra large"]]))
 			_one(v, "Play with", "", _choice("with", [[0.0, "Automatic"], [1.0, "Touch buttons"], [2.0, "Keyboard and mouse"]]))
+			_one(v, "Controller vibration", "You feel shots, crashes and blasts in your hands", on.call("rumble"), true)
 			_one(v, "Standard controls", "Puts every setting on this page back", _tap(Look.button("Reset controls"), func() -> void:
-				for k: String in ["steering", "arrows", "look", "size", "with"]: s[k] = GameUi.START[k]
+				for k: String in ["steering", "arrows", "look", "size", "with", "rumble"]: s[k] = GameUi.START[k]
 				_put("steering", 1.0)
 				hub()), true)
 			_one(v, "Controller", Input.get_joy_name(Input.get_connected_joypads()[0]) if Input.get_connected_joypads().size() else "Connect one by Bluetooth or USB and press any button", null, true)

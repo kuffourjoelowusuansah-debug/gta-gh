@@ -26,7 +26,7 @@ signal plan_flight
 signal nearest
 signal erase
 
-const START := {"steering": 1.0, "volume": 1.0, "music": 0.8, "blood": 1.0, "fps": 0.0, "arrows": 0.0, "look": 1.0, "size": 1.15, "with": 0.0, "quality": 1.0, "shadows": 1.0, "camera": 0.0, "fov": 62.0, "sound": 1.0, "clicks": 1.0, "radio": 1.0, "station": 0.0}
+const START := {"steering": 1.0, "volume": 1.0, "music": 0.8, "blood": 1.0, "fps": 0.0, "arrows": 0.0, "look": 1.0, "size": 1.15, "with": 0.0, "quality": 1.0, "shadows": 1.0, "camera": 0.0, "fov": 62.0, "sound": 1.0, "clicks": 1.0, "rumble": 1.0, "radio": 1.0, "station": 0.0}
 const TIPS := ["Every big town has an airport. Pick a town on the map and tap Fly there.", "Police only chase what they can see. Break their line of sight and the stars fade.", "You can ride horses, camels and elephants.", "Rockets leave from Cape Canaveral, near New York on this map.", "Hold Gas and steer with your thumb. Drift swings the car round tight corners.", "Twelve postcards are hidden in the eight big cities."]
 
 var pad: Pad

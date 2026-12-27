@@ -38,6 +38,11 @@ func lift() -> float:
 	if g.in_car: return float(drift()) - float(down(JOY_BUTTON_X))
 	return float(down(JOY_BUTTON_A)) - float(down(JOY_BUTTON_B))
 
+## A shake in the hands: shots, knocks, blows and blasts. `n` as strong as the picture shakes, 0 to about 0.45.
+func rumble(n: float) -> void:
+	if not on or _id() < 0 or g.ui.settings["rumble"] <= 0 or g.state != "play": return
+	Input.start_joy_vibration(_id(), clampf(0.12 + n * 3.5, 0, 1), clampf(n * 3.0 - 0.12, 0, 1), clampf(0.09 + n * 0.9, 0.09, 0.45))
+
 func _drop() -> void:
 	on = false
 	g.ui.pad.touch = DisplayServer.is_touchscreen_available() and g.ui.settings["with"] != 2.0

@@ -264,7 +264,7 @@ static func blast(at: Vector3, yours := true) -> void:
 	var t := l.create_tween()
 	t.tween_property(l, "light_energy", 0.0, 0.7)
 	t.tween_callback(l.queue_free)
-	Sound.at("explosion-%d" % (1 + randi() % 3), at, 8)
+	Sound.at("explosion-far" if at.distance_to(Sound.ear) > 170 else Sound.one("explosion", 3), at, 8, randf_range(0.9, 1.08), true)
 	for w: Folk in Folk.all.duplicate():
 		var d := w.global_position - at
 		if d.length() < 7: w.hurt(150 * (1 - d.length() / 8), (d.normalized() + Vector3.UP * 0.7) * 6, w.global_position + Vector3.UP, false)

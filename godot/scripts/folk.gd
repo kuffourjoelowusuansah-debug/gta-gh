@@ -134,9 +134,9 @@ static func alarm(at: Vector3, r: float, level: int, by: Folk = null, yours := t
 func hurt(n: float, push: Vector3, at: Vector3, by_you: bool, fist := false) -> void:
 	if dead: return
 	hp -= n
-	if fist: Sound.at("body-fall-%d" % (1 + randi() % 3), at, -5, 1.5)
+	if fist: Sound.at(Sound.one("body-fall", 3), at, -5, 1.5)
 	else:
-		Sound.at("shot-body-%d" % (1 + randi() % 6), at, 0)
+		Sound.at(Sound.one("shot-body", 6), at, 0)
 		Fx.blood(at, (push.normalized() + Vector3.UP * 0.1).normalized())
 	if fist and hp < 35: Fx.blood(at, push.normalized())
 	if by_you: game.police.crime(global_position, 2 if hp <= 0 else 1, true, role == "thug", role == "cop")
@@ -162,7 +162,7 @@ func knock(push: Vector3, at: Vector3) -> void:
 	_away = global_position - push
 	body.fall(push, at)
 	begin_to("down", randf_range(1.8, 2.8))
-	Sound.at("body-fall-%d" % (1 + randi() % 3), global_position, -3)
+	Sound.at(Sound.one("body-fall", 3), global_position, -3)
 
 func die(push: Vector3, at: Vector3, by_you: bool) -> void:
 	dead = true
@@ -208,13 +208,38 @@ static func _sort() -> void:
 			var k := Vector2i(floori(c.global_position.x / 24.0), floori(c.global_position.z / 24.0))
 			for x in [-1, 0, 1]:
 				for z in [-1, 0, 1]: _wheels.get_or_add(k + Vector2i(x, z), []).append(c)
+	elif f - _sorted == 1: return            # every other picture is enough for who stands where
 	_sorted = f
 	_cells.clear()
+	_blocks.clear()
 	for w in all:
-		if not w.dead: _cells.get_or_add(Vector2i(floori(w.global_position.x / 3.0), floori(w.global_position.z / 3.0)), []).append(w)
+		if w.dead: continue
+		var p := w.global_position
+		_cells.get_or_add(Vector2i(floori(p.x / 3.0), floori(p.z / 3.0)), []).append(w)
+		_blocks.get_or_add(Vector2i(floori(p.x / 24.0), floori(p.z / 24.0)), []).append(w)
+
+static var _blocks := {}
+## Everybody within 24 to 48 metres.
+static func around(p: Vector3) -> Array:
+	_sort()
+	var out := []
+	var k := Vector2i(floori(p.x / 24.0), floori(p.z / 24.0))
+	for x in [-1, 0, 1]:
+		for z in [-1, 0, 1]:
+			if _blocks.has(k + Vector2i(x, z)): out.append_array(_blocks[k + Vector2i(x, z)])
+	return out
+static func cars_around(p: Vector3) -> Array:
+	_sort()
+	return _wheels.get(Vector2i(floori(p.x / 24.0), floori(p.z / 24.0)), [])
 
 static var _planes: Array[Plane] = []
 static var _planes_at := -1
+## Whether a round thing so big could be in the picture.
+static func in_view(p: Vector3, r: float) -> bool:
+	for k in range(2, _planes.size()):
+		if _planes[k].distance_to(p) > r: return false
+	return true
+
 func _seen(cam: Camera3D) -> bool:
 	if cam == null: return true
 	var f := Engine.get_process_frames()

@@ -203,10 +203,17 @@ static func airport(from: Earth.Town1) -> Earth.Town1:
 	return best if best else l[0][1]
 
 # ---------------------------------------------------------------- what is near is built, what is far goes
+var _turn := 0
 func _process(dt: float) -> void:
 	var e := land.eye()
-	for n: int in towns: (towns[n] as Burg).near(e, dt)
-	for n: int in thorps: (thorps[n] as Thorp).near(e, dt)
+	_turn += 1                             # each place gets its turn every eighth frame
+	var i := 0
+	for n: int in towns:
+		i += 1
+		if (i + _turn) % 8 == 0: (towns[n] as Burg).near(e, dt * 8)
+	for n: int in thorps:
+		i += 1
+		if (i + _turn) % 8 == 0: (thorps[n] as Thorp).near(e, dt * 8)
 	_tick -= dt
 	if _tick > 0: return
 	_tick = 0.3

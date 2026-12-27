@@ -83,6 +83,19 @@ static func make_kind(k: String, paint := Color.TRANSPARENT) -> Car:
 	c._skin = b.mesh.surface_get_material(0).duplicate()
 	c._skin.set_shader_parameter("paint", paint)
 	b.set_surface_override_material(0, c._skin)
+	# from further off, where nobody sees the wheels turn, body and wheels are drawn as one
+	var one := "res://vehicles/far/%s.res" % k
+	if not _kept.has(one): _kept[one] = load(one) if ResourceLoader.exists(one) else null
+	if _kept[one]:
+		for n: Node in m.get_children():
+			if n is MeshInstance3D and n.name != "Shade": n.visibility_range_end = 38.0
+		var far := MeshInstance3D.new()
+		far.name = "Afar"
+		far.mesh = _kept[one]
+		far.visibility_range_begin = 38.0
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		far.set_surface_override_material(0, c._skin)
+		m.add_child(far)
 	return c
 
 var _skin: ShaderMaterial
@@ -198,6 +211,7 @@ func _ready() -> void:
 		_wheel3d = m.get_node("SteeringWheel")
 		_wheel_rest = _wheel3d.basis
 	_siren = AudioStreamPlayer3D.new()
+	_siren.bus = Sound.WORLD
 	add_child(_siren)
 	body_entered.connect(_on_hit)
 
@@ -217,6 +231,7 @@ func _voices() -> void:
 		a.unit_size = 9
 		a.max_db = 0
 		a.volume_db = -80
+		a.bus = Sound.WORLD
 		a.position = Vector3(0, 0.6, 1.6)
 		add_child(a)
 		_engine.append(a)
@@ -239,7 +254,7 @@ func _on_hit(b: Node) -> void:
 		crashed.emit(f, b)
 		if f > 5: damage((f - 4) * (0.9 * care if driven else 2.0))
 		if b is Car and f > 3: (b as Car).damage((f - 2) * (1.2 * (b as Car).care if (b as Car).driven else 3.0))
-		Sound.at("crash-%d" % (1 + randi() % 2), global_position, clampf(-14 + f * 1.4, -14, 2))
+		Sound.at(Sound.one("crash", 2), global_position, clampf(-14 + f * 1.4, -14, 2))
 
 
 func set_driven(on: bool) -> void:
@@ -248,7 +263,9 @@ func set_driven(on: bool) -> void:
 	throttle = 0
 	steer = 0
 	handbrake = false
+	var yours: bool = Folk.game != null and Folk.game.get("car") == self       # your own engine is not dulled by sitting inside
 	for a in _engine:
+		a.bus = &"Master" if yours else Sound.WORLD
 		if on: a.play()
 		else: a.stop()
 	if on: _skid.play()
@@ -391,26 +408,28 @@ func _physics_process(dt: float) -> void:
 		linear_velocity = Vector3.ZERO
 		angular_velocity = Vector3.ZERO
 	_last_v = linear_velocity
+	# an empty car that stands still goes to sleep. A knock wakes it
+	if not alive and down > 1 and v < 0.12 and angular_velocity.length_squared() < 0.02 and linear_velocity.length_squared() < 0.03:
+		_rest_t += dt
+		if _rest_t > 0.7:
+			_rest_t = 0
+			sleeping = true
+	else: _rest_t = 0
+
+var _rest_t := 0.0
+var _braked := -1
 
 
 func _process(dt: float) -> void:
 	if not driven and burning <= 0 and (driver == null and absf(speed) < 0.05 and sleeping or global_position.distance_squared_to(eye) > 14400):
 		if _hummer and _hummer.playing: _hummer.stop()      # parked or far away: nothing to see or hear
 		return
-	for w in _wheels:
-		w["turn"] = wrapf(w["turn"] + speed / float(spec["r"]) * dt * (0.0 if handbrake and not w["front"] else 1.0), -PI, PI)
-		var y := (w["hub"] as Vector3) + Vector3.UP * float(w["drop"])
-		var b := Basis(Vector3.UP, -_angle if w["front"] else 0.0)
-		w["node"].transform = Transform3D(b * Basis(Vector3.RIGHT, w["turn"]), w["node"].position.lerp(y, 1.0 - exp(-25 * dt)))
-		if w["brake"]: w["brake"].transform = Transform3D(b, w["node"].position)
-	if _wheel3d: _wheel3d.basis = _wheel_rest * Basis(Vector3.BACK, clampf(_angle * 3.2, -1.7, 1.7))
-	if bike:
-		var side := clampf(atan(speed * speed * tan(_angle) / base / 9.8), -0.75, 0.75)
-		$Model.rotation.z = lerpf($Model.rotation.z, side, 1.0 - exp(-8 * dt))
+	if driven or global_position.distance_squared_to(eye) < 4900: _roll(dt)
 	var braking := (driven or driver != null) and (throttle < -0.01 or handbrake)
-	if _tail: _tail.emission_energy_multiplier = 4.0 if braking else 0.5
-	if _skin:
-		_skin.set_shader_parameter("brake", 1.0 if braking else 0.0)
+	if int(braking) != _braked:
+		_braked = int(braking)
+		if _tail: _tail.emission_energy_multiplier = 4.0 if braking else 0.5
+		if _skin: _skin.set_shader_parameter("brake", 1.0 if braking else 0.0)
 	if burning > 0:
 		burning -= dt
 		if burning <= 0: explode()
@@ -432,6 +451,19 @@ func _process(dt: float) -> void:
 		_engine[i].volume_db = linear_to_db(maxf(0.0001, sqrt(near) * (0.32 + 0.4 * absf(throttle))))
 		_engine[i].pitch_scale = clampf(lerpf(1.0, revs / mid, 0.8), 0.6, 1.6)
 	_skid.volume_db = linear_to_db(maxf(0.0001, slide * 0.5))
+
+## The wheels turn and steer, and a bike leans.
+func _roll(dt: float) -> void:
+	for w in _wheels:
+		w["turn"] = wrapf(w["turn"] + speed / float(spec["r"]) * dt * (0.0 if handbrake and not w["front"] else 1.0), -PI, PI)
+		var y := (w["hub"] as Vector3) + Vector3.UP * float(w["drop"])
+		var b := Basis(Vector3.UP, -_angle if w["front"] else 0.0)
+		w["node"].transform = Transform3D(b * Basis(Vector3.RIGHT, w["turn"]), w["node"].position.lerp(y, 1.0 - exp(-25 * dt)))
+		if w["brake"]: w["brake"].transform = Transform3D(b, w["node"].position)
+	if _wheel3d: _wheel3d.basis = _wheel_rest * Basis(Vector3.BACK, clampf(_angle * 3.2, -1.7, 1.7))
+	if bike:
+		var side := clampf(atan(speed * speed * tan(_angle) / base / 9.8), -0.75, 0.75)
+		$Model.rotation.z = lerpf($Model.rotation.z, side, 1.0 - exp(-8 * dt))
 
 var _hummer: AudioStreamPlayer3D
 

@@ -5,6 +5,11 @@ extends SceneTree
 ##   godot --headless --path . -s tools/build_far.gd
 
 func _initialize() -> void:
+	DirAccess.make_dir_recursive_absolute("res://vehicles/far")
+	for k: String in ["sedan", "taxi", "trotro", "cruiser", "interceptor", "vortex", "okada", "superbike"]: whole(k)
+	if OS.get_cmdline_user_args().has("cars"):
+		quit()
+		return
 	DirAccess.make_dir_recursive_absolute("res://animals/far")
 	for f in DirAccess.get_files_at("res://animals"):
 		if f.ends_with(".res") and not f.begins_with("sea_"): animal(f)
@@ -19,6 +24,36 @@ func _initialize() -> void:
 
 func texel(im: Image, uv: Vector2) -> Color:
 	return im.get_pixel(int(fposmod(uv.x, 1.0) * (im.get_width() - 1)), int(fposmod(uv.y, 1.0) * (im.get_height() - 1))) if im else Color.WHITE
+
+## Body and wheels of a traffic car as one model, for when it is too far off to see the wheels turn.
+func whole(k: String) -> void:
+	var src: Node3D = load("res://vehicles/%s.scn" % k).instantiate()
+	var im := ImporterMesh.new()
+	var st := [SurfaceTool.new(), SurfaceTool.new()]
+	for t: SurfaceTool in st: t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mats := [null, null]
+	for mi: MeshInstance3D in src.find_children("*", "MeshInstance3D", true, false):
+		if mi.name == "Shade": continue
+		var at := mi.transform
+		var up := mi.get_parent()
+		while up is Node3D and up != src:
+			at = up.transform * at
+			up = up.get_parent()
+		for s in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(s)
+			var i := 0 if mat is ShaderMaterial else 1
+			if mats[i] == null: mats[i] = mat
+			st[i].append_from(mi.mesh, s, at)
+	for i in 2:
+		if mats[i] == null: continue
+		st[i].index()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, st[i].commit_to_arrays(), [], {}, mats[i], ["body", "glass"][i])
+	im.generate_lods(25, 60, [])
+	var out := ImporterMesh.new()                       # only the points the finest level still wanted from forty metres
+	for s in im.get_surface_count(): out.add_surface(Mesh.PRIMITIVE_TRIANGLES, light(im, s, 9000), [], {}, im.get_surface_material(s), im.get_surface_name(s))
+	out.generate_lods(25, 60, [])
+	print(k, " ", im.get_surface_arrays(0)[Mesh.ARRAY_INDEX].size() / 3, " -> ", out.get_surface_arrays(0)[Mesh.ARRAY_INDEX].size() / 3, " ", error_string(ResourceSaver.save(out.get_mesh(), "res://vehicles/far/%s.res" % k, ResourceSaver.FLAG_COMPRESS)))
+	src.free()
 
 func car() -> void:
 	var src: Node3D = load("res://car/car.scn").instantiate()

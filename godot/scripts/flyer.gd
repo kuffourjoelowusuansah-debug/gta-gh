@@ -68,7 +68,7 @@ func _shoot(d: float) -> void:
 		var hit: bool = randf() < clampf(0.5 - d * 0.0014, 0.14, 0.42) - game.mercy() * 0.04 and Town.clear(from, to)
 		Fx.tracer(from, to + Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)) * (0.2 if hit else 3.0))
 		Fx.muzzle(from, craft.global_basis.z)
-		Sound.at("rifle-far" if d > 60 else "rifle-1", from, 0)
+		Sound.at("rifle-far" if d > 60 else "rifle-1", from, 0, 1.0, true)
 		if hit:
 			if game.in_car: (game.car as Car).damage(2.6)
 			game.hurt(1.6 if game.in_car else 8.0, from)
