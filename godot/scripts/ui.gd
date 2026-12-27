@@ -491,7 +491,7 @@ func _row(v: Control, t: String, small: String, right: String, f: Callable, on :
 	var b := _add_button(v, "", f)
 	b.disabled = not on
 	b.add_theme_stylebox_override("disabled", Look.board(Color(Look.PANEL, 0.45), 12, 22))
-	b.custom_minimum_size = Vector2(350, 78)
+	b.custom_minimum_size = Vector2(350, 78 if small.length() < 38 else 96)
 	var c := VBoxContainer.new()
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	c.offset_left = 18
@@ -501,7 +501,10 @@ func _row(v: Control, t: String, small: String, right: String, f: Callable, on :
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var a := Look.label(t, 28, true)
 	var d := Look.label(small, 16, false, Look.SAND)
-	d.clip_text = true
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.max_lines_visible = 2
+	d.text_overrun_behavior = TextServer.OVERRUN_TRIM_WORD_ELLIPSIS
+	d.add_theme_constant_override("line_spacing", -3)
 	c.add_child(a)
 	c.add_child(d)
 	b.add_child(c)

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c207tskh2bq3y"
-path="res://.godot/imported/kwame.webp-83fc4fcc7b4ad100451bb51ec667fe1c.ctex"
+uid="uid://6r4no6ohj3aq"
+path="res://.godot/imported/5-spacewalk.jpg-0ea12ffe3b8bf7db3eecf339440d2d46.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://ui/kwame.webp"
-dest_files=["res://.godot/imported/kwame.webp-83fc4fcc7b4ad100451bb51ec667fe1c.ctex"]
+source_file="res://store/5-spacewalk.jpg"
+dest_files=["res://.godot/imported/5-spacewalk.jpg-0ea12ffe3b8bf7db3eecf339440d2d46.ctex"]
 
 [params]
 

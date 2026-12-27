@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cd4ciux3r07vq"
-path="res://.godot/imported/kojo.webp-cb9ab4a5264e3bf1a923a465da2b27bb.ctex"
+uid="uid://cgs3q0cgbxuwq"
+path="res://.godot/imported/6-moon.jpg-a9eb3c49bbd91bafe196b9e7c5b38d14.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://ui/kojo.webp"
-dest_files=["res://.godot/imported/kojo.webp-cb9ab4a5264e3bf1a923a465da2b27bb.ctex"]
+source_file="res://store/6-moon.jpg"
+dest_files=["res://.godot/imported/6-moon.jpg-a9eb3c49bbd91bafe196b9e7c5b38d14.ctex"]
 
 [params]
 

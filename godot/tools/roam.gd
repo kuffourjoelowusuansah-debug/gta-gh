@@ -4,7 +4,7 @@ extends Node
 var g: Node3D
 var pics := "-"
 func ok(what: String, yes: bool) -> void: print("ok    " if yes else "WRONG ", what)
-func wait(s: float) -> void: await get_tree().create_timer(s, false).timeout
+func wait(s: float) -> void: await get_tree().create_timer(s, true).timeout
 func ready_again(most := 90.0) -> void:
 	var t := 0.0
 	while (g.state != "play" or g.busy) and t < most:
@@ -195,3 +195,15 @@ func jobs(a: Array) -> void:
 		ok("job %d starts: %s" % [k, g.now().get("do", "?")], g.mission >= 0 and not g.now().is_empty())
 		await wait(2)
 		await shot("job%d" % k)
+
+func pages(a: Array) -> void:
+	await to(a[0])
+	g._halt()
+	await wait(0.3)
+	g.done.erase("tower"); g.done.erase("countdown"); g.done.erase("home")
+	g.ui.title(g.done, g.next_mission(), g.cash, g.who, Places.label(Town.id), g.sights.size())
+	await wait(0.5); await shot("title")
+	g.ui._missions(); await wait(0.3); await shot("missions")
+	g.ui._settings(func() -> void: pass); await wait(0.3); await shot("settings")
+	g.ui.paused(false); await wait(0.3); await shot("pause")
+	g.ui.work(Missions.SIDE); await wait(0.3); await shot("work")

@@ -37,6 +37,7 @@ var job := {}                # the mission itself, with its places worked out
 var jobs := 0                # small jobs done so far
 var runners: Array = []      # rivals and prey on their way: [car, corner, name, how long stuck]
 var _rider := "Dr. Owusu"
+var _won := {}               # ambushes you already beat, kept when you try again
 var _done_at := {}           # which things of a step are done
 var _marks: Array[Node3D] = []
 var _rock := 0.0
@@ -369,7 +370,8 @@ func _clear_step() -> void:
 	for x in fleet:
 		if is_instance_valid(x): x.queue_free()
 	fleet.clear()
-	_done_at = {}
+	_done_at = _won.duplicate() if _hard == Vector2i(mission, step) and now().get("do", "") == "escort" else {}
+	_open_at = -1
 	if ui: ui.boss("", 0)
 
 func _set_passenger(on: bool) -> void:
@@ -1266,7 +1268,7 @@ func _run_on(r: Array, what: String, dt: float) -> void:
 	var want := 17.0
 	match what:
 		"race":
-			want = 18.8 - easy * 0.7
+			want = (17.8 if mission < 6 else 18.8) - easy * 0.9
 			if c is Craft: want = 19.5 - easy * 0.7
 			want = clampf(want + (_left_of(r[1], c.global_position) - _left_of(leg, me())) * (0.07 + 0.04 * easy), 12.0 - 1.5 * easy, 23.0 - easy) - runners.find(r) * 0.8
 		"chase":
@@ -1450,7 +1452,9 @@ func _escort(s: Dictionary, dt: float) -> void:
 	var at: int = runners[0][1]
 	for k: int in s["ambush"]:
 		if at >= k and not _done_at.has(k) and prey.speed > 4:
+			if _done_at.is_empty(): _won = {}
 			_done_at[k] = true
+			_open_at = k
 			var n := 0
 			for e: Array in s["gang"]:
 				var to := _corner(legs[mini(at, legs.size() - 1)])
@@ -1473,6 +1477,12 @@ func _escort(s: Dictionary, dt: float) -> void:
 			Fx.tracer(from, prey.global_position + Vector3.UP)
 			Sound.at("pistol-1", from, -2)
 			prey.hp -= 1.2
+	if _open_at >= 0 and foes.all(func(f: Variant) -> bool: return not is_instance_valid(f) or f.dead):
+		_won[_open_at] = true
+		_open_at = -1
+		prey.hp = minf(100, prey.hp + 25)
+		hp = minf(100, hp + 30)
+		ui.note("The road is clear. The van can go on.")
 	if at >= legs.size() and absf(prey.speed) < 1.5:
 		ui.boss("", 0)
 		s_at_prey()
@@ -1506,6 +1516,7 @@ func _gates(s: Dictionary) -> void:
 	ui.boss("%d of %d" % [leg + 1, l.size()], -1)
 
 var _gates_of := -1
+var _open_at := -1
 var _seen_for := 0.0
 var _t_shot := 0.0                          # when the next enemy plane may shoot
 var _prey_hp := 100.0

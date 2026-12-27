@@ -14,6 +14,7 @@ var _heat := 0.0
 var _unseen := 0.0
 var _cuff := 0.0
 var _send := 0.0
+var _clock := 0.0
 var units: Array[Car] = []
 var cap := 5                  # a mission can keep the chase from growing
 var off := false              # some missions leave the police out of it
@@ -93,6 +94,7 @@ func cuff(dt: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	if game.state != "play": return
+	_clock += dt
 	if stars == 0:
 		for c: Car in units.duplicate():
 			if not is_instance_valid(c): units.erase(c)
@@ -125,6 +127,7 @@ func _patrol() -> void:
 	var me: Vector3 = game.me()
 	var best := -1
 	var score := INF
+	var fwd: Vector3 = game.car.global_basis.z * signf(game.car.speed + 0.01) if game.in_car and is_instance_valid(game.car) else Vector3.ZERO
 	for i in Town.nodes.size():
 		var p := Town.crossing(i)
 		var d := p.distance_to(Vector2(me.x, me.z))
@@ -132,8 +135,10 @@ func _patrol() -> void:
 		var free := true
 		for c in Car.all:
 			if Vector2(c.global_position.x, c.global_position.z).distance_to(p) < 9: free = false
-		if free and d + randf() * 40 < score:
-			score = d
+		# after you, not head-on into you
+		var s := d + randf() * 40 + maxf(0, (p - Vector2(me.x, me.z)).normalized().dot(Vector2(fwd.x, fwd.z))) * 110
+		if free and s < score:
+			score = s
 			best = i
 	if best < 0: return
 	var at := Town.crossing(best)
@@ -199,6 +204,7 @@ func _chase(c: Car, dt: float) -> void:
 		return
 	var want := 18.0 + stars * 0.8
 	if slow: want = clampf((d - 10) * 0.9, 3.5, 20.0)
+	elif d < 9 and fmod(_clock + c.get_instance_id() % 7, 7.0) > 2.0: want = minf(24.0, absf(game.car.speed) - 1.0)   # a shove now and then, not all the time
 	elif d < 16: want = minf(24.0, absf(game.car.speed) + 2.0)
 	follow(c, to, want, dt)
 

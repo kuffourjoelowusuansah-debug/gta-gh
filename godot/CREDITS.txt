@@ -18,10 +18,12 @@ Car doors and part of the car engines: Car Sound Effects Pack, OpenGameArt. The 
 Traffic: IgnasD, OpenGameArt.
 Bullet hits and blood: qubodup and ezduzziteh, OpenGameArt.
 Voices: Emopreben, thebardofblasphemy and nocturnalvanguard (AuraVoice), OpenGameArt.
+Birds, jungle, night and surf: yorgen (australwaves.com), OpenGameArt. Bears and camels: AntumDeluge, OpenGameArt, the bears from the U.S. Fish & Wildlife Service.
+Rocket engine: Kenney, with added rumble.
 Others: Freesound and OpenGameArt, through game-sound-effects.
 
 Music
-CC0, OpenGameArt. "New Sunrise" and "Production Theme Intro" by nene, "The Hunt" by Sudocolon, "The Rush" by tebruno99.
+CC0, OpenGameArt. "New Sunrise" and "Production Theme Intro" by nene, "The Hunt" by Sudocolon, "A Flawless Getaway" by vitalezzz, "The Rush" by tebruno99, "Super Wreck Roadway" by Umplix, "Sunset Plains" by Yoiyami, "Skypole Gorge" by jomusic, "Observing the Star" by yd, "The Magnificent Cosmos" by Adiutorium.
 
 World map
 Made with Natural Earth (naturalearthdata.com), public domain.

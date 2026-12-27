@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c7rb6xg27xdj5"
-path="res://.godot/imported/owusu.webp-2606f9bb10caa7e38e45f0015c7b7e5b.ctex"
+uid="uid://0s4w0tddst0y"
+path="res://.godot/imported/feature-1024x500.jpg-5e93cd2e2d02104db58d9332325a65de.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://ui/owusu.webp"
-dest_files=["res://.godot/imported/owusu.webp-2606f9bb10caa7e38e45f0015c7b7e5b.ctex"]
+source_file="res://store/feature-1024x500.jpg"
+dest_files=["res://.godot/imported/feature-1024x500.jpg-5e93cd2e2d02104db58d9332325a65de.ctex"]
 
 [params]
 
