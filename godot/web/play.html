@@ -89,6 +89,39 @@ async function get(name, tick) {
     }
   }
 }
+// a part of the game file, straight from the store into its place: a phone has no room for a second copy
+async function into(name, whole, at, tick) {
+  const c = await kept;
+  for (let go = 0, done = 0; ; go++) {
+    tick(-done);
+    done = 0;
+    try {
+      let r = c && await c.match(name).catch(() => null);
+      if (!r) {
+        r = await fetch(name);
+        if (!r.ok || (r.headers.get('content-type') || '').includes('text/html')) throw new Error(`${r.status} ${name}`);
+        if (c && go < 2) {
+          await c.put(name, r);
+          r = await c.match(name);
+        }
+      }
+      const s = r.body.getReader();
+      for (let b = await s.read(); !b.done; b = await s.read()) {
+        whole.set(b.value, at + done);
+        done += b.value.length;
+        tick(b.value.length);
+      }
+      if (done !== Math.min(BUILD.piece, whole.length - at)) {
+        if (c) await c.delete(name);
+        throw new Error(`Only a part of ${name} came`);
+      }
+      return;
+    } catch (e) {
+      if (go === 4) throw e;
+      await new Promise((ok) => setTimeout(ok, 900 * (go + 1)));
+    }
+  }
+}
 async function sweep() {
   const c = await kept;
   if (!c) return;
@@ -131,6 +164,7 @@ window.OpenWorld = {
     return (turned() ? Math.max(n('paddingTop'), n('paddingBottom')) : Math.max(n('paddingLeft'), n('paddingRight'))) / innerWidth;
   },
   ask: (q, was) => prompt(q, was),
+  up: () => note('ow.next.start', null),
 };
 
 // ---- start
@@ -158,7 +192,7 @@ canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took
   const pack = BUILD.pack;
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   const eng = BUILD.engines[kind];
-  const total = pack.size + eng.size;
+  const total = pack.whole + eng.size;
   let got = 0;
   const tick = (n) => {
     got += n;
@@ -167,13 +201,12 @@ canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took
   };
   tick(0);
   await sweep().catch(() => {});
-  const whole = new Uint8Array(pack.whole);
+  let whole = new Uint8Array(pack.whole);
   const left = pack.parts.map((name, i) => [name, i]);
-  const one = async () => { for (let j = left.shift(); j; j = left.shift()) whole.set(new Uint8Array(await open(await get(j[0], tick))), j[1] * BUILD.piece); };
+  const one = async () => { for (let j = left.shift(); j; j = left.shift()) await into(j[0], whole, j[1] * BUILD.piece, tick); };
   const script = new Promise((ok, no) => { const s = document.createElement('script'); s.src = eng.js; s.onload = ok; s.onerror = () => no(new Error('The engine did not load')); document.head.append(s); });
-  const wasm = get(eng.wasm, tick);
-  await Promise.all([one(), one(), one(), script, wasm]);
-  let bytes = await open(await wasm);
+  let bytes = null;
+  await Promise.all([one(), one(), one(), script, get(eng.wasm, tick).then(open).then((b) => { bytes = b; })]);
   $('bar').hidden = true;
   $('go').hidden = false;
   say(phone ? 'Hold the phone sideways.' : 'Move with W, A, S and D. Look round with the mouse.', phone && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent) ? 'For the whole screen: Share, then Add to Home Screen.' : '');
@@ -190,18 +223,18 @@ canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took
     return Promise.resolve(new Response(b, { headers: { 'content-type': 'application/wasm' } }));
   };
   const engine = new Engine({
-    canvas, executable: kind, mainPack: 'game.pck', args: ['--main-pack', 'game.pck'], canvasResizePolicy: 2, focusCanvas: true, unloadAfterInit: false,
+    canvas, executable: kind, mainPack: 'game.pck', args: ['--main-pack', 'game.pck'], canvasResizePolicy: 2, focusCanvas: true, unloadAfterInit: true,
     emscriptenPoolSize: 12, godotPoolSize: 4, fileSizes: {}, gdextensionLibs: [],
     onPrintError: (...a) => { console.error(...a); },
     onExit: () => fail('The game closed'),
   });
   await engine.init(kind);
   await engine.preloadFile(whole.buffer, 'game.pck');
+  whole = null;
   await engine.start();
   up = true;
   front.style.display = 'none';
   canvas.focus();
-  setTimeout(() => note('ow.next.start', null), 45000);
 })().catch(stop);
 let gone = false;
 function stop(e) {
@@ -210,6 +243,8 @@ function stop(e) {
   if (!simple && !ask.has('full')) { note('ow.next.engine', 'simple'); note('ow.next.start', null); location.reload(); return; }
   fail(e);
 }
+// left on purpose, which is no crash
+addEventListener('pagehide', () => note('ow.next.start', null));
 addEventListener('unhandledrejection', (e) => stop(e.reason));
 </script>
 </body>

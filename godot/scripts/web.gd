@@ -50,6 +50,10 @@ static func song(n: String) -> void: _page.song(n)
 static func song_level(v: float) -> void: _page.level(v)
 static func song_on() -> bool: return bool(_page.playing())
 
+## The menu is up: this engine works here.
+static func up() -> void:
+	if on: _page.up()
+
 ## The room a phone's camera and round corners need at each side.
 static func edge() -> float: return float(_page.edge())
 

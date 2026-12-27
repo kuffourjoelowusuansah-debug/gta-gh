@@ -5,7 +5,6 @@
 
 Gets Godot by itself when it is not installed. Vercel runs this after the web game is built (see vercel.json)."""
 import glob, gzip, hashlib, io, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
-from concurrent.futures import ThreadPoolExecutor
 
 V = '4.7.2'
 FROM = f'https://github.com/godotengine/godot/releases/download/{V}-stable/'
@@ -90,15 +89,14 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(OUT)
     b = {'piece': PIECE, 'engines': {}}
-    with ThreadPoolExecutor(os.cpu_count() or 2) as many:
-        f = f'{WORK}/game.pck'
-        r = run(godot, '--headless', '--path', '.', '--export-pack', 'Browser', f)
-        if not os.path.exists(f): raise SystemExit(r.stdout[-3000:])
-        d = open(f, 'rb').read()
-        os.remove(f)
-        parts = list(many.map(press, [d[i:i + PIECE] for i in range(0, len(d), PIECE)]))
-        b['pack'] = {'whole': len(d), 'size': sum(map(len, parts)), 'parts': [put(f'files/game-{i}.bin', p) for i, p in enumerate(parts)]}
-        say(len(d), 'bytes, to download', b['pack']['size'])
+    f = f'{WORK}/game.pck'
+    r = run(godot, '--headless', '--path', '.', '--export-pack', 'Browser', f)
+    if not os.path.exists(f): raise SystemExit(r.stdout[-3000:])
+    d = open(f, 'rb').read()
+    os.remove(f)
+    parts = [d[i:i + PIECE] for i in range(0, len(d), PIECE)]      # nearly all of it is pressed already
+    b['pack'] = {'whole': len(d), 'parts': [put(f'files/game-{i}.bin', p) for i, p in enumerate(parts)]}
+    say(len(d), 'bytes to download')
     for kind, z in (('full', 'web_release.zip'), ('simple', 'web_nothreads_release.zip')): b['engines'][kind] = engine(kind, z)
     b['cities'] = {os.path.basename(f)[:-5]: put('files/' + os.path.basename(f)[:-5] + '.bin', open(f, 'rb').read()) for f in sorted(glob.glob(f'{GAME}/places/*.city'))}
     left = re.search(r'name="Browser".*?exclude_filter="(.*?)"', open(f'{GAME}/export_presets.cfg').read(), re.S)[1]

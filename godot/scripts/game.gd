@@ -150,6 +150,7 @@ func _ready() -> void:
 	ui.job.connect(_side_job)
 	ui.pad.touch = DisplayServer.is_touchscreen_available()
 	await _load()
+	Web.up()
 	_title()
 	ui.fade(false, 0.8)
 
