@@ -11,6 +11,8 @@ static var walks: Array = []
 static var spots := {}
 static var left := false                # they drive on the left here
 static var sea := -100.0
+static var wild := false             # no streets at all: the Moon and the space station
+static var gravity := 20.0
 static var _medians := false
 static var _hull := PackedVector2Array()
 static var _heights := PackedFloat32Array()
@@ -34,6 +36,8 @@ static func open(root: Node) -> void:
 	spots = p["spots"]
 	left = p["left"]
 	sea = p["sea"]
+	wild = p.get("wild", false)
+	gravity = 2.6 if id == "moon" else 20.0
 	_medians = p["medians"]
 	_hull = p["hull"]
 	_heights = p["heights"]
@@ -93,6 +97,7 @@ static func _part(p: Vector2, wide := false) -> Array:
 	return best
 
 static func height(x: float, z: float) -> float:
+	if wild: return land(x, z)
 	var p := Vector2(x, z)
 	var s := _part(p)
 	if s.size() and s[3] < links[s[0]]["h"]:
@@ -132,12 +137,12 @@ static func on_road(p: Vector3) -> bool:
 	if s.is_empty() or s[3] >= links[s[0]]["h"]: return false
 	return not _medians or height(p.x, p.z) == 0.0
 
-static func in_city(p: Vector3) -> bool: return Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), _hull)
+static func in_city(p: Vector3) -> bool: return not _hull.is_empty() and Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), _hull)
 
 ## The nearest place on a road, for whoever fell into the water: [place, turned]
 static func road_near(p: Vector3) -> Array:
 	var s := _part(Vector2(p.x, p.z), true)
-	if s.is_empty(): return [Vector3(nodes[0].x, 0, nodes[0].y), 0.0]
+	if s.is_empty(): return [Vector3(p.x, height(p.x, p.z), p.z), 0.0]
 	var l: PackedVector2Array = links[s[0]]["line"]
 	var d := (l[s[1] + 1] - l[s[1]]).normalized()
 	var q := l[s[1]].lerp(l[s[1] + 1], s[2]) + Vector2(-d.y, d.x) * lane_off(links[s[0]]["h"], true)
@@ -265,6 +270,9 @@ static func lane(from: int, to: int, inner: bool, start: bool) -> Vector2:
 
 ## A good stretch of pavement, seen from the road: x across from the kerb, z along. Cars stand at x < 0, people at x > 0.
 static func home() -> Transform3D:
+	if wild:
+		var h: Vector3 = spots.get("home", Vector3(0, 1.35, 5))
+		return Transform3D(Basis(), h)
 	if _medians: return Transform3D(Basis(), Vector3(8.6, 0, 66))
 	var best := 0.0
 	var at := Transform3D.IDENTITY
@@ -293,6 +301,7 @@ static var _root: Node3D
 
 ## The outlines of the buildings, for the map.
 static func houses() -> Array:
+	if wild: return []
 	if _houses.is_empty() and is_instance_valid(_root):
 		for c: CollisionShape3D in _root.find_children("*", "CollisionShape3D", true, false):
 			var b := c.shape as BoxShape3D

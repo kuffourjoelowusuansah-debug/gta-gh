@@ -9,7 +9,7 @@ func _ready() -> void:
 	if "place" in day: day.place = a[0]
 	add_child(day)
 	var cam := Camera3D.new()
-	cam.far = 4000
+	cam.far = 12000
 	add_child(cam)
 	cam.current = true
 	var shots: Array = []

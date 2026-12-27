@@ -43,17 +43,24 @@ const ALL := {
 		"people": [["m-cap", FAIR, MIXED_HAIR], ["f-pony", FAIR, MIXED_HAIR], ["m-swept", FAIR, MIXED_HAIR], ["f-waves", FAIR, MIXED_HAIR], ["m-bear", FAIR, ["9a948a"]], ["m-fringe", EAST, DARK_HAIR], ["f-bob", EAST, DARK_HAIR], ["m-wavy", BROWN, DARK_HAIR], ["f-silver", FAIR, ["d1ccc2"]], ["f-long", BROWN, DARK_HAIR]],
 		"tops": ["3f8cc4", "e9e6da", "2f6a5a", "e2a03a", "1f2a3a", "c4574a", "9fb0b4"]}}
 
+## Reached by rocket, not by aeroplane.
+const SPACE := {
+	"station": {"name": "Space station", "country": "400 km up", "at": Vector2(-20, 10), "kinds": [], "hello": ["Mind your head. There is no up in here.", "Sixteen sunrises a day. You never get used to it.", "The big window is the best place in the house.", "Hold the rail when you turn.", "Coffee comes in a bag here.", "Did you see the lightning over Africa?"],
+		"people": [["m-swept", FAIR, MIXED_HAIR], ["f-pony", BROWN, DARK_HAIR]], "tops": ["2c4a6b", "d8d4c8"]},
+	"moon": {"name": "The Moon", "country": "384,000 km away", "at": Vector2(0, 0), "kinds": [], "hello": ["Long steps. Let the ground go.", "That's home up there, that blue ball.", "Dust gets into everything.", "Quiet here, isn't it?", "The rover is slow, but it never stops.", "We grow our own beans, you know."],
+		"people": [["m-swept", FAIR, MIXED_HAIR], ["f-pony", BROWN, DARK_HAIR]], "tops": ["eceae4"]}}
+
 const BOTTOMS := ["27364a", "2a2f36", "5b5346", "3a3f45", "8a7d66", "1f2226"]
 const SHOES := ["1a1512", "e6e1d6", "3b2a20", "2a2d31"]
 
-static func here() -> Dictionary: return ALL[Town.id]
-static func label(id: String) -> String: return ALL[id]["name"]
+static func here() -> Dictionary: return ALL.get(Town.id, SPACE.get(Town.id, {}))
+static func label(id: String) -> String: return (ALL[id] if ALL.has(id) else SPACE[id])["name"]
 
 static func _one(a: Array) -> String: return a[randi() % a.size()]
 
 ## Somebody who could live here.
 static func look(id := "", n := -1) -> Array:
-	var p: Dictionary = ALL[id if id != "" else Town.id]
+	var p: Dictionary = ALL[id] if ALL.has(id) else here()
 	if not p.has("people"): return Folk.LOOKS[(n if n >= 0 else randi()) % Folk.LOOKS.size()]
 	var l: Array = p["people"]
 	var b: Array = l[(n if n >= 0 else randi()) % l.size()]
