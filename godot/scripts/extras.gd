@@ -2,14 +2,14 @@ class_name Extras
 extends Node3D
 ## What a place has besides its streets: a light plane at the airport, a jetty with a speedboat, the launch pad.
 
-const PLANE := Vector3(588, 0.1, 140)
+const PLANE := Vector3(619, 0.1, 140)
 const PAD := Vector3(590, 0, -330)
 
 var game: Node
 var plane: Craft
 var planes: Array = []                 # all that stand ready to be flown
 ## What stands on the apron, straight out of the doors of the hall.
-const READY := [["airplane", Vector3(588, 0.1, 140), "f2f3f0"], ["airplane", Vector3(583, 0.1, 27), "d8433a"], ["airplane", Vector3(583, 0.1, -27), "2f6fb0"], ["jetliner", Vector3(592, 0.1, 0), ""]]
+const READY := [["airplane", Vector3(619, 0.1, 140), "f2f3f0"], ["airplane", Vector3(583, 0.1, 27), "d8433a"], ["airplane", Vector3(583, 0.1, -27), "2f6fb0"], ["jetliner", Vector3(592, 0.1, 0), ""]]
 var boat: Craft
 var jetty := Transform3D.IDENTITY      # starts at the shore, +z goes out over the water
 var reach := 14.5                              # how far out the boat is tied up
