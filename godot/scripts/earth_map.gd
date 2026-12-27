@@ -171,7 +171,7 @@ func _process(dt: float) -> void:
 func _ask() -> void:
 	if zoom < 0.006: return
 	var step := 1.25 * maxf(get_viewport_rect().size.x - panel, 700.0) / zoom / PIC.x
-	if _made.size() and absf(Earth.dx(mx - _made[0])) < step * 30 and absf(mz - _made[1]) < step * 18 and step / float(_made[2]) < 1.4 and step / float(_made[2]) > 0.6: return
+	if _made.size() and absf(Earth.dx(mx - _made[0])) < step * 30 and absf(mz - _made[1]) < step * 18 and step / float(_made[2]) < 1.04 and step / float(_made[2]) > 0.6: return
 	_next = [mx, mz, step]
 	var c := Earth.tint_at(mx, mz)
 	c = c.lerp(Color("a9b88a"), 0.45)
@@ -199,10 +199,9 @@ func _draw() -> void:
 	_world.visible = false
 	var o := to_screen(-Earth.ROUND * 0.5, -270000)
 	while o.x > 0: o.x -= wide
-	if zoom < 0.02 or _made.is_empty():
-		while o.x < size.x:
-			draw_texture_rect(_tint, Rect2(o, Vector2(wide, wide * 0.5)), false)
-			o.x += wide
+	while o.x < size.x:                       # always there, for the edges until the finer picture is ready
+		draw_texture_rect(_tint, Rect2(o, Vector2(wide, wide * 0.5)), false)
+		o.x += wide
 	_near.visible = _made.size() > 0 and zoom >= 0.006
 	if _near.visible:
 		_near.size = Vector2(PIC) * float(_made[2]) * zoom
