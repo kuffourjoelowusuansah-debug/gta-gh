@@ -790,8 +790,15 @@ func _stand_free(p: Vector3) -> Vector3:
 		var y := Town.floor_at(Vector3(o.x, p.y, o.z))
 		if absf(y - p.y) > 2.0: continue
 		q.transform.origin = Vector3(o.x, y + 1.0, o.z)
-		if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty(): return Vector3(o.x, y, o.z)
+		if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty() and _open_round(Vector3(o.x, y + 0.7, o.z)) >= 7: return Vector3(o.x, y, o.z)
 	return p
+
+## In how many of twelve directions one could walk away from a place.
+func _open_round(p: Vector3) -> int:
+	var n := 0
+	for i in 12:
+		if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p, p + Vector3(sin(i * TAU / 12), 0, cos(i * TAU / 12)) * 3.2, 3)).is_empty(): n += 1
+	return n
 
 ## The car, boat or whatever this part needs, if you have not got it: you stay where you are.
 func _bring_car(s: Dictionary) -> void:
@@ -887,9 +894,10 @@ func _set_step(n: int) -> void:
 		"fight": _bring(s)
 		"take":
 			item_at = _by_car(s["at"], 0 if not is_instance_valid(prey) or prey.to_local(me()).x > 0 else 1) if s.has("near_car") else s["at"]
+			if s.has("near_car") and not player.floating: item_at = _stand_free(Vector3(item_at.x, Town.height(item_at.x, item_at.z), item_at.z))
 			item = _make_item(s["item"])
 			world.add_child(item)
-			item.global_position = item_at + Vector3.UP * (Town.height(item_at.x, item_at.z) + 0.02)
+			item.global_position = Vector3(item_at.x, Town.height(item_at.x, item_at.z) + 0.02, item_at.z)
 		"lose":
 			police.set_stars(s["stars"])
 		"chase", "race", "tail", "escort" when not s.has("rival") and not s.has("from"): _send_off(s)
@@ -1218,7 +1226,7 @@ func _mission(dt: float) -> void:
 				if _still > 1.0: _next_step()
 		"take":
 			_show_ring(item_at, 0.9)
-			if not in_car and player.global_position.distance_to(item_at) < 1.3:
+			if not in_car and player.global_position.distance_to(item_at) < 1.9:
 				item.queue_free()
 				item = null
 				Sound.play("ui-go", -6)
@@ -1598,7 +1606,7 @@ func _fix(s: Dictionary, dt: float) -> void:
 	if player.floating:
 		_marks[-1].global_position = g
 		_marks[-1].scale = Vector3.ONE * (0.42 + 0.04 * sin(Time.get_ticks_msec() * 0.004))
-	var near := (me() if player.floating else player.global_position).distance_to(g) < (1.5 if player.floating else 2.5) and not in_car
+	var near := (me() if player.floating else player.global_position).distance_to(g) < (1.5 if player.floating else 3.0) and not in_car
 	_still = _still + dt if near else maxf(0, _still - dt * 2)
 	var secs: float = s.get("secs", 3.0)
 	var n: int = s["way"].size()
