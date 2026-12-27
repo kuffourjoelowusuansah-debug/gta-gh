@@ -677,21 +677,29 @@ func _slope(p: Vector3, d: float) -> float:
 
 ## Somewhere on the way up that a car can reach.
 func _on_slope(n: int) -> Vector3:
+	var key := [_peak, n]
+	if _slopes.has(key): return _slopes[key]
 	var f := _foot_of()
 	var up := atan2(_peak.x - f.x, _peak.z - f.z)
 	var best := f
 	var score := INF
-	for k in 14:
-		var a := up + (n - 2.5) * 0.42 + (k % 7 - 3) * 0.05
-		var d := 130.0 + (n * 53) % 150 + (k / 7) * 45
+	var last := _on_slope(n - 1) if n > 0 else f             # and an easy way from the one before
+	for k in 55:
+		var a := up + (n - 2.5) * 0.42 + (k % 11 - 5) * 0.15
+		var d := 75.0 + (n * 23) % 50 + (k / 11) * 40
 		var p := f + Vector3(sin(a), 0, cos(a)) * d
 		if Town.land(p.x, p.z) < Town.water(p.x, p.z) + 0.6: continue
+		if n > 0 and p.distance_to(Vector3(last.x, p.y, last.z)) < 55: continue
 		var worst := 0.0
-		for q in 8: worst = maxf(worst, _slope(f.lerp(p, q / 7.0), 6))
+		for q in 25: worst = maxf(worst, maxf(_slope(f.lerp(p, q / 24.0), 5), _slope(last.lerp(p, q / 24.0), 5)))
+		worst -= d * 0.0004
 		if worst < score:
 			score = worst
 			best = p
-	return Vector3(best.x, Town.land(best.x, best.z), best.z)
+	_slopes[key] = Vector3(best.x, Town.land(best.x, best.z), best.z)
+	return _slopes[key]
+
+var _slopes := {}
 
 func _day_to(s: Dictionary) -> void:
 	if is_instance_valid(_day) and not Town.wild:
@@ -1068,7 +1076,7 @@ func _set_step(n: int) -> void:
 		"waves":
 			for g: String in ["pistol", job.get("arms", "pistol")]: guns[g] = maxi(int(guns.get(g, 0)), 120)
 			if not in_car and job.has("arms") and not bot: take(job["arms"])
-		"last": _still = float(s["secs"])
+		"last": _still = float(s["secs"]) * (1.0 - 0.13 * mercy())
 		"pickup":
 			if not s.has("stand"):
 				var r := Town.road_near(s["at"])
@@ -1555,11 +1563,11 @@ func _run_on(r: Array, what: String, dt: float) -> void:
 	var want := 17.0
 	match what:
 		"race":
-			want = (17.8 if mission < 6 else 18.8) - easy * 0.9
+			want = (16.2 if mission < 6 else 18.0) - easy * 1.2
 			if c is Craft: want = 19.5 - easy * 0.7
 			var more := (_left_of(r[1], c.global_position) - _left_of(leg, me())) * (0.07 + 0.04 * easy)
 			if c is Craft and (c as Craft).way != "water": want = clampf(41.0 - easy * 1.5 + more, 27.0 - 2 * easy, 52.0 - easy) - runners.find(r) * 1.4
-			else: want = clampf(want + more, 12.0 - 1.5 * easy, 23.0 - easy) - runners.find(r) * 0.8
+			else: want = clampf(want + more, (10.5 if mission < 6 else 12.0) - 1.5 * easy, (20.0 if mission < 6 else 22.0) - 1.4 * easy) - runners.find(r) * 0.8
 		"chase":
 			if c is Craft: want = 17.0 if (c as Craft).way == "water" else 38.0
 			if c.global_position.distance_to(me()) > 55: want *= 0.66
@@ -1934,13 +1942,13 @@ func _waves(s: Dictionary, dt: float) -> void:
 		_next_step()
 		return
 	_wave += 1
-	hp = minf(100, hp + 35)
+	hp = minf(100, hp + 60)
 	_wave_in(s)
 
 func _wave_in(s: Dictionary) -> void:
 	foes = foes.filter(func(f: Variant) -> bool: return is_instance_valid(f) and not f.dead)
 	var at: Vector3 = s["at"]
-	var n := maxi(2, int(s["n"]) - (1 if mercy() > 1 else 0))
+	var n := maxi(2, int(s["n"]) - ceili(mercy() * 0.5))
 	var last := _wave >= int(s["waves"]) and s.has("boss")
 	if int(s["waves"]) > 1: ui.card("Wave %d of %d" % [_wave, s["waves"]])
 	for i in n:
