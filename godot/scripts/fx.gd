@@ -184,6 +184,41 @@ static func flames(parent: Node3D, at: Vector3) -> CPUParticles3D:
 	_fade(p, 0.3)
 	return p
 
+## White water behind a boat.
+static func wake(parent: Node3D, at: Vector3) -> CPUParticles3D:
+	var p := _puff(parent, at, 60, 1.5, "smoke", false, 0.7, Color(0.93, 0.96, 0.97, 0.6), false)
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.7, 0.05, 0.4)
+	p.direction = Vector3(0, 0.5, -1)
+	p.spread = 32
+	p.gravity = Vector3(0, -3.2, 0)
+	p.initial_velocity_min = 1
+	p.initial_velocity_max = 3.4
+	p.emitting = false
+	_fade(p, 3.0)
+	return p
+
+static func splash(at: Vector3, size := 1.0) -> void:
+	if world == null: return
+	var p := _puff(world, at, 26, 0.9, "smoke", false, 0.35 * size, Color(0.93, 0.96, 0.97, 0.75))
+	p.direction = Vector3.UP
+	p.spread = 38
+	p.gravity = Vector3(0, -8, 0)
+	p.initial_velocity_min = 1.5 * size
+	p.initial_velocity_max = 5.0 * size
+	_fade(p, 1.8)
+
+static func spout(at: Vector3) -> void:
+	if world == null: return
+	var p := _puff(world, at, 40, 1.6, "smoke", false, 0.7, Color(0.95, 0.97, 0.98, 0.6))
+	p.explosiveness = 0.5
+	p.direction = Vector3.UP
+	p.spread = 9
+	p.gravity = Vector3(0, -6, 0)
+	p.initial_velocity_min = 5
+	p.initial_velocity_max = 9
+	_fade(p, 2.6)
+
 ## An explosion: fire, smoke, and everything near is thrown about.
 static func blast(at: Vector3) -> void:
 	if world == null: return

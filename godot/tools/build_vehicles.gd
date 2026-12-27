@@ -5,6 +5,7 @@ extends SceneTree
 
 var st := {}
 var tris := 0
+var check := false        # turn faces that disagree with their own normals
 
 func _initialize() -> void:
 	for k in ["sedan", "taxi", "trotro", "cruiser", "interceptor", "okada", "superbike"]: vehicle(k)
@@ -56,13 +57,24 @@ func take(n: MeshInstance3D, t: Transform3D) -> void:
 		if m.emission_enabled and part_of(n, m) == 0:
 			c = c.lerp(m.emission.srgb_to_linear(), 0.5)
 		tris += idx.size() / 3
+		var vc: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 		for k in range(0, idx.size(), 3):
-			for j: int in ([0, 2, 1] if flip else [0, 1, 2]):
+			var out := nb * (nn[idx[k]] + nn[idx[k + 1]] + nn[idx[k + 2]])
+			var face := (t * v[idx[k + 1]] - t * v[idx[k]]).cross(t * v[idx[k + 2]] - t * v[idx[k]])
+			for j: int in ([0, 2, 1] if (face.dot(out) > 0 if check else flip) else [0, 1, 2]):
 				var q := idx[k + j]
-				o.set_color(c)
+				o.set_color(c if vc.is_empty() else Color(c.r * vc[q].r, c.g * vc[q].g, c.b * vc[q].b))
 				o.set_uv(Vector2(m.roughness, m.metallic))
 				o.set_uv2(Vector2(part_of(n, m), 0))
 				o.set_normal((nb * nn[q]).normalized())
+				o.add_vertex(t * v[q])
+			if not (check and not clear and m.cull_mode == BaseMaterial3D.CULL_DISABLED): continue
+			for j: int in ([0, 1, 2] if face.dot(out) > 0 else [0, 2, 1]):      # thin sheets have a back as well
+				var q := idx[k + j]
+				o.set_color(c if vc.is_empty() else Color(c.r * vc[q].r, c.g * vc[q].g, c.b * vc[q].b))
+				o.set_uv(Vector2(m.roughness, m.metallic))
+				o.set_uv2(Vector2(part_of(n, m), 0))
+				o.set_normal(-(nb * nn[q]).normalized())
 				o.add_vertex(t * v[q])
 
 func done() -> Mesh:
@@ -97,15 +109,19 @@ func vehicle(k: String) -> void:
 	for i in 4:
 		var w := src.find_child("Wheel%d" % i, true, false)
 		if w: wheels.append(w)
+	var own: Array[Node3D] = wheels.duplicate()
+	for x: String in ["Prop", "Leg0", "Leg1", "Leg2", "Leg3"]:       # parts that move by themselves
+		var w := src.find_child(x, true, false)
+		if w: own.append(w)
 	for n: MeshInstance3D in src.find_children("*", "MeshInstance3D", true, false):
-		if not wheels.any(func(w: Node3D) -> bool: return w == n or w.is_ancestor_of(n)):
+		if not own.any(func(w: Node3D) -> bool: return w == n or w.is_ancestor_of(n)):
 			take(n, where(n, src))
 	var b := MeshInstance3D.new()
 	b.name = "Body"
 	b.mesh = done()
 	root.add_child(b)
 	b.owner = root
-	for w in wheels:
+	for w in own:
 		var t := where(w, src)
 		var list: Array = w.find_children("*", "MeshInstance3D", true, false)
 		if w is MeshInstance3D: list.append(w)
@@ -115,13 +131,20 @@ func vehicle(k: String) -> void:
 			take(n, l)
 		var m := MeshInstance3D.new()
 		var bike := wheels.size() == 2
+		if not wheels.has(w):
+			m.name = w.name
+			m.mesh = done()
+			m.position = t.origin
+			root.add_child(m)
+			m.owner = root
+			continue
 		m.name = "Wheel" + ("Front" if t.origin.z > 0 else "Rear") + ("" if bike else ("L" if t.origin.x > 0 else "R"))
 		m.mesh = done()
 		m.position = t.origin
 		root.add_child(m)
 		m.owner = root
 	var bb := b.mesh.get_aabb()
-	print(k, " ", tris, " triangles, size ", bb.size.snapped(Vector3.ONE * 0.01), " from ", bb.position.snapped(Vector3.ONE * 0.01), " wheels ", wheels.size(), " r ", root.get_child(1).mesh.get_aabb().size.y / 2)
+	print(k, " ", tris, " triangles, size ", bb.size.snapped(Vector3.ONE * 0.01), " from ", bb.position.snapped(Vector3.ONE * 0.01), " wheels ", wheels.size(), " r ", (root.get_child(1).mesh.get_aabb().size.y / 2 if root.get_child_count() > 1 else 0.0))
 	save(root, "vehicles/%s.scn" % k)
 
 func gun(k: String) -> void:
