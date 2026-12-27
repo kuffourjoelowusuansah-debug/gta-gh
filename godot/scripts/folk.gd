@@ -69,6 +69,11 @@ static func look(l: Array) -> Person:
 static func officer() -> Person:
 	return Places.officer()
 
+## The ground, or the floor of the room when this is indoors.
+static func _floor(p: Vector3) -> float:
+	if game and is_instance_valid(game.room) and p.y > game.room.global_position.y - 60: return game.room.global_position.y + 0.02
+	return Town.height(p.x, p.z)
+
 static func spawn(p: Person, r: String, at: Vector3) -> Folk:
 	var w := Folk.new()
 	w.role = r
@@ -79,7 +84,7 @@ static func spawn(p: Person, r: String, at: Vector3) -> Folk:
 	w._voice = randf_range(0.9, 1.1)
 	w._rest = randf_range(6, 40)
 	w._tick = randi() % 8
-	w.position = Vector3(at.x, Town.height(at.x, at.z), at.z)
+	w.position = Vector3(at.x, _floor(at), at.z)
 	w.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	return w
 
@@ -201,7 +206,7 @@ func _process(dt: float) -> void:
 		if _t < 0:
 			if body.limp:
 				_t = body.get_up(self) + 0.05
-				global_position.y = Town.height(global_position.x, global_position.z)
+				global_position.y = _floor(global_position)
 			else: begin_to(_old_doing, 12)
 		return
 	_cars(dt)
@@ -307,7 +312,7 @@ func _face(d: Vector3, dt: float, quick := 8.0) -> void:
 	if Vector2(d.x, d.z).length() > 0.05: rotation.y = lerp_angle(rotation.y, atan2(d.x, d.z), 1.0 - exp(-quick * dt))
 
 func _ground(dt: float) -> void:
-	global_position.y = lerpf(global_position.y, Town.height(global_position.x, global_position.z), 1.0 - exp(-14 * dt))
+	global_position.y = lerpf(global_position.y, _floor(global_position), 1.0 - exp(-14 * dt))
 
 func _go(d: Vector3, s: float, dt: float, walls: bool, turn := true) -> void:
 	if _dodge > 0:
@@ -329,7 +334,7 @@ func _go(d: Vector3, s: float, dt: float, walls: bool, turn := true) -> void:
 			if absf(o.x) < 0.6 and absf(o.z) < 0.6 and o.length() < 0.55 and o.length() > 0.01: d = (d + o.normalized() * 0.8).normalized()
 	if turn: _face(d, dt, 8)
 	global_position += d * s * dt
-	if _tick % 5 == 0 and Town.height(global_position.x, global_position.z) < Town.water(global_position.x, global_position.z) + 0.5:     # not into the water
+	if _tick % 5 == 0 and _floor(global_position) < Town.water(global_position.x, global_position.z) + 0.5:     # not into the water
 		global_position -= d * s * dt * 6
 		_away = global_position + d * 6
 	_ground(dt)

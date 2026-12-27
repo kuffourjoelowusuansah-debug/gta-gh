@@ -27,6 +27,10 @@ const WHO := {
 	"Viktor Crane": ["m-silver", "e3b595", "c9c4bb", "17191c", "17191c", "111214", {"inner": "e9ebea"}, "5c2228"],
 	"The Colonel": ["m-bald", "cf9a78", "15110f", "4d5a34", "4d5a34", "15110f", {"beard": 0.6}, "4c4a34"],
 	"Silas": ["m-bald", "3b2219", "0b0b0b", "26282b", "26282b", "111214", {"beard": 0.9}, "4b3a5c"],
+	"Auntie Esi": ["f-wrap", "4a2c1d", "0f0d0c", "c2571f", "2f5d4a", "3b2a20", {"gear": "e2a03a"}, "8a5a2c"],
+	"Lee": ["m-fringe", "e2b48f", "0f0c0a", "8b8f94", "1f2226", "1a1512", {}, "4c5a66"],
+	"Mr. Rao": ["m-wavy", "8a5a38", "0f0c0a", "2c3a5a", "2a2f36", "1a1512", {"inner": "e6e1d6"}, "4a5f50"],
+	"Amara": ["f-long", "5c3a24", "120d0a", "c98a2c", "27364a", "3b2a20", {}, "7a5a3a"],
 	"Bruce": ["m-cap", "ebc3a6", "a77a45", "e2a03a", "8a7d66", "3b2a20", {"gear": "1f2a3a", "beard": 0.5}, "4a8296"],
 }
 
@@ -40,4 +44,10 @@ static func body(n: String) -> Person:
 	var l: Array = WHO[n] if WHO.has(n) else WHO["Kojo"]
 	return Person.make(l[0], Color(l[1]), Color(l[2]), Color(l[3]), Color(l[4]), Color(l[5]), opts(l[6]))
 
-static func file(n: String) -> String: return "res://ui/cast/%s.webp" % n.to_lower().replace(". ", "-").replace(" ", "-")
+const FILES := {"Dr. Owusu": "owusu", "Viktor Crane": "crane", "Auntie Esi": "esi", "Launch director": "the-launch-director"}
+const JOBS := {"Kojo": "Your mechanic and oldest friend", "Auntie Esi": "Runs half of Makola Market", "Dr. Owusu": "Rocket scientist, built AURORA", "Maya": "Pilot for hire", "Viktor Crane": "Owner of Meridian"}
+
+static func file(n: String) -> String: return "res://ui/cast/%s.webp" % FILES.get(n, n.to_lower().replace(". ", "-").replace(" ", "-"))
+static func face(n: String) -> Texture2D:
+	return load(file(n)) if n != "" and ResourceLoader.exists(file(n)) else null
+static func job(n: String) -> String: return JOBS.get(n, "")

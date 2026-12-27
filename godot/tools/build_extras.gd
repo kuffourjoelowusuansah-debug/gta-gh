@@ -6,7 +6,7 @@ var turned := 0
 
 func _initialize() -> void:
 	check = true
-	for k in ["airplane", "boat", "rocket", "rover", "ufo"]: vehicle(k)
+	for k in ["airplane", "boat", "ship", "rocket", "rover", "ufo"]: vehicle(k)
 	for k in ["iss_out", "iss_in", "helmet", "pack"]: station(k)
 	for f in DirAccess.get_files_at("res://tools/animals"):
 		if f.ends_with(".bin"): animal(f.get_basename())

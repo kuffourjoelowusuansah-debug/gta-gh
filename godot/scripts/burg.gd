@@ -94,10 +94,9 @@ static func ready_mats() -> void:
 	_mats["metal"] = _plain(0.42, 0.6)
 	_mats["plastic"] = _plain(0.5)
 	_mats["shutter"] = _plain(0.6, 0.25, "shutter")
-	var g := _plain(0.06)
-	g.metallic_specular = 0.9
-	_mats["glass"] = g
-	_mats["tower"] = _plain(0.05, 0.75)
+	_mats["glass"] = Glow.pane(0.0)
+	_mats["tower"] = Glow.pane(0.75)
+	Glow.pool()
 	var i := _plain(0.8)
 	i.emission_enabled = true; i.emission = Color("ffe2b0"); i.emission_energy_multiplier = 0.06
 	_mats["inside"] = i
@@ -543,6 +542,7 @@ func _things(root: Node3D, k: Dictionary) -> void:
 			var x: Transform3D = h[1] * Transform3D(Basis(), Vector3((b[1] as Transform3D).origin.x * float(h[2]), b[1].origin.y, b[1].origin.z)) * Transform3D(b[1].basis, Vector3.ZERO)
 			_box(Vector3(b[0].x * float(h[2]), b[0].y, b[0].z), x)
 	lamps = put["lamp"]
+	_group(root, Glow.pool(), lamps, 0, 230)
 	for w: String in put:
 		if put[w].size() and props.has(w):
 			var parts := {}

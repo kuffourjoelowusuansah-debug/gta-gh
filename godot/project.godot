@@ -50,6 +50,15 @@ formats/zstd/window_log_size=27
 
 [shader_globals]
 
+night={
+"type": "float",
+"value": 0.0
+}
+wet={
+"type": "float",
+"value": 0.0
+}
+
 shift={
 "type": "vec2",
 "value": Vector2(0, 0)

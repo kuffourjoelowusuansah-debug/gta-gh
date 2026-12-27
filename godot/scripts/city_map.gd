@@ -52,7 +52,7 @@ func _ready() -> void:
 	mid = me
 
 func to_screen(p: Vector2) -> Vector2: return (p - mid) * zoom + _centre()
-func _centre() -> Vector2: return Vector2((size.x + 480) * 0.5, size.y * 0.5)
+func _centre() -> Vector2: return Vector2((size.x + Look.px(258)) * 0.5, size.y * 0.5)
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
@@ -84,6 +84,12 @@ func _gui_input(e: InputEvent) -> void:
 		_moved += e.relative.length()
 	mid = mid.clamp(Vector2(-660, -660), Vector2(820, 660))
 	queue_redraw()
+
+func step(k: float) -> void:
+	if k > 0: _zoom(k, _centre())
+	else:
+		mid = me
+		queue_redraw()
 
 func _zoom(k: float, at: Vector2) -> void:
 	var z := clampf(zoom * k, 0.45, 7.0)

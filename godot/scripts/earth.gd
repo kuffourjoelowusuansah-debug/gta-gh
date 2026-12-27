@@ -159,6 +159,9 @@ static func nearest(x: float, z: float) -> Town1:
 		r *= 2.5
 	return towns[0]
 
+## The part of a town, or the village, you are in.
+static func suburb(_x: float, _z: float) -> String: return ""
+
 static func roads_near(x: float, z: float, r: float) -> Array: return _list(_roads, x, z, r)
 static func rivers_near(x: float, z: float, r: float) -> Array: return _list(_rivers, x, z, r)
 

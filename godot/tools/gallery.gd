@@ -1,0 +1,48 @@
+extends "res://tools/look.gd"
+## A picture of every page and of the playing screen: res://tools/gallery.tscn -- <prefix> <moment> ...
+func _wait(n := 5) -> void:
+	for i in n: await get_tree().process_frame
+func front() -> void:
+	await secs(1.5); await shot("front")
+func hubs() -> void:
+	for t in ["missions", "character", "cities", "settings"]:
+		g.ui.pages.hub(t); await _wait(); await shot("hub_" + t)
+func tabs() -> void:
+	for t in ["graphics", "sound", "game", "stats"]:
+		g.ui.pages.hub("settings", t); await _wait(); await shot("set_" + t)
+func pause() -> void:
+	await roam(); await secs(4); await shot("play"); g.pause(); await _wait(); await shot("pause"); g._resume()
+func drive() -> void:
+	if g.state != "play": await roam()
+	await secs(1); g._leave(); g._sit(); await secs(2); g.car.throttle = 0; await shot("drive")
+func shops() -> void:
+	if g.state != "play": await roam()
+	g._shop(); await _wait(); await shot("shop"); g._resume(); g.ui.departures("accra", 500); await _wait(); await shot("flights"); g._resume()
+	g.pause(); g._open_map(); await secs(3); await shot("map"); g._resume(); g._work(); await _wait(); await shot("work"); g._resume()
+func story() -> void:
+	g.bot = false; g.begin(1, 0)
+	while g.state != "scene": await get_tree().process_frame
+	await secs(1.5); await shot("scene1")
+	g.ui.pages.scene("Accra, Ghana", "", g._named(Missions.ALL[1]["talk"]), func() -> void: pass); await secs(1); await shot("scene2")
+	g.ui.pages.plan(1, func() -> void: pass); await secs(0.5); await shot("plan")
+	g.told.emit()
+	while g.state != "play": await get_tree().process_frame
+	await secs(3); await shot("mission"); g.used = 80; g.ui.pages.passed("gold", [["Time", "1:20"], ["Pay", "₵500"]], 1, 2); await _wait(); await shot("passed")
+	g.bot = true
+func hours() -> void:
+	if g.state != "play": await roam()
+	g._yaw = PI
+	for h in [6.4, 9.0, 13.0, 18.3, 19.2, 23.0]:
+		g._day.at_hour(h); await secs(1.2); await shot("h%d" % int(h * 10))
+	g._day.weather_to("storm", true); g._day.at_hour(12); await secs(3); await shot("storm"); g._day.at_hour(22); await secs(2); await shot("storm_n"); g._day.weather_to("clear", true)
+func rooms() -> void:
+	if g.state != "play": await roam()
+	for k: String in Room.plans():
+		if k in ["home-1", "home-3", "home-4", "prayer-1", "office-1", "store-1", "apartment-1"]: continue
+		g._door = {"at": g.me(), "yaw": 0.0, "kind": k}
+		await g._go_in(); g._yaw = PI - 0.35; g._pitch = -0.1; await secs(1.0); await shot("room_" + k)
+		await g._go_out()
+func more() -> void:
+	for t in ["weapons", "vehicles"]:
+		g.ui.pages.hub("character", t); await _wait(); await shot("char_" + t)
+	g.ui.pages.hub("missions", "lessons"); await _wait(); await shot("lessons")

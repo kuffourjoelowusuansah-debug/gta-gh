@@ -155,11 +155,15 @@ func _ready() -> void:
 		return
 	mood = mood_of(place)
 	var w: Array = mood
-	var sky_mat := PanoramaSkyMaterial.new()
-	sky_mat.panorama = load("res://textures/sky.png")
+	sky_mat = ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = OPEN
+	sky_mat.shader = sh
+	sky_mat.set_shader_parameter("photo", load("res://textures/sky.png"))
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL if OS.has_feature("mobile") else Sky.PROCESS_MODE_QUALITY
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -224,6 +228,7 @@ func _ready() -> void:
 	haze.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	haze.extra_cull_margin = 12000
 	add_child(haze)
+	_light()
 
 func _process(_dt: float) -> void:
 	var c := get_viewport().get_camera_3d()
@@ -240,14 +245,182 @@ func _process(_dt: float) -> void:
 			moon(o + Vector3(-0.5, 0.3, -0.8).normalized() * 9000, 90)
 		return
 	haze.global_position = c.global_position
+	hour = fposmod(hour + _dt / 180.0, 24.0)            # a minute lasts three seconds
+	if _k < 1: _k = minf(1, _k + _dt * 0.12)
+	_weather(_dt, c)
+	_next -= _dt
+	if _next <= 0:
+		_next = 0.25 if _k < 1 or absf(grey - _grey) > 0.01 else 2.5
+		_light()
 	# the air is thinner higher up
-	if _k < 1:
-		_k = minf(1, _k + _dt * 0.12)
-		var w := _now()
-		env.fog_light_color = Color(w[0])
-		(haze.material_override as StandardMaterial3D).albedo_color = Color(w[0])
-		sun.light_color = Color(w[2])
-		sun.light_energy = w[3]
-		env.ambient_light_color = Color(w[4])
-		env.adjustment_saturation = w[5]
-	env.fog_density = float(_now()[1]) * 0.6 * lerpf(1.0, 0.28, smoothstep(30, 420, c.global_position.y))
+	env.fog_density = (float(_now()[1]) * 0.6 + grey * 0.0016) * lerpf(1.0, 0.28, smoothstep(30, 420, c.global_position.y))
+
+# ---------------------------------------------------------------- the hour and the weather
+var hour := 16.0
+var weather := "clear"
+var grey := 0.0                      # how much of the sky is cloud
+var _grey := 0.0
+var _next := 0.0
+var _change := 420.0
+var _rain: CPUParticles3D
+var _drops: AudioStreamPlayer
+var _flash := 0.0
+
+const OPEN := """shader_type sky;
+uniform sampler2D photo : source_color, filter_linear;
+uniform float day = 1.0;       // 1 full day, 0 night
+uniform float dusk = 0.0;
+uniform float turn = 0.0;
+uniform float grey = 0.0;
+uniform float flash = 0.0;
+uniform vec3 sun = vec3(0.6, 0.6, 0.6);
+uniform vec3 moon = vec3(-0.5, 0.6, -0.4);
+float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+void sky() {
+	vec3 d = EYEDIR;
+	vec3 pic = texture(photo, vec2(fract(SKY_COORDS.x + turn), SKY_COORDS.y)).rgb;
+	float up = clamp(d.y, 0.0, 1.0);
+	float to = max(dot(d, sun), 0.0);
+	vec3 low = mix(vec3(0.010, 0.014, 0.030), vec3(0.93, 0.42, 0.17) * (0.45 + 0.75 * pow(to, 3.0)), dusk);
+	vec3 high = mix(vec3(0.004, 0.007, 0.020), vec3(0.10, 0.13, 0.30), dusk);
+	vec3 col = mix(low, high, pow(up, 0.42));
+	// the clouds of the picture stay, lit from below at dusk and dark at night
+	float white = smoothstep(0.05, 0.45, min(pic.r, pic.g) - pic.b * 0.45);
+	col = mix(col, col * 0.5 + vec3(0.95, 0.38, 0.22) * dusk * 0.32 + 0.012, white * 0.6);
+	if (day < 0.98) {
+		vec3 q = d * 150.0;
+		vec3 c = floor(q);
+		float h = hash(c);
+		if (h > 0.985) {
+			vec3 o = c + 0.5 + (vec3(hash(c + 1.0), hash(c + 2.0), hash(c + 3.0)) - 0.5) * 0.5;
+			col += vec3(1.0, 0.96, 0.9) * smoothstep(0.0024, 0.0006, length(cross(d, normalize(o)))) * pow(fract(h * 977.0), 2.0) * 1.4 * (1.0 - dusk) * (1.0 - white) * step(0.0, d.y);
+		}
+		float m = dot(d, normalize(moon));
+		col += vec3(0.95, 0.95, 0.88) * (smoothstep(0.99972, 0.9998, m) * 1.1 + pow(max(m, 0.0), 900.0) * 0.16) * (1.0 - dusk);
+	}
+	col += vec3(1.0, 0.62, 0.3) * (smoothstep(0.9993, 0.9997, to) * 4.0 + pow(to, 220.0) * 0.5) * dusk;
+	col = mix(col, pic, day);
+	vec3 cloud = mix(vec3(0.012, 0.014, 0.02), vec3(0.40, 0.43, 0.46), max(day, dusk * 0.4)) * mix(1.15, 0.7, up) * (0.86 + 0.28 * dot(pic, vec3(0.333)));
+	COLOR = mix(col, cloud, grey) + vec3(0.6, 0.65, 0.8) * flash;
+}"""
+
+func at_hour(h: float) -> void:
+	hour = fposmod(h, 24.0)
+	if is_node_ready() and place not in SPACE: _light()
+
+func weather_to(w: String, now := false) -> void:
+	weather = w if w in ["clear", "rain", "storm"] else "clear"
+	_change = randf_range(260, 560)
+	if now and place not in SPACE:
+		grey = _grey_of()
+		if is_node_ready(): _light()
+
+func _grey_of() -> float: return {"clear": 0.0, "rain": 0.82, "storm": 1.0}[weather]
+
+func quality(q: int, shadows: bool) -> void:
+	if sun == null: return
+	sun.shadow_enabled = shadows
+	var m := OS.has_feature("mobile")
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q == 0 or m and q == 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = [60.0, 80.0 if m else 120.0, 150.0][clampi(q, 0, 2)]
+	RenderingServer.directional_shadow_atlas_set_size([2048, 2048 if m else 4096, 4096][clampi(q, 0, 2)], true)
+
+## Sun, moon, sky and shade for this minute.
+func _light() -> void:
+	if place in SPACE or env == null: return
+	var w := _now()
+	_grey = grey
+	var t := (hour - 12.4) / 12.0 * PI                   # 0 at noon
+	var high := cos(t)                                   # above the horizon when positive
+	var day := smoothstep(0.04, 0.32, high)
+	var dusk := smoothstep(-0.2, -0.02, high) * (1.0 - smoothstep(0.1, 0.42, high))
+	var night := 1.0 - smoothstep(-0.12, 0.16, high)
+	var az := 2.2 + (hour - 16.0) * 0.17
+	var el := asin(clampf(high, -1, 1)) * 0.8 + 0.04
+	if day > 0.9: el = lerpf(el, 0.66 + (el - 0.66) * 0.55, 1.0)
+	var to_sun := Vector3(cos(el) * sin(az), sin(el), -cos(el) * cos(az)).normalized()
+	var to_moon := Vector3(-0.45, 0.62, 0.55).normalized()
+	var by_moon := high < 0.0
+	var on := to_moon if by_moon else Vector3(to_sun.x, maxf(to_sun.y, 0.09), to_sun.z).normalized()
+	sun.look_at_from_position(on, Vector3.ZERO)
+	var clear := 1.0 - grey * 0.86
+	if by_moon:
+		sun.light_color = Color("9fb6e8")
+		sun.light_energy = 0.30 * smoothstep(0.0, -0.16, high) * clear
+	else:
+		sun.light_color = Color(w[2]).lerp(Color("ff9a55"), 1.0 - smoothstep(0.1, 0.5, high))
+		sun.light_energy = float(w[3]) * smoothstep(0.0, 0.3, high) * clear
+	var shade := Color(w[4]).lerp(Color("33405e"), night)
+	env.ambient_light_color = shade.lerp(Color("8f989e") * (1.0 - night * 0.6), grey * 0.6)
+	env.ambient_light_energy = lerpf(0.8, 0.62, night) * (1.0 - 0.2 * grey * (1.0 - night))
+	env.ambient_light_sky_contribution = lerpf(0.45, 0.12, night)
+	var far := Color(w[0]).lerp(Color("c98d68"), dusk * 0.7).lerp(Color("0e131f"), night)
+	far = far.lerp(Color("848c92").lerp(Color("0c0f15"), night), grey * 0.85)
+	env.fog_light_color = far
+	(haze.material_override as StandardMaterial3D).albedo_color = far
+	env.adjustment_saturation = lerpf(float(w[5]), 0.86, grey)
+	env.tonemap_exposure = lerpf(1.25, 1.45, night)
+	sky_mat.set_shader_parameter("day", day)
+	sky_mat.set_shader_parameter("dusk", dusk)
+	sky_mat.set_shader_parameter("turn", -(az - 2.2) / TAU)
+	sky_mat.set_shader_parameter("grey", grey)
+	sky_mat.set_shader_parameter("sun", to_sun)
+	sky_mat.set_shader_parameter("moon", to_moon)
+	RenderingServer.global_shader_parameter_set("night", clampf(night + grey * 0.12 * (1.0 - night), 0, 1))
+	RenderingServer.global_shader_parameter_set("wet", grey if weather != "clear" or grey > 0.3 else 0.0)
+
+func _weather(dt: float, c: Camera3D) -> void:
+	_change -= dt
+	if _change < 0:
+		var life := Earth.life_at(c.global_position.x + Earth.ox, c.global_position.z + Earth.oz) if Earth.ready else "woods"
+		var odds: float = {"jungle": 0.5, "tropic": 0.36, "woods": 0.34, "farm": 0.3, "taiga": 0.25, "savanna": 0.18, "med": 0.16, "steppe": 0.12}.get(life, 0.0)
+		weather_to("clear" if weather != "clear" or randf() > odds else ("storm" if randf() < 0.3 else "rain"))
+	grey = move_toward(grey, _grey_of(), dt * 0.06)
+	var hard := smoothstep(0.55, 0.85, grey) if weather != "clear" else 0.0
+	if hard > 0.05 and _rain == null: _make_rain()
+	if _rain:
+		_rain.emitting = hard > 0.05
+		_rain.global_position = c.global_position + Vector3.UP * 7 - c.global_basis.z * 5
+		_drops.volume_db = linear_to_db(maxf(0.0001, hard * (0.5 if weather == "rain" else 0.9)))
+	if weather == "storm" and hard > 0.6:
+		if randf() < dt / 9.0:
+			_flash = 1.0
+			var d := randf_range(0.5, 2.4)
+			get_tree().create_timer(d, false).timeout.connect(func() -> void: Sound.play("explosion-far", -4 - d * 4, randf_range(0.55, 0.75)))
+	if _flash > 0:
+		_flash = maxf(0, _flash - dt * 4)
+		env.adjustment_brightness = 1.0 + _flash * 0.55 * (0.6 + 0.4 * sin(_flash * 40))
+
+func _make_rain() -> void:
+	_rain = CPUParticles3D.new()
+	_rain.amount = 420
+	_rain.lifetime = 0.75
+	_rain.preprocess = 0.7
+	_rain.local_coords = false
+	_rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_rain.emission_box_extents = Vector3(13, 1.5, 13)
+	_rain.direction = Vector3(0.09, -1, 0.04)
+	_rain.spread = 1.5
+	_rain.gravity = Vector3.ZERO
+	_rain.initial_velocity_min = 17
+	_rain.initial_velocity_max = 22
+	var q := QuadMesh.new()
+	q.size = Vector2(0.011, 0.62)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.78, 0.84, 0.9, 0.26)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material = m
+	_rain.mesh = q
+	_rain.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_rain)
+	_drops = Sound.loop("bed-rain", -60)
+	if _drops.get_parent() == null: add_child(_drops)
+
+func _exit_tree() -> void:
+	if is_instance_valid(_drops) and _drops.get_parent() != self: _drops.queue_free()
+	RenderingServer.global_shader_parameter_set("wet", 0.0)
+	if place not in SPACE: RenderingServer.global_shader_parameter_set("night", 0.0)

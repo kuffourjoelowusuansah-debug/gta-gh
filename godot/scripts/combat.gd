@@ -7,8 +7,9 @@ const GUNS := {
 	"smg": {"name": "SMG", "gap": 0.082, "dmg": 16.0, "clip": 30, "spread": 0.024, "auto": true, "kick": 0.6, "reload": 1.6, "ready": "ready-rifle", "price": 600, "ammo": 80},
 	"shotgun": {"name": "Shotgun", "gap": 0.85, "dmg": 15.0, "clip": 7, "spread": 0.055, "auto": false, "kick": 2.2, "reload": 2.2, "pellets": 8, "ready": "ready-shotgun", "price": 900, "ammo": 60},
 	"rifle": {"name": "Rifle", "gap": 0.115, "dmg": 29.0, "clip": 30, "spread": 0.011, "auto": true, "kick": 0.8, "reload": 1.9, "ready": "ready-rifle", "price": 1500, "ammo": 110},
+	"bomb": {"name": "Bomb", "gap": 1.1, "dmg": 0.0, "clip": 5, "spread": 0.0, "auto": false, "kick": 0.2, "reload": 0.6, "ready": "ready-pistol", "price": 1200, "ammo": 400},
 }
-const ORDER := ["fists", "pistol", "smg", "shotgun", "rifle"]
+const ORDER := ["fists", "pistol", "smg", "shotgun", "rifle", "bomb"]
 
 ## `by` is the Folk who fired, or null for you. `skip` is the car the shooter sits in.
 static func fire(from: Vector3, dir: Vector3, gun: String, by: Folk, skip: Car, extra := 0.0) -> void:
@@ -60,7 +61,7 @@ static func _one(from: Vector3, d: Vector3, dmg: float, by: Folk, skip: Car, tra
 		Fx.sparks(at, hit["normal"])
 		if hit["collider"] is Car:
 			var c: Car = hit["collider"]
-			c.damage(dmg * (0.1 if c == Folk.game.car and Folk.game.in_car else (0.2 if not c is Craft else 0.42)))
+			c.damage(dmg * (0.1 if c == Folk.game.car and Folk.game.in_car else ((0.34 if by == null else 0.2) if not c is Craft else 0.42)))
 			if by == null and c.driver and c != Folk.game.car: Folk.game.traffic.scare(c)
 			if c == Folk.game.car and Folk.game.in_car: Folk.game.hurt(dmg * 0.11, from)
 

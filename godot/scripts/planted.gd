@@ -7,6 +7,13 @@ extends Node3D
 @export var near := 0.0        # nearer than this a finer one stands in its place
 
 func _ready() -> void:
+	if name == "Lamps":                  # what they throw on the ground after dark
+		var p: Node3D = get_script().new()
+		p.name = "Pools"
+		p.mesh = Glow.pool()
+		p.spots = spots
+		p.far = 230
+		add_child.call_deferred(p)
 	var groups := {}
 	for t in spots:
 		var k := Vector2i(int(floorf(t.origin.x / 60)), int(floorf(t.origin.z / 60)))

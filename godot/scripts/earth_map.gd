@@ -18,7 +18,7 @@ var way := PackedVector2Array()            # the road to the chosen town, in deg
 var mx := 0.0                                      # the middle, in world metres
 var mz := 0.0
 var zoom := 1.35
-var panel := 480.0
+var panel := Look.px(258)
 var _fingers := {}
 var _moved := 0.0
 var _boxes: Array = []
@@ -131,6 +131,15 @@ func _gui_input(e: InputEvent) -> void:
 func _shift(by: Vector2) -> void:
 	mx -= by.x / zoom
 	mz -= by.y / zoom
+	_changed()
+
+func step(k: float) -> void:
+	if k > 0:
+		_zoom(k, _centre())
+		return
+	mx = me.x + Earth.ox
+	mz = me.y + Earth.oz
+	zoom = maxf(zoom, 1.35)
 	_changed()
 
 func _zoom(k: float, at: Vector2) -> void:

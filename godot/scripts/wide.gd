@@ -272,6 +272,7 @@ func _fetch(t: Earth.Town1, h: Dictionary) -> void:
 	var town: Node3D = (ResourceLoader.load(file, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene).instantiate()
 	DirAccess.remove_absolute(file)
 	h["plan"] = _join_ways(t, town.get_meta("plan"))
+	Glow.windows(town)
 	h["got"] = town
 
 ## To another town at once, behind a picture or above the clouds. `fine`: also wait for the ground under your feet.

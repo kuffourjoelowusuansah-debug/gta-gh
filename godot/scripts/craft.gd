@@ -7,6 +7,7 @@ const MORE := {
 	"airplane": {"way": "air", "size": Vector3(10.6, 2.6, 7.4), "seat": Vector3(0.3, 1.02, 0.42), "mass": 1100.0, "scale": 0.97, "model": 1.12, "voice": "prop", "name": "Light plane"},
 	"ufo": {"way": "hover", "size": Vector3(5.9, 2.4, 5.9), "seat": Vector3(0, 0.93, 0.0), "mass": 1500.0, "scale": 0.92, "model": 1.0, "voice": "electric", "name": "Saucer"},
 	"boat": {"way": "water", "size": Vector3(2.3, 1.3, 5.9), "seat": Vector3(0.0, 0.62, -0.2), "mass": 1100.0, "scale": 1.0, "model": 1.15, "voice": "outboard", "name": "Speedboat"},
+	"ship": {"way": "water", "size": Vector3(6.2, 5.0, 19.0), "seat": Vector3(0, 4.6, 3.4), "mass": 60000.0, "scale": 1.0, "model": 1.85, "voice": "diesel", "name": "Ship"},
 	"horse": {"way": "beast", "size": Vector3(0.7, 1.7, 2.4), "seat": Vector3(0, 1.72, -0.12), "mass": 480.0, "scale": 1.0, "animal": "horse", "walk": 2.0, "run": 12.5, "stride": 2.5, "name": "Horse"},
 	"camel": {"way": "beast", "size": Vector3(0.9, 2.2, 2.7), "seat": Vector3(0, 2.5, -0.3), "mass": 600.0, "scale": 1.0, "animal": "camel", "walk": 1.8, "run": 9.5, "stride": 2.9, "name": "Camel"},
 	"elephant": {"way": "beast", "size": Vector3(1.9, 3.0, 4.0), "seat": Vector3(0, 3.3, 0.5), "mass": 4000.0, "scale": 1.0, "animal": "elephant", "walk": 1.6, "run": 7.0, "stride": 3.2, "name": "Elephant"},
@@ -53,7 +54,7 @@ static func made(k: String) -> Craft:
 		m.add_child(s)
 		var b: MeshInstance3D = s.get_node("Body")
 		c._skin = b.mesh.surface_get_material(0).duplicate()
-		c._skin.set_shader_parameter("paint", Color({"airplane": "f2f3f0", "boat": "f4f4f1", "ufo": "9aa7ad"}[k]))
+		c._skin.set_shader_parameter("paint", Color({"airplane": "f2f3f0", "boat": "f4f4f1", "ship": "3f4a3c", "ufo": "9aa7ad"}[k]))
 		b.set_surface_override_material(0, c._skin)
 		c._prop = s.get_node_or_null("Prop")
 	c.add_child(m)

@@ -82,6 +82,8 @@ static func make_kind(k: String, paint := Color.TRANSPARENT) -> Car:
 	return c
 
 var _skin: ShaderMaterial
+var _beam: MeshInstance3D
+var lit := false                     # headlights switched on by hand
 var _smoke: CPUParticles3D
 
 static func make(paint: Color, second: Color, seats: Color) -> Car:
@@ -118,7 +120,19 @@ static func make(paint: Color, second: Color, seats: Color) -> Car:
 static var _painted := {}
 
 
+## Headlights: at night they come on by themselves.
+func lamps(on: bool) -> void:
+	lit = on
+	if _skin: _skin.set_shader_parameter("lamps", 1.0 if on else 0.0)
+
 func _ready() -> void:
+	if not (self as Object) is Craft:
+		_beam = MeshInstance3D.new()
+		_beam.mesh = Glow.beam()
+		_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_beam.position = Vector3(0, 0.0, (spec["size"] as Vector3).z * 0.5 + 8.6)
+		_beam.visibility_range_end = 190
+		add_child(_beam)
 	base = spec["base"]
 	bike = spec.get("bike", false)
 	mass = spec["mass"]
