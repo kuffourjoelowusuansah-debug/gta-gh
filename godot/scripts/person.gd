@@ -6,6 +6,8 @@ static var _info: Dictionary = {}
 
 var id := ""
 var body: MeshInstance3D
+var afar: MeshInstance3D
+const FINE := 30.0
 var anim: AnimationPlayer
 var skeleton: Skeleton3D
 ## metres per second at which each recording was walked
@@ -19,6 +21,7 @@ var _sim: PhysicalBoneSimulator3D
 var limp := false
 
 static var _moves := {}
+static var _kept := {}          # everyone seen so far stays in memory, or the disk would stop the picture
 
 ## The recorded movements, shared by everybody.
 static func moves(n: String) -> AnimationLibrary:
@@ -42,7 +45,9 @@ static func make(person_id: String, skin: Color, hair: Color, top: Color, bottom
 	var p := Person.new()
 	p.id = person_id
 	p.name = person_id.to_pascal_case()
-	var model: Node3D = (load("res://people/%s.glb" % person_id) as PackedScene).instantiate()
+	var from: PackedScene = _kept[person_id] if _kept.has(person_id) else load("res://people/%s.glb" % person_id)
+	if not Web.on: _kept[person_id] = from
+	var model: Node3D = from.instantiate()
 	p.add_child(model)
 	p.body = model.find_children("*", "MeshInstance3D", true, false)[0]
 	p.skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
@@ -77,6 +82,20 @@ static func make(person_id: String, skin: Color, hair: Color, top: Color, bottom
 	m.set_shader_parameter("seed", float(hash(person_id) % 97) * 0.37)
 	p.body.material_override = m
 	p.body.extra_cull_margin = 1.0
+	# from a distance a body with fewer points looks the same and is far quicker to bend and draw
+	var light := "res://people/far/%s.res" % person_id
+	if ResourceLoader.exists(light):
+		p.afar = MeshInstance3D.new()
+		p.afar.name = "Afar"
+		p.afar.mesh = load(light)
+		p.afar.skin = p.body.skin
+		p.afar.material_override = m
+		p.afar.extra_cull_margin = 1.0
+		p.afar.visibility_range_begin = FINE
+		p.body.visibility_range_end = FINE
+		p.body.add_sibling(p.afar)
+		p.afar.transform = p.body.transform
+		p.afar.skeleton = p.body.skeleton
 	p.play("idle", 0.0)
 	p.anim.seek(randf())
 	return p

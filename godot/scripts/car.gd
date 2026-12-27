@@ -19,6 +19,7 @@ const KINDS := {
 const COLOURS := ["ecebe4", "8d9499", "2b3036", "7c1e22", "1d4f7a", "b9b2a0", "35594a", "101418"]
 
 static var all: Array[Car] = []
+static var _kept := {}             # the models used so far, so that no car has to wait for the disk
 static var eye := Vector3.ZERO     # where the camera is
 
 func _enter_tree() -> void:
@@ -72,7 +73,8 @@ static func make_kind(k: String, paint := Color.TRANSPARENT) -> Car:
 	c.kind = k
 	c.spec = KINDS[k]
 	c.name = k.to_pascal_case()
-	var m: Node3D = load("res://vehicles/%s.scn" % k).instantiate()
+	if not _kept.has(k): _kept[k] = load("res://vehicles/%s.scn" % k)
+	var m: Node3D = _kept[k].instantiate()
 	m.name = "Model"
 	c.add_child(m)
 	if paint.a == 0:
@@ -91,7 +93,8 @@ var _smoke: CPUParticles3D
 static func make(paint: Color, second: Color, seats: Color) -> Car:
 	var c := Car.new()
 	c.name = "Car"
-	var m: Node3D = load("res://car/car.scn").instantiate()
+	if not _kept.has("sports"): _kept["sports"] = load("res://car/car.scn")
+	var m: Node3D = _kept["sports"].instantiate()
 	m.name = "Model"
 	c.add_child(m)
 	for mi: MeshInstance3D in m.get_children():
@@ -117,6 +120,21 @@ static func make(paint: Color, second: Color, seats: Color) -> Car:
 				c._tail.emission_enabled = true
 				c._tail.emission = Color("ff1a0a")
 				mi.set_surface_override_material(s, c._tail)
+	# a joined copy stands in for its two hundred thousand triangles from further off, and throws the shadow close by
+	var joined: Mesh = load("res://vehicles/sports_far.res")
+	c._skin = joined.surface_get_material(0).duplicate()
+	for k: Array in [["paint", paint], ["paint2", second], ["seats", seats]]: c._skin.set_shader_parameter(k[0], k[1])
+	for mi: MeshInstance3D in m.get_children():
+		if mi.name != "Shade": mi.visibility_range_end = 25.0 if mi.name == "Body" else 27.0
+		if mi.name == "Shade": mi.mesh = load("res://vehicles/sports_shade.res")
+		else: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var far := MeshInstance3D.new()
+	far.name = "Afar"
+	far.mesh = joined
+	far.visibility_range_begin = 25.0
+	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	far.set_surface_override_material(0, c._skin)
+	m.add_child(far)
 	return c
 
 static var _painted := {}
@@ -261,6 +279,10 @@ func wheels_down() -> bool: return _down > 0
 func _physics_process(dt: float) -> void:
 	_quiet -= dt
 	if rails: return
+	if sleeping and not driven and driver == null and _look > 0:       # parked: only looks round now and then
+		_look -= dt
+		speed = 0.0
+		return
 	var t := global_transform
 	var fwd := t.basis.z
 	speed = linear_velocity.dot(fwd)

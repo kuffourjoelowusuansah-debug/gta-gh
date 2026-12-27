@@ -72,6 +72,7 @@ var game: Node
 var herd: Array[Beast] = []
 var pet: Beast
 var _mesh := {}                 # kind: MultiMeshInstance3D
+var _lite := {}                 # the same with fewer points, for those further off
 var _by := {}                   # kind: [Beast]
 var _birds: Array = []
 var _sea: Array = []
@@ -165,7 +166,7 @@ func _ready() -> void:
 		var c := Vector3(rng.randf_range(-120, 120), 0, rng.randf_range(-120, 120))
 		var l: Array = []
 		for i in n: l.append([rng.randf() * TAU, rng.randf_range(0.5, 1.3), rng.randf_range(-4, 4), rng.randf() * TAU])
-		_birds.append({"kind": k, "mesh": _batch(k, load("res://animals/bird_%s.res" % k), n, 2), "c": c, "l": l, "t": rng.randf() * 50})
+		_birds.append({"far": load("res://animals/far/bird_%s.res" % k), "fine": load("res://animals/bird_%s.res" % k), "kind": k, "mesh": _batch(k, load("res://animals/bird_%s.res" % k), n, 2), "c": c, "l": l, "t": rng.randf() * 50})
 	if Town.sea > -50 and (Town._boxed or Earth.raw(Earth.ox, Earth.oz).y < 700):
 		for k: String in h[3]:
 			if not Town._boxed:
@@ -254,7 +255,9 @@ func _add(k: String, p: Vector3, yaw: float, home: Vector3) -> Beast:
 	herd.append(b)
 	if not _by.has(k): _by[k] = []
 	_by[k].append(b)
-	if not _mesh.has(k): _mesh[k] = _batch(k, load("res://animals/%s.res" % k), 24)
+	if not _mesh.has(k):
+		_mesh[k] = _batch(k, load("res://animals/%s.res" % k), 24)
+		_lite[k] = _batch(k, load("res://animals/far/%s.res" % k), 24)
 	return b
 
 func _drop(b: Beast) -> void:
@@ -262,26 +265,45 @@ func _drop(b: Beast) -> void:
 	_by[b.kind].erase(b)
 	if pet == b: pet = null
 
+func _in_view(p: Vector3) -> bool:
+	for q in _planes:
+		if q.distance_to(p) > 5.0: return false
+	return true
+var _planes: Array[Plane] = []
+
 func _process(dt: float) -> void:
 	if game == null or game.cam == null: return
 	_tick += 1
 	var eye: Vector3 = game.cam.global_position
 	var me: Vector3 = game.me()
+	_planes = game.cam.get_frustum()
 	for k: String in _by:
-		var mm: MultiMesh = _mesh[k].multimesh
+		var fine: MultiMesh = _mesh[k].multimesh
+		var lite: MultiMesh = _lite[k].multimesh
 		var n := 0
+		var n2 := 0
 		for b: Beast in _by[k]:
 			var d := b.at.distance_to(me)
 			if d > 240 and b.at.distance_to(eye) > 240: continue
 			_live(b, d, me, dt)
-			if n >= mm.instance_count: continue
+			# behind you nobody sees them, and further off nobody can tell the two bodies apart
+			var away := b.at.distance_to(eye)
+			if away > 30 and not _in_view(b.at): continue
+			var near := away < 24.0
+			var mm := fine if near else lite
+			var at := n if near else n2
+			if at >= mm.instance_count: continue
 			var lie := Basis(Vector3.BACK, b.roll)
 			var up := Vector3.UP * (float(KINDS[k]["r"]) * 0.45 * absf(sin(b.roll)))
 			var hop := absf(sin(b.phase)) * b.swing * 0.5 if int(KINDS[k].get("gait", 0)) == 1 else 0.0
-			mm.set_instance_transform(n, Transform3D((Basis(Vector3.UP, b.yaw) * lie).scaled(Vector3.ONE * b.size), b.at + up + Vector3.UP * hop))
-			mm.set_instance_custom_data(n, Color(b.phase, b.swing, b.head, _tick * 0.05 + b.size * 40))
-			n += 1
-		mm.visible_instance_count = n
+			mm.set_instance_transform(at, Transform3D((Basis(Vector3.UP, b.yaw) * lie).scaled(Vector3.ONE * b.size), b.at + up + Vector3.UP * hop))
+			mm.set_instance_custom_data(at, Color(b.phase, b.swing, b.head, _tick * 0.05 + b.size * 40))
+			if near: n += 1
+			else: n2 += 1
+		fine.visible_instance_count = n
+		lite.visible_instance_count = n2
+		_mesh[k].visible = n > 0            # an empty batch would still be drawn once
+		_lite[k].visible = n2 > 0
 	_roam -= dt
 	if _roam < 0:
 		_roam = 5.0
@@ -526,6 +548,10 @@ func _fly(dt: float, eye: Vector3) -> void:
 			f["c"] = c
 		var mm: MultiMesh = f["mesh"].multimesh
 		var goose: bool = f["kind"] == "goose"
+		var body: Mesh = f["far"] if eye.distance_to(Vector3(c.x, Town.land(c.x, c.z) + s[2], c.z)) > 55 else f["fine"]
+		if mm.mesh != body:
+			mm.mesh = body
+			f["mesh"].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if body == f["far"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		if goose:
 			f["c"] = c + Vector3(0.6, 0, 0.8) * s[3] * dt
 			if Vector2(c.x - eye.x, c.z - eye.z).length() > 185: f["c"] = eye + Vector3(-0.6, 0, -0.8) * 150

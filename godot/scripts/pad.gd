@@ -71,6 +71,14 @@ func clear() -> void:
 	wheel = 0
 	queue_redraw()
 
+var _was := []
+## Drawn anew only when something on it has changed.
+func fresh() -> void:
+	var now := [mode, touch, use_text, use_icon, gun, ammo, armed_car, beast, hold, siren, lit, auto, afloat, stereo, swim, _fingers.size(), size, Look.u, roundi(kmh) if hold == "bars" else 0, ui.settings["sound"], ui.settings["size"], ui.settings["arrows"], stick, wheel, ui.safe]
+	if now == _was and absf(_turn - wheel) < 0.004: return
+	_was = now
+	queue_redraw()
+
 func _k() -> float: return Look.u * float(ui.settings["size"])
 func _left() -> float: return maxf(Look.px(14), ui.safe)
 func _arrows() -> bool: return ui.settings["arrows"] > 0
@@ -102,8 +110,7 @@ func _plan() -> Array:
 		put.call("kick", 12, 96, 62, 62, "round", "kick", "Kick")
 		put.call("jump", 96, 0, 66, 66, "round", "jump", "Jump")
 		put.call("run", 172, 0, 62, 62, "round", "run", "Swim" if swim else "Run")
-		var w := 64.0 if gun == "fists" else 100.0
-		if gun not in ["fists", "bomb"]: put.call("lock", 178, 72, 54, 54, "round", "lock", "Lock")
+		var w := 64.0 if gun == "fists" else 110.0
 		put.call("swap", 0, 168, w, 48, "weapon", "fist" if gun == "fists" else gun, ammo if gun != "fists" else "")
 		if use_text != "":
 			var ww := 48.0 + Look.text(800).get_string_size(use_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 60).x / 60.0 * 16.0
@@ -129,7 +136,8 @@ func _plan() -> Array:
 		elif not beast and not afloat: put.call("hand", x2, 0, 62, 62, "round", "P", "Drift")
 		var top: Array = [["use", "exit", "Jump" if use_text == "Jump" else "Exit"]]
 		if air:
-			top.append_array([["land", "", "Land"], ["auto", "", "Auto"], ["hold", "", "Hold"]])
+			var row: Array = [["lights", "lights", "Lights"], ["land", "", "Land"], ["hold", "", "Hold"], ["auto", "", "Auto"]]
+			for i in 4: put.call(row[i][0], i * 66, 180, 58, 50, "box", row[i][1], row[i][2])
 		elif not beast:
 			top.append(["lights", "lights", "Lights"] if siren == 0 else ["siren", "siren", "Siren"])
 			top.append(["horn", "horn", "Horn"])
@@ -242,7 +250,7 @@ func _draw() -> void:
 		var fill := DARK
 		match a[2]:
 			"square":
-				draw_style_box(Look.box(Look.PAPER if down or on else Color(Look.NIGHT, 0.75), 8), r)
+				draw_style_box(Look.box(Look.PAPER if down else (Look.YELLOW if on else Color(Look.NIGHT, 0.75)), 8), r)
 				_icon(n, c, r.size.y * 0.5, Look.INK if down or on else Color.WHITE)
 				continue
 			"act":
@@ -253,10 +261,10 @@ func _draw() -> void:
 				continue
 			"main", "gas": fill = Look.CORAL
 		if down or on:
-			fill = Look.PAPER
+			fill = Look.PAPER if down else Look.YELLOW
 			ink = Look.INK
 		elif a[2] in ["main", "gas"]: ink = Look.INK
-		var edge := Color(1, 1, 1, 0.55)
+		var edge := Color.WHITE if down or a[2] in ["main", "gas"] else (Look.INK if on else Color(1, 1, 1, 0.55))
 		var st := StyleBoxFlat.new()
 		st.bg_color = fill
 		st.set_border_width_all(maxi(2, roundi(2 * Look.u * 0.8)))
@@ -266,10 +274,10 @@ func _draw() -> void:
 		draw_style_box(st, r)
 		match a[2]:
 			"gas", "pedal":
-				var y := r.position.y + 14 * k
-				while y < r.end.y - 10 * k:       # ribs, as on a rubber pedal
-					draw_rect(Rect2(r.position.x + 12 * k, y, r.size.x - 24 * k, 3 * k), Color(0, 0, 0, 0.16) if a[2] == "gas" or down else Color(1, 1, 1, 0.12))
-					y += 11 * k
+				var y := r.position.y + 11 * k
+				while y < r.end.y - 5 * k:       # ribs, as on a rubber pedal
+					draw_rect(Rect2(r.position.x + 2 * k, y, r.size.x - 4 * k, 3 * k), Color(1, 1, 1, 0.16))
+					y += 12 * k
 				_words(a[4], c, (18 if a[2] == "gas" else 15) * k, ink)
 			"weapon":
 				if a[4] == "": _icon(a[3], c, 23 * k, ink)

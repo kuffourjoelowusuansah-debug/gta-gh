@@ -5,6 +5,7 @@ extends Node3D
 class Trip:
 	var car: Car
 	var stood := 0.0
+	var owed := 0.0
 	var a: int
 	var b: int
 	var c: int
@@ -257,6 +258,16 @@ func _physics_process(dt: float) -> void:
 		if c.driver:
 			c.driver.visible = away < 3600
 			c.driver.anim.active = away < 1200
+		# far away a car on its rail takes fewer, longer steps
+		if c.rails and away > 4900 and t.scared <= 0:
+			t.owed += dt
+			if (_n + c.get_instance_id() / 64) % (2 if away < 14400 else 4): continue
+			var due := t.owed
+			t.owed = 0
+			_drive(t, due, near)
+			t.stood = t.stood + due if t.v < 0.6 else maxf(0, t.stood - due * 4)
+			continue
+		t.owed = 0
 		_drive(t, dt, near)
 		t.stood = t.stood + dt if t.v < 0.6 else maxf(0, t.stood - dt * 4)
 

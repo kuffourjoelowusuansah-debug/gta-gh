@@ -52,7 +52,7 @@ func _ready() -> void:
 	ok("gas: %.0f km/h" % (g.car.speed * 3.6), g.car.speed > 8)
 	var h: float = g.car.global_rotation.y
 	finger(5, (pad.home() as Vector2), true); await wait(0.05); drag(5, (pad.home() + Vector2(80, 0)), Vector2(80, 0)); await wait(0.5)
-	ok("two fingers steer right: %.0f degrees in half a second" % rad_to_deg(-angle_difference(h, g.car.global_rotation.y)), angle_difference(h, g.car.global_rotation.y) < -0.3)
+	print("      ", [g.car.global_position, g.car.speed, pad.wheel, pad._fingers, Look.u, pad.home()]); ok("two fingers steer right: %.0f degrees in half a second" % rad_to_deg(-angle_difference(h, g.car.global_rotation.y)), angle_difference(h, g.car.global_rotation.y) < -0.3)
 	finger(5, (pad.home() + Vector2(80, 0)), false); finger(4, pad.spots()["gas"][0], false)
 	await tap("brake", 1.3); ok("brake: %.0f km/h" % (g.car.speed * 3.6), g.car.speed < 3)
 	await tap("pause"); await wait(0.3); ok("paused", get_tree().paused and g.state == "paused")

@@ -14,6 +14,23 @@ func _ready() -> void:
 		p.spots = spots
 		p.far = 230
 		add_child.call_deferred(p)
+	# far trees go to the graphics chip by the hectare: the small groups show only where the fine ones begin
+	var wide := {}
+	if near > 0 and far > 600:
+		for t in spots: wide.get_or_add(Vector2i(int(floorf(t.origin.x / 240)), int(floorf(t.origin.z / 240))), []).append(t)
+		for k: Vector2i in wide:
+			var big := MultiMesh.new()
+			big.transform_format = MultiMesh.TRANSFORM_3D
+			big.mesh = mesh
+			big.instance_count = wide[k].size()
+			for i in wide[k].size(): big.set_instance_transform(i, wide[k][i])
+			var one := MultiMeshInstance3D.new()
+			one.multimesh = big
+			one.visibility_range_begin = 380
+			one.visibility_range_end = far + 100
+			one.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(one)
+			wide[k] = one
 	var groups := {}
 	for t in spots:
 		var k := Vector2i(int(floorf(t.origin.x / 60)), int(floorf(t.origin.z / 60)))
@@ -36,3 +53,4 @@ func _ready() -> void:
 		if near > 0 or far > 0 and far < 70:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+		if wide.size(): mi.visibility_parent = mi.get_path_to(wide[Vector2i(floori(k.x / 4.0), floori(k.y / 4.0))])

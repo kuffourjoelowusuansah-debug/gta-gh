@@ -213,6 +213,19 @@ static func _sort() -> void:
 	for w in all:
 		if not w.dead: _cells.get_or_add(Vector2i(floori(w.global_position.x / 3.0), floori(w.global_position.z / 3.0)), []).append(w)
 
+static var _planes: Array[Plane] = []
+static var _planes_at := -1
+func _seen(cam: Camera3D) -> bool:
+	if cam == null: return true
+	var f := Engine.get_process_frames()
+	if f != _planes_at:
+		_planes_at = f
+		_planes = cam.get_frustum()
+	var p := global_position + Vector3.UP
+	for k in range(2, _planes.size()):           # not the near and far ones
+		if _planes[k].distance_to(p) > 2.5: return false
+	return true
+
 var _owed := 0.0
 var _beat := randi() % 64
 var _calmly := false
@@ -222,7 +235,8 @@ func _process(dt: float) -> void:
 	var cam: Camera3D = game.cam
 	var far := cam.global_position.distance_to(global_position) if cam else 0.0
 	# far away and at ease: moves in fewer, longer steps, which nobody can see from there
-	var easy := far > 34 and not dead and not angry and not body.limp and doing in ["walk", "talk", "stay"] and role in ["civ", "cop"]
+	var hidden := far > 9 and not _seen(cam)          # behind you or beyond the edge of the picture
+	var easy := (far > 34 or hidden) and not dead and not angry and not body.limp and doing in ["walk", "talk", "stay"] and role in ["civ", "cop"]
 	if easy != _calmly:
 		_calmly = easy
 		body.anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if easy else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
@@ -230,10 +244,10 @@ func _process(dt: float) -> void:
 	if easy:
 		_owed += dt
 		_beat += 1
-		if _beat % (2 if far < 60 else (4 if far < 100 else 8)): return
+		if _beat % ((3 if hidden else 2) if far < 60 else (4 if far < 100 else 8)): return
 		dt = _owed
 		_owed = 0
-		if far < 110: body.anim.advance(dt)
+		if far < 110 and (not hidden or far < 16): body.anim.advance(dt)
 	_tick += 1
 	body.visible = far < 140
 	if body.anim.active != (far < 110): body.anim.active = far < 110

@@ -64,7 +64,11 @@ func _ready() -> void:
 	var p: Vector3 = g.player.global_position
 	axis(JOY_AXIS_LEFT_Y, -1.0); await wait(1.0); ok("left stick runs %.1f m" % p.distance_to(g.player.global_position), p.distance_to(g.player.global_position) > 2.5 and g.player.running)
 	ok("touch buttons go away", not g.ui.pad.touch and g.joy.on)
-	axis(JOY_AXIS_LEFT_Y, 0.0); var yaw: float = g._yaw
+	axis(JOY_AXIS_LEFT_Y, 0.0); await wait(1.0)
+	var at: Vector3 = g.player.global_position; await button(JOY_BUTTON_B); await wait(0.4); ok("B dodges %.1f m" % at.distance_to(g.player.global_position), at.distance_to(g.player.global_position) > 0.7)
+	await button(JOY_BUTTON_RIGHT_STICK); ok("R3 kicks", g.player.body.acting()); await wait(1.0)
+	await button(JOY_BUTTON_A, 0.15); ok("A jumps", not g.player.is_on_floor()); await wait(1.0)
+	var yaw: float = g._yaw
 	axis(JOY_AXIS_RIGHT_X, 0.8); await wait(0.5); axis(JOY_AXIS_RIGHT_X, 0.0); ok("right stick looks %.0f degrees" % rad_to_deg(g._yaw - yaw), absf(g._yaw - yaw) > 0.4)
 	var got := []
 	for i in 6: await button(JOY_BUTTON_RIGHT_SHOULDER); got.append(g.gun)
@@ -76,9 +80,15 @@ func _ready() -> void:
 	await button(JOY_BUTTON_A); await wait(0.6); ok("A opens the map", g.ui.find_children("*", "Control", true, false).any(func(c: Control) -> bool: return c is EarthMap or c is CityMap))
 	await button(JOY_BUTTON_B); await wait(0.4); print("      after B: ", g.state); if g.state == "paused": await button(JOY_BUTTON_START); await wait(0.4)
 	ok("and back in the game", g.state == "play")
-	g.police.reset(); g._give_car(["sports", Vector3(600, 0.3, 0), 0.0]); g._stand(Vector3(602.2, 0.2, 0), 0); await wait(0.6)
+	g.police.reset(); g._give_car(["sports", Vector3(530, 0.3, -60), 0.0]); g._stand(Vector3(532.2, 0.2, -60), 0); await wait(0.6)
 	await button(JOY_BUTTON_Y); await wait(3.0); ok("Y gets in", g.in_car)
 	axis(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait(1.5); ok("RT drives %.0f km/h" % (g.car.speed * 3.6), g.car.speed > 6)
 	var h: float = g.car.global_rotation.y; axis(JOY_AXIS_LEFT_X, 0.9); await wait(0.6); ok("left stick steers %.0f degrees" % rad_to_deg(angle_difference(h, g.car.global_rotation.y)), angle_difference(h, g.car.global_rotation.y) < -0.2)
-	axis(JOY_AXIS_LEFT_X, 0.0); axis(JOY_AXIS_TRIGGER_RIGHT, 0.0); axis(JOY_AXIS_TRIGGER_LEFT, 1.0); await wait(1.2); ok("LT brakes %.0f" % (g.car.speed * 3.6), g.car.speed < 4)
+	axis(JOY_AXIS_LEFT_X, 0.0); g.take("smg"); n = g._shots_left(); await button(JOY_BUTTON_LEFT_SHOULDER, 0.8); ok("LB shoots from the car %d %s" % [n - g._shots_left(), [g.gun, g.in_car, g.joy.on, g.state, g.busy, g._next_shot, g._reload, g.clip, g.guns.get("smg"), g.car.kind, g.car.wrecked]], n > g._shots_left())
+	var lamps: bool = g._lights; await button(JOY_BUTTON_LEFT_STICK); ok("L3 lights", g._lights != lamps)
+	var st: Array = [g.ui.settings["station"], g.ui.settings["radio"]]; await button(JOY_BUTTON_RIGHT_SHOULDER); ok("RB next station", st != [g.ui.settings["station"], g.ui.settings["radio"]])
+	st = [g.ui.settings["radio"]]; await button(JOY_BUTTON_DPAD_DOWN); ok("D-pad down radio", st != [g.ui.settings["radio"]])
+	var cm: float = g.ui.settings["camera"]; await button(JOY_BUTTON_RIGHT_STICK); ok("R3 camera", cm != g.ui.settings["camera"])
+	await button(JOY_BUTTON_START); g.ui.pages.hub("missions"); await wait(0.3); await button(JOY_BUTTON_RIGHT_SHOULDER); ok("RB turns the page: " + g.ui.pages.tab, g.ui.pages.tab == "character"); await button(JOY_BUTTON_START); await wait(0.3)
+	axis(JOY_AXIS_TRIGGER_RIGHT, 0.0); axis(JOY_AXIS_TRIGGER_LEFT, 1.0); await wait(2.6); ok("LT brakes %.0f" % (g.car.speed * 3.6), g.car.speed < 4)
 	get_tree().quit()

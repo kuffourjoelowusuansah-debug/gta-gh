@@ -12,7 +12,9 @@ const PAINTS := ["f59e0b", "10b981", "e11d48", "06b6d4", "ffffff", "8b5cf6"]
 const LESSONS := [["patrol", "Patrol & Combat", "Move, run, change weapon and win a street fight."], ["driving", "Pursuit Driving", "Take a car, steer, drift round corners and use a police siren."], ["heist", "Buildings & Heists", "Go inside to eat or rest, or crack a bank vault."]]
 const KEYS := [["Keyboard", [["Move or drive", "W A S D"], ["Run", "Shift"], ["Jump, or drift", "Space"], ["Shoot or punch", "Click"], ["Aim", "Right click"], ["Kick", "K"], ["Change weapon", "1 to 6, or wheel"], ["Get in or out", "F"], ["Use, talk, enter", "E"]]],
 	["More keys", [["Map", "M"], ["Camera", "C"], ["Horn or siren", "H"], ["Lights", "L"], ["Radio station", "N"], ["Reload", "R"], ["Lock on to someone", "T"], ["Step aside", "V"], ["Change the time of day", "Z"], ["Fly up", "Space"], ["Fly down", "Ctrl"], ["Hold height", "V"], ["Land the plane", "X"], ["Pause", "Esc"]]],
-	["Controller", [["Move or steer", "Left stick"], ["Look", "Right stick"], ["Fire", "RT, or X in a car"], ["Aim", "LT"], ["Gas and brake", "RT and LT"], ["Jump, drift, fly up", "A"], ["Kick, horn, fly down", "B"], ["Use, get in or out", "Y"], ["Change weapon", "LB, RB"], ["Camera and map", "Right stick click, Back"], ["Pause", "Start"]]]]
+	["Controller on foot", [["Move", "Left stick"], ["Look", "Right stick"], ["Run", "L3"], ["Kick", "R3"], ["Fire", "RT"], ["Lock on", "LT"], ["Jump", "A"], ["Dodge", "B"], ["Use", "X"], ["Get in", "Y"], ["Change weapon", "LB, RB"]]],
+	["Controller driving", [["Gas", "RT"], ["Brake", "LT"], ["Steer", "Left stick"], ["Drift", "A or B"], ["Horn", "X"], ["Siren", "D-pad left"], ["Get out", "Y"], ["Shoot", "LB"], ["Lights", "L3"], ["Next station", "RB"], ["Radio on or off", "D-pad down"], ["Camera", "R3, D-pad up"], ["Map", "Back"], ["Pause", "Start"]]],
+	["Controller flying", [["Climb", "A or B"], ["Go down", "X"], ["Hold height", "L3"], ["Land", "D-pad left"], ["Get out or jump", "Y"], ["Shoot", "LB"]]]]
 
 var ui: GameUi
 var tab := "missions"
@@ -194,6 +196,7 @@ func hub(t := "", s := "") -> void:
 	var top := ColorRect.new()
 	top.color = Look.NIGHT.darkened(0.25)
 	m.add_child(top)
+	_top = top
 	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	top.offset_bottom = Look.px(50)
 	var h := Look.row(0)
@@ -238,6 +241,15 @@ func hub(t := "", s := "") -> void:
 		"character": _character(body)
 		"cities": _cities(body)
 		"settings": _settings(body)
+
+## The page before or after this one, for LB and RB.
+func turn(way: int) -> void:
+	if not is_instance_valid(_top) or not _top.is_visible_in_tree(): return
+	var l := ["missions", "character", "cities", "settings"]
+	Sound.ui("ui-pick")
+	hub(l[posmod(l.find(tab) + way, 4)])
+
+var _top: Control
 
 func leave() -> void:
 	if from_pause: pause()
@@ -788,7 +800,7 @@ func _settings(body: Control) -> void:
 			_one(v, "Station", "", _choice("station", l))
 		"game":
 			_one(v, "Play without internet", "Everything is on your device. You never need a connection.", null, true)
-			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "0.7.0"), null, true)
+			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "0.7.1"), null, true)
 			_one(v, "Credits", "Who made the models, sounds, music and maps", _tap(Look.button("Read"), credits), true)
 			_one(v, "Start over", "Erases missions, medals, cash and weapons. Settings stay.", _tap(Look.button("Erase my progress"), func() -> void:
 				confirm("Erase your progress?", "All missions, medals, cash and weapons are gone for good.", "Erase", "Keep them", func() -> void: ui.erase.emit())), true)

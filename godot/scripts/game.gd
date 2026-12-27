@@ -298,24 +298,25 @@ func _people(hidden := false) -> void:
 			w.path = loop
 			w.i = i
 			world.add_child(w)
-	_port_people(at0)
+	_port_people(at0, hidden)
 
 ## Travellers and staff in the airport, while you are near it.
-func _port_people(at0: Vector3) -> void:
+func _port_people(at0: Vector3, hidden := false) -> void:
 	var there: bool = Town.spots.has("airport") and at0.distance_to(Town.spots["airport"]) < 130
 	var have := Folk.all.filter(func(w: Folk) -> bool: return w.has_meta("port"))
 	if not there:
 		if have.size() and at0.distance_to(Town.spots.get("airport", Vector3.INF)) > 170:
 			for w: Folk in have: w.queue_free()
 		return
-	if have.size(): return
+	if have.size() >= 13: return
 	var ids: Array = Places.ORDER
 	for n in 13:
+		if have.any(func(w: Folk) -> bool: return w.get_meta("port") == n): continue
 		var walker := n < 6
 		var loop := PackedVector3Array([Vector3(546, 0.16, -34), Vector3(546, 0.16, 34), Vector3(552.5, 0.16, 34), Vector3(552.5, 0.16, -34)])
 		var at: Vector3 = loop[n % 4].lerp(loop[(n + 1) % 4], randf()) if walker else [Vector3(554.6, 0, 17.6), Vector3(553.5, 0, 17.7), Vector3(554.6, 0, -13), Vector3(553.4, 0, -13.2), Vector3(552.2, 0, -13), Vector3(556.6, 0, 1.0), Vector3(558.2, 0, -17.6)][n - 6]
 		var w := Folk.spawn(Folk.look(Places.look(ids[randi() % ids.size()] if n % 2 else "")), "civ", at)
-		w.set_meta("port", true)
+		w.set_meta("port", n)
 		if walker:
 			w.path = loop
 			w.i = (n + 1) % 4
@@ -323,6 +324,7 @@ func _port_people(at0: Vector3) -> void:
 			w.doing = "stay"
 			w.rotation.y = PI / 2 if n < 11 else -PI / 2
 		world.add_child(w)
+		if hidden: return           # one at a time while you play
 
 func _make_ring() -> MeshInstance3D:
 	var m := CylinderMesh.new()
@@ -425,6 +427,11 @@ func _apply_settings() -> void:
 	Sound.buttons = ui.settings["clicks"] > 0
 	if is_instance_valid(_day): _day.quality(int(ui.settings["quality"]), ui.settings["shadows"] > 0)
 	get_viewport().scaling_3d_scale = [0.85, 1.0, 1.0][clampi(int(ui.settings["quality"]), 0, 2)]
+	_sharp = null
+	if Web.phone and int(ui.settings["quality"]) == 1:
+		var tall := float(DisplayServer.window_get_size().y)
+		_sharp = Sharp.new(tall, get_viewport().get_visible_rect().size.y / Look.u)
+	if OS.has_feature("mobile"): Engine.max_fps = 60      # even steps, a cooler phone
 	cam.far = [6000.0, 9500.0, 12000.0][clampi(int(ui.settings["quality"]), 0, 2)]
 	Fx.blood_on = ui.settings["blood"] > 0
 	if not Fx.blood_on: Fx.clean()
@@ -437,6 +444,7 @@ func _level() -> void:
 	elif music: music.volume_db = db
 
 var _hour := 16.0
+var _sharp: Sharp
 var _on_radio := false
 ## Music for the moment. In a car the radio takes its place unless there is trouble.
 func _music(t: String) -> void:
@@ -2339,7 +2347,8 @@ func _nearest_car() -> Car:
 			best = c
 	return best
 
-func use() -> void:
+## `only` is "ride" for getting in and out, "thing" for everything else, or nothing for whichever is near.
+func use(only := "") -> void:
 	if state != "play" or busy or player.down: return
 	if in_car:
 		var no := _may_leave()
@@ -2355,6 +2364,13 @@ func use() -> void:
 	if is_instance_valid(room):
 		_in_use()
 		return
+	if only == "ride":              # what is not a vehicle still answers to this button
+		only = "" if _nearest_car() == null else only
+		var cc := _nearest_car()
+		var bb := _near_beast() if cc == null else null
+		if cc: _get_in(cc)
+		elif bb and not bb.tame: _get_in(wild.saddle(bb))
+		if cc or bb and not bb.tame: return
 	if mission < 0 and player.global_position.distance_to(SHOP_AT) < 2.6 and police.stars == 0:
 		_shop()
 		return
@@ -2372,11 +2388,12 @@ func use() -> void:
 	if is_instance_valid(bustle) and bustle.seller() != "":
 		bustle.trade()
 		return
-	var c := _nearest_car()
+	var c := _nearest_car() if only == "" else null
 	if c:
 		_get_in(c)
 		return
 	var b := _near_beast()
+	if b and only != "" and not b.tame: b = null
 	if b:
 		if b.tame:
 			wild.adopt(b)
@@ -2392,6 +2409,7 @@ func use() -> void:
 		if not w.dead and w.doing != "down" and w.role != "thug" and w.global_position.distance_to(player.global_position) < 2.4:
 			w.greet()
 			return
+	if only == "thing": use("ride")
 
 ## How far from the middle you stand to get in.
 static func _door_off(c: Car) -> float:
@@ -2953,11 +2971,12 @@ func _buy(k: String, price: int) -> void:
 
 
 # ---------------------------------------------------------------- every frame
-func _horn() -> void:
+## `siren` picks one of the two on a controller; on screen a police car has only its siren.
+func _horn(siren: Variant = null) -> void:
 	if not in_car: return
 	if car is Craft and (car as Craft).way != "water": return
-	if car.kind == "interceptor": car.siren(not car.beacon)
-	else: Sound.at("horn-1", car.global_position)
+	if car.kind == "interceptor" and siren != false: car.siren(not car.beacon)
+	elif siren != true: Sound.at("horn-1", car.global_position)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if state == "fly" and is_instance_valid(flight):
@@ -3018,6 +3037,9 @@ func _process(dt: float) -> void:
 		_scene_view()
 		return
 	if state == "play":
+		if _sharp:
+			var to := _sharp.frame(dt)
+			if to > 0: get_viewport().scaling_3d_scale = to
 		Car.eye = cam.global_position
 		if in_car and not is_instance_valid(car): _leave()
 		_tricks(dt)
@@ -3113,7 +3135,7 @@ func _controls(dt: float) -> void:
 	pad.gun = gun
 	pad.armed_car = in_car and way != "beast" or in_car and gun != "fists"
 	pad.locked = _locked != null
-	pad.queue_redraw()
+	pad.fresh()
 	var lk := pad.look
 	pad.look = Vector2.ZERO
 	var jr := joy.right()
@@ -3134,7 +3156,7 @@ func _controls(dt: float) -> void:
 		else:
 			car.steer = clampf(x + signf(pad.wheel) * pow(absf(pad.wheel), 1.25), -1, 1)
 			car.throttle = clampf(y + float(pad.gas) - float(pad.brake) + joy.gas() - joy.brake(), -1, 1)
-			car.handbrake = pad.hand or joy.down(JOY_BUTTON_A) or Input.is_physical_key_pressed(KEY_SPACE)
+			car.handbrake = pad.hand or joy.drift() or Input.is_physical_key_pressed(KEY_SPACE)
 			if way in ["air", "hover"]:
 				(car as Craft).lift = clampf(float(pad.rise) - float(pad.sink) + _key(KEY_SPACE, KEY_PAGEUP) - _key(KEY_CTRL, KEY_PAGEDOWN) + joy.lift(), -1, 1)
 				if _pilot == "hold":
@@ -3268,6 +3290,12 @@ func _tune() -> void:
 		ui.note("Radio off")
 	else: ui.note("%s, %s" % [Radio.STATIONS[int(ui.settings["station"])][0], Radio.STATIONS[int(ui.settings["station"])][1].to_lower()])
 	if ui.settings["radio"] == 0.0 and _on_air: ui.settings["station"] = 0.0
+	_song = ""
+	_save()
+
+func _radio_flip() -> void:
+	ui.settings["radio"] = 0.0 if ui.settings["radio"] > 0 else 1.0
+	ui.note("Radio on" if ui.settings["radio"] > 0 else "Radio off")
 	_song = ""
 	_save()
 
@@ -3954,9 +3982,14 @@ func _look_round() -> void:
 	Fx.sparks(at, Vector3.UP)
 	Fx.muzzle(at, Vector3.UP)
 	Fx.blood(at, Vector3.UP)
+	var bits := Node3D.new()
+	bits.position = Vector3(0, 0, -1.5)
+	cam.add_child(bits)
+	Fx.ready(bits)
 	for k in 8:
 		cam.look_at_from_position(at + Vector3.UP * (1.5 if k < 4 else 60.0), at + Basis(Vector3.UP, k * PI / 2) * Vector3(0, 0 if k < 4 else 20, 40))
 		for i in 2: await get_tree().process_frame
+	bits.queue_free()
 	Fx.clean()
 
 ## Another place, behind the loading picture.

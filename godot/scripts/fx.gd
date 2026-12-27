@@ -119,6 +119,24 @@ static func clean() -> void:
 		if is_instance_valid(m): m.queue_free()
 	_marks.clear()
 
+## One of everything, tiny and in front of the camera, so the graphics chip has it ready before the first shot is fired.
+static func ready(root: Node3D) -> void:
+	for e: Array in [["spark", true], ["dust", false], ["smoke", false], ["fire", true]]:
+		_fade(_puff(root, Vector3.ZERO, 4, 0.5, e[0], e[1], 0.05, Color(1, 1, 1, 0.02), false), 2.0)
+	var l := OmniLight3D.new()
+	l.omni_range = 6
+	l.light_energy = 0.05
+	root.add_child(l)
+	for f in ["res://vehicles/pistol.res", "res://vehicles/rifle.res", "res://vehicles/shotgun.res", "res://vehicles/smg.res", "res://vehicles/bomb.res", "res://vehicles/sports_far.res"]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = load(f)
+		mi.scale = Vector3.ONE * 0.02
+		root.add_child(mi)
+	for f in ["interceptor", "vortex", "superbike"]:
+		var m: Node3D = load("res://vehicles/%s.scn" % f).instantiate()
+		m.scale = Vector3.ONE * 0.01
+		root.add_child(m)
+
 static func sparks(at: Vector3, dir: Vector3) -> void:
 	if world == null: return
 	var p := _puff(world, at, 9, 0.28, "spark", true, 0.035, Color(1, 0.75, 0.35))

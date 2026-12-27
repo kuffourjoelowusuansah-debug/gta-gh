@@ -91,9 +91,17 @@ var _lines: Array = []
 var _talk_left := 0.0
 var _laid := -1
 
+## One of the web game's pixels in ours, so that every button is as big on the glass as it was there.
+func _unit() -> float:
+	if OS.has_environment("TOUCH"): return 720.0 / 390.0         # pictures and tests, as on a phone
+	var tall := 390.0
+	if Web.on: tall = float(JavaScriptBridge.eval("window.innerHeight"))
+	else: tall = DisplayServer.window_get_size().y / maxf(DisplayServer.screen_get_scale(), DisplayServer.screen_get_dpi() / 170.0 if OS.has_feature("android") else 1.0)
+	return get_viewport().get_visible_rect().size.y / clampf(tall, 330.0, 560.0)
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	Look.u = 2.105 if DisplayServer.is_touchscreen_available() or OS.has_environment("TOUCH") else 1.42
+	Look.u = _unit() if DisplayServer.is_touchscreen_available() or OS.has_environment("TOUCH") else 1.42
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -418,7 +426,9 @@ func _make_hud() -> void:
 	var kk := PanelContainer.new()
 	kk.add_theme_stylebox_override("panel", Look.box(Look.PAPER, 5, 8, 2))
 	kk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	kk.add_child(Look.say("E", 15, Look.INK, 800))
+	var kl := Look.say("E", 15, Look.INK, 800)
+	kk.add_child(kl)
+	_keys.set_meta("key", kl)
 	kh.add_child(kk)
 	var kt := Look.say("", 15, Look.PAPER, 600)
 	kt.name = "Words"
@@ -576,6 +586,8 @@ func vitals(hp: float, armour: float, cash: int, gun: String, clip: int, rest: i
 				p.add_child(i)
 				_strip.add_child(p)
 	var kt: Label = _keys.get_meta("words")
+	var key: String = "E" if not g.joy.on else ("Y" if pad.use_text in ["Drive", "Hijack", "Ride", "Fly", "Sail"] else "X")
+	if _keys.get_meta("key").text != key: _keys.get_meta("key").text = key
 	_keys.visible = not pad.touch and pad.use_text != "" and not g.in_car
 	if kt.text != pad.use_text:
 		kt.text = pad.use_text
