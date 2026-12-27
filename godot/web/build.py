@@ -82,6 +82,15 @@ def engine(kind, zipped):
                 s, c = re.subn(r'static getBus\(index\)\{', 'static getBus(index){if(!(index>=0&&index<GodotAudio.buses.length))index=0;', s, count=1)
                 # every play of a sound made a new copy of the whole recording: 20 MB a second, until Safari closed the page
                 s, e = re.subn(r'getAudioBuffer\(\)\{return this\._duplicateAudioBuffer\(\)\}', 'getAudioBuffer(){return this._audioBuffer}', s, count=1)
+                # the page has made the graphics programs beforehand (play.html, "ready-made")
+                for old, new in (('GLctx.shaderSource(GL.shaders[shader],source)', 'if(!window.owShader(GL.shaders[shader],source))GLctx.shaderSource(GL.shaders[shader],source)'),
+                                 ('_glCompileShader=shader=>{', '_glCompileShader=shader=>{if(GL.shaders[shader].owNo!==undefined)return;'),
+                                 ('_glGetShaderiv=(shader,pname,p)=>{', '_glGetShaderiv=(shader,pname,p)=>{if(p&&pname==35713&&GL.shaders[shader].owNo!==undefined){(growMemViews(),HEAP32)[p>>2]=1;return}'),
+                                 ('_glAttachShader=(program,shader)=>{', '_glAttachShader=(program,shader)=>{(GL.programs[program].owParts||=[]).push(GL.shaders[shader]);'),
+                                 ('program=GL.programs[program];GLctx.linkProgram(program);', 'program=GL.programs[program]=window.owLink(GLctx,GL.programs[program]);')):
+                    if kind == 'simple': new = new.replace('(growMemViews(),HEAP32)', 'HEAP32')
+                    assert s.count(old) == 1, 'the engine has changed: ' + old
+                    s = s.replace(old, new)
                 assert e == 1 and a == 1 and b == 1 and c == 1, 'the engine has changed'
                 js = put(f'{kind}.js', s.encode())
     return {'js': js, 'wasm': wasm, 'size': size}
@@ -105,11 +114,14 @@ def main():
     b['cities'] = {os.path.basename(f)[:-5]: put('files/' + os.path.basename(f)[:-5] + '.bin', open(f, 'rb').read()) for f in sorted(glob.glob(f'{GAME}/places/*.city'))}
     left = re.search(r'name="Browser".*?exclude_filter="(.*?)"', open(f'{GAME}/export_presets.cfg').read(), re.S)[1]
     b['music'] = {n: put(f'music/{n}.mp3', open(f'{GAME}/sounds/{n}.mp3', 'rb').read()) for n in re.findall(r'sounds/([\w-]+)\.mp3', left)}
+    b['shaders'] = put('files/shaders.gz', open(f'{HERE}/shaders.gz', 'rb').read())
     version = re.search(r'config/version="(.*?)"', open(f'{GAME}/project.godot').read())[1]
     b['version'] = version
+    page = open(f'{HERE}/play.html').read()
+    b['page'] = hashlib.sha256(page.encode()).hexdigest()[:6]
     b['id'] = version + '-' + hashlib.sha256(json.dumps(b, sort_keys=True).encode()).hexdigest()[:6]
     for a, n in (('ui/sofia.ttf', 'sofia.ttf'), ('ui/overpass.ttf', 'overpass.ttf'), ('store/2-sydney.jpg', 'front.jpg'), ('store/icon-512.png', 'icon.png'), ('CREDITS.txt', 'credits.txt'), ('web/app.webmanifest', 'app.webmanifest')): shutil.copy(f'{GAME}/{a}', f'{OUT}/{n}')
-    page = open(f'{HERE}/play.html').read().replace('/*BUILD*/{}', json.dumps(b))
+    page = page.replace('/*BUILD*/{}', json.dumps(b))
     open(f'{OUT}/index.html', 'w').write(page)
     json.dump({'id': b['id'], 'version': version}, open(f'{OUT}/build.json', 'w'))
     say('done', b['id'], sum(os.path.getsize(f) for f in glob.glob(f'{OUT}/**', recursive=True) if os.path.isfile(f)) // 1000000, 'MB in all')

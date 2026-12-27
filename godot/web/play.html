@@ -360,6 +360,77 @@ window.owFiles = () => {
   return Math.round(n / 1048576);
 };
 
+// ---- the graphics programs, ready-made
+// The graphics card has to build about 350 small programs. The game asks for one after the other and waits for each, and on many
+// computers the page stood still for minutes. So the page has them built beforehand, side by side and without waiting, and hands them over.
+const made = { known: new Map(), ready: new Map(), texts: null, used: 0, late: 0 };
+const mark = (s) => { let a = 0x811c9dc5, b = 5381; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b, 33) + c | 0; } return s.length + '.' + a + '.' + b; };
+const textOf = (i) => made.texts.texts[i].map((n) => made.texts.pieces[n]).join('\n\n');
+// the settings the engine asks for; the canvas can have only one context, so the engine gets this one
+const LOOK = { alpha: false, depth: true, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false };
+const rest = (t) => new Promise((ok) => setTimeout(ok, t));
+async function prepare(tick) {
+  if (ask.has('late')) return;
+  const bytes = await get(BUILD.shaders);
+  made.texts = JSON.parse(new TextDecoder().decode(await open(bytes)));
+  const list = made.texts[phone ? 'phone' : 'computer'];
+  const gl = canvas.getContext('webgl2', LOOK), side = gl.getExtension('KHR_parallel_shader_compile');
+  const names = [], going = [], most = side ? Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 1)) : 1;
+  let done = 0, breath = performance.now();
+  for (const [f, v] of list) for (const i of [f, v]) if (!names[i]) {
+    names[i] = mark(textOf(i));
+    made.known.set(names[i], i);
+    if (performance.now() - breath > 30) { await rest(0); breath = performance.now(); }
+  }
+  const shader = (kind, i) => { const s = gl.createShader(kind); gl.shaderSource(s, textOf(i)); gl.compileShader(s); return s; };
+  for (let n = 0; done < list.length;) {
+    if (gl.isContextLost()) throw new Error('The browser took the graphics away');
+    while (going.length < most && n < list.length) {
+      const [f, v, out] = list[n++], p = gl.createProgram(), a = shader(gl.VERTEX_SHADER, v), b = shader(gl.FRAGMENT_SHADER, f);
+      gl.attachShader(p, a);
+      gl.attachShader(p, b);
+      if (out) gl.transformFeedbackVaryings(p, out[0], out[1]);
+      gl.linkProgram(p);
+      going.push({ p, a, b, k: f + ' ' + v });
+    }
+    gl.flush();
+    await rest(side ? 8 : 0);
+    for (let i = going.length - 1; i >= 0; i--) {
+      const g = going[i];
+      if (side && !gl.getProgramParameter(g.p, side.COMPLETION_STATUS_KHR)) continue;
+      if (gl.getProgramParameter(g.p, gl.LINK_STATUS)) {
+        if (!made.ready.has(g.k)) made.ready.set(g.k, []);
+        made.ready.get(g.k).push(g.p);
+      } else gl.deleteProgram(g.p);
+      gl.deleteShader(g.a);
+      gl.deleteShader(g.b);
+      going.splice(i, 1);
+      tick(++done, list.length);
+    }
+  }
+}
+// the engine hands over a text: when it is a known one, nothing is built yet
+window.owShader = (shader, text) => {
+  const i = made.known.size ? made.known.get(mark(text)) : undefined;
+  shader.owNo = i;
+  return i !== undefined;
+};
+window.owLink = (gl, program) => {
+  const parts = program.owParts || [], k = parts.map((s) => s.owNo).join(' ');
+  program.owParts = null;
+  const p = made.ready.get(k)?.pop();
+  if (p) {
+    made.used++;
+    for (const n of ['name', 'maxUniformLength', 'maxAttributeLength', 'maxUniformBlockNameLength', 'uniformIdCounter']) p[n] = program[n];
+    gl.deleteProgram(program);
+    return p;
+  }
+  made.late++;
+  for (const s of parts) if (s.owNo !== undefined) { gl.shaderSource(s, textOf(s.owNo)); gl.compileShader(s); s.owNo = undefined; }
+  gl.linkProgram(program);
+  return program;
+};
+
 // ---- music, played by the page
 let tune = null, gain = null, air = null, loud = 0;
 function song(n) {
@@ -420,6 +491,8 @@ canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took
   const gl = document.createElement('canvas').getContext('webgl2');
   if (!gl) return fail('This browser has no WebGL 2');
   const pack = BUILD.pack;
+  const card = String(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL || gl.RENDERER));
+  const drawn = /swiftshader|basic render|llvmpipe|software/i.test(card);      // no graphics card in use: far too slow to play
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   const eng = BUILD.engines[kind];
   const total = pack.whole + eng.size;
@@ -443,10 +516,18 @@ canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took
   const script = new Promise((ok, no) => { const s = document.createElement('script'); s.src = eng.js; s.onload = ok; s.onerror = () => no(new Error('The engine did not load')); document.head.append(s); });
   let bytes = null;
   await Promise.all([game(), script, get(eng.wasm, tick).then(open).then((b) => { bytes = b; })]);
+  await prepare((n, of) => {
+    $('bar').firstElementChild.style.width = n / of * 100 + '%';
+    say('Preparing the graphics', `${n} of ${of}. The first time takes longest.`);
+  }).catch((e) => console.warn('ow graphics: ' + e.message));
+  let lost = canvas.getContext('webgl2', LOOK)?.isContextLost();
+  canvas.addEventListener('webglcontextlost', () => { lost = true; });
   $('bar').hidden = true;
   $('go').hidden = false;
-  say(phone ? 'Hold the phone sideways.' : 'Move with W, A, S and D. Look round with the mouse.', phone && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent) ? 'For the whole screen: Share, then Add to Home Screen.' : '');
+  if (drawn) say('This browser is not using the graphics card, so the game will be very slow.', 'In Chrome: Settings, System, turn on "Use graphics acceleration when available", then open Chrome again.');
+  else say(phone ? 'Hold the phone sideways.' : 'Move with W, A, S and D. Look round with the mouse.', phone && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent) ? 'For the whole screen: Share, then Add to Home Screen.' : '');
   if (!ask.has('auto')) await new Promise((ok) => { $('go').onclick = ok; });
+  if (lost) { location.reload(); return new Promise(() => {}); }      // the browser took the graphics away while waiting
   $('go').hidden = true;
   say('Starting');
   if (phone && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation.lock('landscape')).catch(() => {});
