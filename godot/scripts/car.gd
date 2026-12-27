@@ -198,6 +198,7 @@ func _voices() -> void:
 func _on_hit(b: Node) -> void:
 	if b is PhysicalBone3D: return
 	var f := (_last_v - linear_velocity).length()
+	if f > 90: return                      # something was put here, nothing hit us
 	if f > 2.0 and _quiet <= 0:
 		_quiet = 0.35
 		crashed.emit(f, b)
@@ -377,7 +378,7 @@ func siren(on: bool) -> void:
 	beacon = on
 	if _skin: _skin.set_shader_parameter("beacon", 1.0 if on else 0.0)
 	if on:
-		var st: AudioStreamMP3 = load("res://sounds/siren-%s.mp3" % {"paris": "two-tone", "tokyo": "slow"}.get(Town.id, "wail")).duplicate()
+		var st: AudioStreamMP3 = load("res://sounds/siren-%s.mp3" % Places.siren()).duplicate()
 		st.loop = true
 		_siren.stream = st
 		_siren.unit_size = 11

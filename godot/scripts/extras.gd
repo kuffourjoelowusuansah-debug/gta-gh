@@ -16,8 +16,11 @@ var _t := 5.0
 
 func setup() -> void:
 	if Town.wild: return
-	plane = _craft("airplane", Transform3D(Basis(Vector3.UP, PI / 2), PLANE))
-	if Town.sea > -50: _find_shore()
+	if Town.id == "open": return
+	if Town.spots.has("airport"): plane = _craft("airplane", Transform3D(Basis(Vector3.UP, PI / 2), PLANE))
+	if Town._boxed and Town.sea > -50: _find_shore()
+	elif not Town._boxed: await _search_shore()
+	if not is_inside_tree(): return
 	if has_jetty:
 		var j: Node3D = (load("res://space/jetty%s.scn" % ("_low" if reach > 15 else "")) as PackedScene).instantiate()
 		add_child(j)
@@ -47,7 +50,7 @@ static func door() -> Vector3: return PAD + Vector3(0, 0, 22)
 func landing() -> Vector3: return jetty * Vector3(0, 0.1, reach + 0.5)
 func mooring() -> Transform3D:
 	var p := jetty * Vector3(3.0, 0, reach)
-	return Transform3D(jetty.basis, Vector3(p.x, Town.sea, p.z))
+	return Transform3D(jetty.basis, Vector3(p.x, Town.sea if Town._boxed else level, p.z))
 
 func _craft(k: String, t: Transform3D) -> Craft:
 	var c := Craft.made(k)
@@ -55,6 +58,47 @@ func _craft(k: String, t: Transform3D) -> Craft:
 	c.place(t)
 	game._scenery.append(c)
 	return c
+
+## The same for any other town: first the map says where the coast runs, then the ground is looked at closely.
+func _search_shore() -> void:
+	var o := Vector2(Earth.ox, Earth.oz)
+	if Earth.raw(o.x, o.y).y > 480: return
+	var l: Array = []
+	for i in range(-34, 35):
+		for j in range(-34, 35):
+			var p := Vector2(i, j) * 18.0
+			var d := Earth.raw(o.x + p.x, o.y + p.y).y
+			if d > 0 and d < 42 and not Town.in_city(Vector3(p.x, 0, p.y)): l.append(p)
+	l.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length_squared() < b.length_squared())
+	var n := 0
+	for p: Vector2 in l:
+		n += 1
+		if n > 220: return
+		if n % 3 == 0: await get_tree().process_frame
+		if not is_inside_tree() or Town.id == "open": return
+		var w := Town.water(p.x, p.y)
+		if w < -900: continue
+		for k in 8:
+			var d := Vector3(sin(k * PI / 4), 0, cos(k * PI / 4))
+			var a := Vector3(p.x, 0, p.y)
+			var h := Town.land(a.x, a.z)
+			for q in 8:                                    # down to the edge of the water
+				if h < w + 1.3: break
+				a += d * 4
+				h = Town.land(a.x, a.z)
+			if h < w + 0.5 or h > w + 1.5: continue
+			var s := Vector3(d.z, 0, -d.x)
+			var ok := true
+			for q: Vector2 in [Vector2(3, 27), Vector2(3, 24), Vector2(3, 33), Vector2(3, 46), Vector2(3, 68), Vector2(-12, 53), Vector2(18, 53)]:
+				if Town.land(a.x + d.x * q.y + s.x * q.x, a.z + d.z * q.y + s.z * q.x) > w - (0.45 if q.y < 28 else 0.8): ok = false
+			if not ok or Town.on_road(a) or Town.in_city(a): continue
+			level = w
+			reach = 28.5
+			jetty = Transform3D(Basis(Vector3.UP, atan2(d.x, d.z)), Vector3(a.x, w + 0.62, a.z))
+			has_jetty = true
+			return
+
+var level := 0.0
 
 ## A shore as high as the jetty, with deep water in front, not far from a road.
 func _find_shore() -> void:
@@ -93,7 +137,7 @@ func _process(dt: float) -> void:
 	_t -= dt
 	if _t > 0 or Town.wild or game.state != "play": return
 	_t = 4.0
-	plane = _again(plane, "airplane", Transform3D(Basis(Vector3.UP, PI / 2), PLANE))
+	if Town.spots.has("airport"): plane = _again(plane, "airplane", Transform3D(Basis(Vector3.UP, PI / 2), PLANE))
 	if has_jetty: boat = _again(boat, "boat", mooring())
 
 func _again(c: Craft, k: String, t: Transform3D) -> Craft:
@@ -113,5 +157,6 @@ func ashore(p: Vector3) -> Vector3:
 		for k in 16:
 			var q := p + Vector3(sin(k * PI / 8), 0, cos(k * PI / 8)) * r
 			q.y = Town.height(q.x, q.z)
-			if q.y > Town.sea + 0.25 and q.y < Town.sea + 3.4: return q
+			var w := maxf(Town.water(q.x, q.z), Town.water(p.x, p.z))
+			if q.y > w + 0.25 and q.y < w + 3.4: return q
 	return Vector3.INF

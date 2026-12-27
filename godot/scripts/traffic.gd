@@ -18,6 +18,7 @@ class Trip:
 	var hoot := 0.0
 	var alone := false       # chases and races steer themselves
 
+static var curves := {}                 # [from, to, then]: the way along them
 var trips: Array[Trip] = []
 var game: Node
 var _busy := {}              # crossing: [trip, seconds]
@@ -45,15 +46,16 @@ func _legs(near: float, far: float) -> Array:
 	out.shuffle()
 	return out
 
-func _one(kind: String, a: int, b: int, along: float) -> void:
+func _one(kind: String, a: int, b: int, along: float, at := -1.0) -> void:
 	var c := Places.car(kind)
-	add_child(c)
-	c.seat(Folk.look(Places.look()))
 	var t := Trip.new()
 	t.car = c
 	_leg(t, a, b)
-	t.s = t.stop * along
+	t.s = t.stop * along if at < 0 else at
 	trips.append(t)
+	_put(t)                       # in its place before it joins the world, or it would sweep through whatever is in between
+	add_child(c)
+	c.seat(Folk.look(Places.look()))
 	_rail(t, true)
 	_put(t)
 
@@ -62,6 +64,27 @@ func clear() -> void:
 		if is_instance_valid(t.car): t.car.queue_free()
 	trips.clear()
 	_busy.clear()
+	curves.clear()
+
+## The town that counts is another one now: every car finds the same road in the new plan.
+func remap(by: Vector3) -> void:
+	for c in get_children():
+		if c is Node3D: c.position += by
+	_busy.clear()
+	curves.clear()
+	for t: Trip in trips.duplicate():
+		var p := Vector2(t.car.global_position.x, t.car.global_position.z)
+		var s := Town._part(p)
+		if s.is_empty() or s[3] > float(Town.links[s[0]]["h"]) + 2:
+			drop(t.car)
+			t.car.queue_free()
+			continue
+		var l: Dictionary = Town.links[s[0]]
+		var line: PackedVector2Array = l["line"]
+		var f := t.car.global_basis.z
+		var on := (line[s[1] + 1] - line[s[1]]).dot(Vector2(f.x, f.z)) > 0
+		_leg(t, l["a"] if on else l["b"], l["b"] if on else l["a"])
+		t.s = t.way.get_closest_offset(p)
 
 ## Cars far behind you give way to new ones that are nearer, all out of sight.
 func keep(count: int, cam: Camera3D) -> void:
@@ -73,6 +96,7 @@ func keep(count: int, cam: Camera3D) -> void:
 			drop(t.car)
 			t.car.queue_free()
 	if trips.size() >= count: return
+	if _join_highway(me, cam, count): return
 	for l: Array in _legs(70, 280):
 		var p := Town.lane(l[0], l[1], true, true)
 		var at := Vector3(p.x, 1, p.y)
@@ -83,6 +107,28 @@ func keep(count: int, cam: Camera3D) -> void:
 		if free:
 			_one(Places.kind(), l[0], l[1], 0.0)
 			return
+
+## On a highway, cars come from ahead and behind, out of sight.
+func _join_highway(me: Vector3, cam: Camera3D, count: int) -> bool:
+	var s := Town._part(Vector2(me.x, me.z), true)
+	if s.is_empty() or s[3] > 160 or not Town.links[s[0]].has("way"): return false
+	var l: Dictionary = Town.links[s[0]]
+	if trips.size() >= mini(count, 9): return true
+	var a: int = l["a"]
+	var b: int = l["b"]
+	if randf() < 0.5:
+		a = l["b"]
+		b = l["a"]
+	var way: Curve2D = leg_curve(a, b, a)[0]
+	var at := way.get_closest_offset(Vector2(me.x, me.z)) + randf_range(190, 290) * (1 if randf() < 0.65 else -1)
+	if at < 5 or at > way.get_baked_length() - 60: return true
+	var p := way.sample_baked(at)
+	var q := Vector3(p.x, Town.height(p.x, p.y) + 1, p.y)
+	if cam.is_position_in_frustum(q) and q.distance_to(me) < 240 and Town.clear(cam.global_position, q): return true
+	for c in Car.all:
+		if Vector2(c.global_position.x, c.global_position.z).distance_to(p) < 24: return true
+	_one(Places.kind(), a, b, 0.0, at)
+	return true
 
 func _leg(t: Trip, a: int, b: int) -> void:
 	var to: Array = []
@@ -97,10 +143,12 @@ func _leg(t: Trip, a: int, b: int) -> void:
 	t.s = 0
 
 static func leg_curve(a: int, b: int, c: int) -> Array:
+	var key := Vector3i(a, b, c)
+	if curves.has(key): return curves[key]
 	var l := Town.lane_line(a, b)
 	var n := Town.lane_line(b, c)
 	var w := Curve2D.new()
-	w.bake_interval = 0.5
+	w.bake_interval = 0.5 if l[0].distance_to(l[-1]) < 400 else 2.0
 	for i in l.size():
 		if i == 0: w.add_point(l[0], Vector2.ZERO, (l[1] - l[0]) / 3.0)
 		elif i == l.size() - 1: w.add_point(l[i], (l[i - 1] - l[i]) / 3.0)
@@ -111,7 +159,8 @@ static func leg_curve(a: int, b: int, c: int) -> Array:
 	var k := l[-1].distance_to(n[0]) * 0.42
 	w.set_point_out(l.size() - 1, (l[-1] - l[-2]).normalized() * k)
 	w.add_point(n[0], -(n[1] - n[0]).normalized() * k)
-	return [w, stop]
+	curves[key] = [w, stop]
+	return curves[key]
 
 func _rail(t: Trip, on: bool) -> void:
 	var c := t.car
@@ -137,7 +186,7 @@ func _put(t: Trip) -> void:
 	if absf(y1 - y0) > 1.0: y1 = y0
 	var f := Vector3(d.x, (y1 - y0) / maxf(o.distance_to(q), 0.5), d.y).normalized()
 	var x := Vector3.UP.cross(f).normalized()
-	t.car.global_transform = Transform3D(Basis(x, f.cross(x), f), Vector3(here.x, Town.height(p.x, p.y) + 0.02, here.y))
+	t.car.transform = Transform3D(Basis(x, f.cross(x), f), Vector3(here.x, Town.height(p.x, p.y) + 0.02, here.y))
 
 func trip_of(c: Car) -> Trip:
 	for t in trips:
@@ -211,7 +260,8 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 	if not c.rails: t.s = t.way.get_closest_offset(here)
 	var road := Town.street(t.a, t.b)
 	var want: float = 13.5 if road["h"] < 4.5 else (7.5 if road["h"] < 7 else 10.5)
-	if t.scared > 0: want = 16
+	if road.has("way"): want = 19.0
+	if t.scared > 0: want = maxf(16, want)
 	var left := t.stop - t.s
 	# the crossing
 	if left > 0:

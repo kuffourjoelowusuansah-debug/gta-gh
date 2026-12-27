@@ -1,5 +1,5 @@
 class_name Places
-## The eight places: what they are called, who lives there, what they drive and say.
+## The eight great cities and every other town: what they are called, who lives there, what they drive and say.
 
 const ORDER := ["accra", "london", "paris", "newyork", "rio", "cairo", "tokyo", "sydney"]
 
@@ -53,14 +53,83 @@ const SPACE := {
 const BOTTOMS := ["27364a", "2a2f36", "5b5346", "3a3f45", "8a7d66", "1f2226"]
 const SHOES := ["1a1512", "e6e1d6", "3b2a20", "2a2d31"]
 
-static func here() -> Dictionary: return ALL.get(Town.id, SPACE.get(Town.id, {}))
-static func label(id: String) -> String: return (ALL[id] if ALL.has(id) else SPACE[id])["name"]
+# ---- everywhere else on the Earth, by country and part of the world
+const EURO := [["m-swept", FAIR, MIXED_HAIR], ["f-waves", FAIR, MIXED_HAIR], ["m-beanie", FAIR, MIXED_HAIR], ["f-pony", FAIR, MIXED_HAIR], ["m-silver", FAIR, ["b9b4ab"]], ["f-bob", FAIR, MIXED_HAIR], ["m-cap", FAIR, MIXED_HAIR], ["f-long", FAIR, MIXED_HAIR], ["f-granny", FAIR, ["d1ccc2"]], ["m-bear", FAIR, MIXED_HAIR], ["m-fade", DARK, DARK_HAIR], ["f-long", BROWN, DARK_HAIR]]
+const SOUTH := [["m-wavy", ["d9a583", "c4906a", "b98258"], DARK_HAIR], ["f-waves", ["d9a583", "cf9a78"], DARK_HAIR], ["m-swept", ["d9a583", "c4906a"], DARK_HAIR], ["f-long", ["cf9a78", "c4906a"], DARK_HAIR], ["m-silver", ["d9a583"], ["b9b4ab"]], ["f-bob", ["d9a583"], MIXED_HAIR], ["m-grandad", ["cf9a78"], ["c9c4bb"]], ["f-granny", ["d9a583"], ["d1ccc2"]], ["f-pony", ["d9a583"], MIXED_HAIR], ["m-cap", ["c4906a"], DARK_HAIR]]
+const ARAB := [["m-thobe", BROWN, DARK_HAIR], ["f-hijab", BROWN, DARK_HAIR], ["m-wavy", BROWN, DARK_HAIR], ["f-hijab", BROWN, DARK_HAIR], ["m-swept", BROWN, DARK_HAIR], ["f-long", BROWN, DARK_HAIR], ["m-silver", BROWN, ["b9b4ab"]], ["m-grandad", BROWN, ["c9c4bb"]], ["m-fringe", BROWN, DARK_HAIR], ["f-hijab", BROWN, DARK_HAIR]]
+const INDIA := [["m-wavy", ["8d5a3a", "a8714a", "7a4a2e"], DARK_HAIR], ["f-long", ["8d5a3a", "a8714a"], DARK_HAIR], ["m-swept", ["a8714a", "8d5a3a"], DARK_HAIR], ["f-long", ["b98258", "a8714a"], DARK_HAIR], ["m-silver", ["a8714a"], ["b9b4ab"]], ["f-hijab", ["a8714a"], DARK_HAIR], ["m-fringe", ["8d5a3a"], DARK_HAIR], ["f-pony", ["8d5a3a"], DARK_HAIR], ["m-grandad", ["8d5a3a"], ["c9c4bb"]], ["f-granny", ["a8714a"], ["c9c4bb"]], ["m-fade", ["7a4a2e"], DARK_HAIR]]
+const ORIENT := [["m-fringe", EAST, DARK_HAIR], ["f-bob", EAST, DARK_HAIR], ["f-long", EAST, DARK_HAIR], ["m-swept", EAST, DARK_HAIR], ["f-pony", EAST, DARK_HAIR], ["m-grandad", EAST, ["b9b4ab"]], ["f-granny", EAST, ["c9c4bb"]], ["m-cap", EAST, DARK_HAIR], ["f-waves", EAST, DARK_HAIR], ["m-wavy", EAST, DARK_HAIR]]
+const ISLES := [["m-fringe", ["c4906a", "b98258", "d6a57f"], DARK_HAIR], ["f-long", ["c4906a", "d6a57f"], DARK_HAIR], ["m-cap", ["b98258"], DARK_HAIR], ["f-hijab", ["c4906a"], DARK_HAIR], ["f-pony", ["c4906a"], DARK_HAIR], ["m-wavy", ["b98258", "a8714a"], DARK_HAIR], ["f-bob", ["d6a57f"], DARK_HAIR], ["m-grandad", ["b98258"], ["b9b4ab"]], ["f-granny", ["c4906a"], ["c9c4bb"]], ["m-swept", ["c4906a"], DARK_HAIR]]
+const LATIN := [["m-wavy", BROWN, DARK_HAIR], ["f-waves", BROWN, DARK_HAIR], ["f-long", BROWN, DARK_HAIR], ["m-cap", BROWN, DARK_HAIR], ["f-curvy", BROWN, DARK_HAIR], ["m-swept", FAIR, DARK_HAIR], ["f-pony", BROWN, DARK_HAIR], ["m-silver", BROWN, ["b9b4ab"]], ["m-grandad", BROWN, ["c9c4bb"]], ["f-granny", BROWN, ["c9c4bb"]], ["m-fade", DARK, DARK_HAIR]]
+const SAHEL := [["m-thobe", DARK, DARK_HAIR], ["f-hijab", DARK, DARK_HAIR], ["m-fade", DARK, DARK_HAIR], ["f-braids", DARK, DARK_HAIR], ["m-flat", DARK, DARK_HAIR], ["f-hijab", DARK, DARK_HAIR], ["m-office", DARK, DARK_HAIR], ["m-thobe", DARK, DARK_HAIR]]
+const AFRICA := [["m-fade", DARK, DARK_HAIR], ["f-braids", DARK, DARK_HAIR], ["m-flat", DARK, DARK_HAIR], ["f-afro", DARK, DARK_HAIR], ["m-office", DARK, DARK_HAIR], ["f-crop", DARK, DARK_HAIR], ["m-locs", DARK, DARK_HAIR], ["f-locs", DARK, DARK_HAIR], ["f-curvy", DARK, DARK_HAIR], ["m-cap", DARK, DARK_HAIR]]
+const PARTS := {"Eastern Africa": AFRICA, "Middle Africa": AFRICA, "Southern Africa": AFRICA, "Western Africa": AFRICA, "Northern Africa": ARAB, "Western Asia": ARAB, "Central Asia": ORIENT, "Eastern Asia": ORIENT, "South-Eastern Asia": ISLES, "Southern Asia": INDIA, "Southern Europe": SOUTH, "Caribbean": AFRICA, "Central America": LATIN, "South America": LATIN, "Melanesia": AFRICA, "Micronesia": ISLES, "Polynesia": ISLES}
+const FOLKS := {"MLI": SAHEL, "NER": SAHEL, "TCD": SAHEL, "MRT": SAHEL, "SDN": SAHEL, "SEN": SAHEL, "SOM": SAHEL, "DJI": SAHEL, "BFA": SAHEL, "GMB": SAHEL, "GIN": SAHEL, "CYP": SOUTH, "ISR": SOUTH, "GEO": SOUTH, "ARM": SOUTH, "TUR": SOUTH, "AZE": SOUTH, "IRN": ARAB, "AFG": ARAB, "PAK": ARAB, "VNM": ORIENT, "SGP": ORIENT, "ARG": SOUTH, "URY": SOUTH, "CUB": LATIN, "DOM": LATIN, "PRI": LATIN, "GRL": ORIENT, "MDG": ISLES, "MUS": INDIA, "GUY": INDIA, "TTO": INDIA, "FJI": ISLES}
+# who, in the language of the place, says hello
+const HELLO := {
+	"es": ["¡Hola!", "¡Buenas tardes!", "ESP MEX GTM HND SLV NIC CRI PAN CUB DOM PRI COL VEN ECU PER BOL CHL ARG URY PRY GNQ"], "pt": ["Olá!", "Boa tarde!", "PRT BRA AGO MOZ CPV GNB STP TLS"],
+	"fr": ["Bonjour!", "Bonne journée!", "FRA BEL LUX MCO SEN MLI NER BFA CIV GIN TGO BEN TCD CAF COG COD GAB CMR HTI NCL PYF MDG COM DJI"], "de": ["Guten Tag!", "Hallo!", "DEU AUT LIE CHE"], "it": ["Ciao!", "Buongiorno!", "ITA SMR VAT"],
+	"nl": ["Goedemiddag!", "Hallo!", "NLD SUR"], "da": ["Hej!", "God dag!", "DNK SWE"], "no": ["Hei!", "God dag!", "NOR"], "fi": ["Moi!", "Hyvää päivää!", "FIN ALD"], "is": ["Góðan daginn!", "Halló!", "ISL"], "pl": ["Cześć!", "Dzień dobry!", "POL"],
+	"cs": ["Ahoj!", "Dobrý den!", "CZE SVK"], "hu": ["Szia!", "Jó napot!", "HUN"], "ro": ["Bună!", "Bună ziua!", "ROU MDA"], "ru": ["Privet!", "Dobry den!", "RUS BLR UKR BGR"], "hr": ["Bok!", "Dobar dan!", "HRV SRB BIH MNE SVN MKD"], "el": ["Yassas!", "Kalispera!", "GRC CYP"],
+	"tr": ["Merhaba!", "İyi günler!", "TUR AZE"], "ar": ["Ahlan!", "Marhaba!", "EGY MAR DZA TUN LBY SDN SAU ARE QAT KWT BHR OMN YEM JOR SYR LBN IRQ PSE MRT SAH"], "he": ["Shalom!", "Welcome!", "ISR"], "fa": ["Salam!", "Welcome!", "IRN AFG TJK PAK UZB TKM KAZ KGZ"],
+	"hi": ["Namaste!", "Namaste, welcome.", "IND NPL"], "bn": ["Nomoshkar!", "Welcome!", "BGD"], "si": ["Ayubowan!", "Welcome!", "LKA"], "th": ["Sawasdee!", "Welcome!", "THA LAO"], "vi": ["Xin chào!", "Chào bạn!", "VNM"], "km": ["Suostei!", "Welcome!", "KHM"], "my": ["Mingalaba!", "Welcome!", "MMR"],
+	"id": ["Halo!", "Selamat sore!", "IDN MYS BRN"], "tl": ["Kumusta!", "Magandang hapon!", "PHL"], "zh": ["Ni hao!", "Xiawu hao!", "CHN TWN HKG MAC SGP"], "ko": ["Annyeong haseyo!", "Welcome!", "KOR PRK"], "mn": ["Sain baina uu!", "Welcome!", "MNG"],
+	"sw": ["Jambo!", "Habari!", "KEN TZA UGA RWA BDI"], "am": ["Selam!", "Welcome!", "ETH ERI"], "so": ["Salaan!", "Welcome!", "SOM"], "zu": ["Sawubona!", "Howzit!", "ZAF SWZ LSO"], "mi": ["Kia ora!", "G'day!", "NZL"], "au": ["G'day!", "No worries.", "AUS"], "sm": ["Talofa!", "Welcome!", "WSM ASM"], "fj": ["Bula!", "Welcome!", "FJI"]}
+const SMALL := ["The %s square is just down there.", "Have you come far?", "Quiet here in %s, isn't it?", "Mind the traffic.", "The next town is a good drive from here.", "You're not from here, are you?", "Nice car, if that one is yours.", "Best to fill up before the long road."]
+const BIG := ["Everybody is in a hurry in %s.", "Have you seen the square? Worth the walk.", "Watch the crossing up there.", "I've lived in %s all my life.", "The airport is out on the east side.", "Rent goes up every year.", "You look lost.", "Traffic was worse yesterday."]
+const CABS := {"GBR": "111316", "IRL": "e9e6da", "DEU": "e8dcb8", "ITA": "f1f0ea", "ESP": "f1f0ea", "MEX": "d9558c", "IND": "f0b81c", "THA": "e0569a", "CHN": "c8a23a", "KOR": "e07a2a", "TUR": "f2c21a", "IRN": "f2c21a", "ARE": "e6d8b8", "BRA": "f3c512", "COL": "f2c80f", "PER": "f1f0ea", "NLD": "15181d", "RUS": "f2c21a", "HKG": "b5202a", "SGP": "2f6fb0", "ZAF": "f1f0ea", "NGA": "f0c419", "KEN": "f1f0ea", "MAR": "b8442c", "PRT": "1c2a22", "GRC": "f2c21a", "USA": "f2b705", "CAN": "e8842a", "AUS": "f4f2ea"}
+const SHIRTS := {"hot": ["f2d43a", "2f9e6a", "e9e6da", "e2603a", "3f8cc4", "e0719a", "f4f1e8", "8a5a34"], "cool": ["2c3a4a", "6b2a2e", "8b8f86", "3d4a3c", "c9c3b4", "1f2226", "b88a3e", "5b6360"]}
+static var _made := {}
+
+## Everything about a place, one of the eight or any town of the Earth.
+static func about(id: String) -> Dictionary:
+	if ALL.has(id): return ALL[id]
+	if SPACE.has(id): return SPACE[id]
+	if _made.has(id): return _made[id]
+	var t: Earth.Town1 = Earth.by_id.get(id)
+	if t == null: t = Earth.nearest(Earth.ox, Earth.oz)      # out in the open: as in the nearest town
+	if ALL.has(t.id): return ALL[t.id]
+	if _made.has(t.id): return _made[t.id]
+	var l: Array = Earth.lands[t.land]
+	var a3: String = l[1]
+	var poor: bool = l[2] in ["Africa"] or l[3] in ["Southern Asia", "South-Eastern Asia", "Central America"]
+	var kinds: Array = ["sedan", "taxi", "sedan", "cruiser", "sedan", "taxi", "superbike"]
+	if poor: kinds = ["sedan", "okada", "trotro", "taxi", "sedan", "okada", "cruiser"]
+	elif l[3] in ["South America", "Caribbean", "Eastern Asia"]: kinds = ["sedan", "taxi", "sedan", "okada", "cruiser", "sedan", "taxi"]
+	elif a3 in ["USA", "CAN", "AUS"]: kinds = ["cruiser", "sedan", "taxi", "cruiser", "sedan", "sedan", "superbike"]
+	if t.k == 0: kinds = kinds.filter(func(x: String) -> bool: return x != "taxi")
+	var police: Array = {"Africa": ["8a9bb5", "1a2233", "141c30"], "Europe": ["22304a", "1a2030", "1a2030"], "Asia": ["9fb4c9", "1c2430", "1c2430"], "North America": ["1e2a44", "151b2a", "151b2a"], "South America": ["5d6f82", "2a3340", "26303c"], "Oceania": ["7f96ad", "1f2a3a", "1f2a3a"]}.get(l[2], ["22304a", "1a2030", "1a2030"])
+	var hello: Array = []
+	for k: String in HELLO:
+		if String(HELLO[k][2]).contains(a3):
+			hello = [HELLO[k][0], HELLO[k][1]]
+			break
+	if hello.is_empty(): hello = ["Hello!", "Good afternoon!"]
+	var words: Array = (SMALL if t.k < 2 else BIG).filter(func(w: String) -> bool: return t.port or not w.contains("airport"))
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(t.id)
+	for i in 4:
+		var w: String = words[r.randi() % words.size()]
+		words.erase(w)
+		hello.append(w % t.name if w.contains("%s") else w)
+	var d := {"name": t.name, "country": l[0], "at": Vector2(t.x, -t.z) / Earth.M, "kinds": kinds, "taxi": CABS.get(a3, "e9e6da" if r.randf() < 0.5 else "f0c419"), "police": police, "hello": hello,
+		"people": FOLKS.get(a3, PARTS.get(l[3], EURO)), "tops": SHIRTS["hot" if absf(t.z) < 28 * Earth.M else "cool"], "land": a3}
+	if _made.size() > 60: _made.clear()
+	_made[t.id] = d
+	return d
+
+static func here() -> Dictionary: return about(Town.id)
+static func label(id: String) -> String: return about(id)["name"] if id != "open" else ""
+static func siren() -> String:
+	var a3: String = {"paris": "FRA", "tokyo": "JPN"}.get(Town.id, here().get("land", ""))
+	if a3 in ["JPN", "KOR", "TWN"]: return "slow"
+	return "two-tone" if a3 in ["FRA", "DEU", "ITA", "CHE", "AUT", "BEL", "NLD", "LUX", "DNK", "NOR", "SWE", "FIN", "CZE", "SVK", "HUN", "SVN", "HRV"] else "wail"
 
 static func _one(a: Array) -> String: return a[randi() % a.size()]
 
 ## Somebody who could live here.
 static func look(id := "", n := -1) -> Array:
-	var p: Dictionary = ALL[id] if ALL.has(id) else here()
+	var p: Dictionary = about(id) if id != "" else here()
 	if not p.has("people"): return Folk.LOOKS[(n if n >= 0 else randi()) % Folk.LOOKS.size()]
 	var l: Array = p["people"]
 	var b: Array = l[(n if n >= 0 else randi()) % l.size()]
@@ -96,8 +165,8 @@ static func car(k: String) -> Car:
 static func kind() -> String: return _one(here()["kinds"])
 
 static func distance(a: String, b: String) -> float:       # kilometres
-	var p: Vector2 = ALL[a]["at"] * (PI / 180)
-	var q: Vector2 = ALL[b]["at"] * (PI / 180)
+	var p: Vector2 = (about(a)["at"] as Vector2) * (PI / 180)
+	var q: Vector2 = (about(b)["at"] as Vector2) * (PI / 180)
 	var h := pow(sin((q.y - p.y) / 2), 2) + cos(p.y) * cos(q.y) * pow(sin((q.x - p.x) / 2), 2)
 	return 12742.0 * asin(sqrt(h))
 
@@ -121,7 +190,7 @@ static func pack(from: String, id: String) -> int:
 
 ## Writes the place out as a scene file that can be loaded, and says where it is. Runs beside the game.
 static func unpack(id: String) -> String:
-	var to := "user://place-%d.scn" % OS.get_process_id()
+	var to := "user://place-%s-%d.scn" % [id, OS.get_process_id()]
 	var r := FileAccess.open("res://places/%s.city" % id, FileAccess.READ)
 	var w := FileAccess.open(to, FileAccess.WRITE)
 	for i in r.get_32():

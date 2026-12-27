@@ -122,7 +122,7 @@ func below() -> float:
 	var p := global_position + Vector3.UP * 1.0
 	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p, p + Vector3.DOWN * 400, 1, [get_rid()]))
 	var y: float = h["position"].y if h else Town.height(p.x, p.z)
-	if Town.sea > -50: y = maxf(y, Town.sea)
+	y = maxf(y, Town.water(p.x, p.z))
 	return global_position.y - y
 
 func _physics_process(dt: float) -> void:
@@ -183,16 +183,17 @@ func _air(dt: float, used: bool) -> void:
 		var vy := sin(pitch) * air_speed - sink
 		if low < 12 and vy < -2.4 - low * 0.8 and lift > -0.5: vy = -2.4 - low * 0.8
 		if low < 2.0 and lift <= 0.05: vy = maxf(vy, -1.8)
-		if low < 3.5 and lift <= 0.05 and throttle <= 0 and (Town.sea < -50 or Town.land(global_position.x, global_position.z) > Town.sea): vy = minf(vy, -0.9)
+		if low < 3.5 and lift <= 0.05 and throttle <= 0 and Town.land(global_position.x, global_position.z) > Town.water(global_position.x, global_position.z): vy = minf(vy, -0.9)
 		linear_velocity = Basis(Vector3.UP, heading).z * air_speed * cos(pitch) + Vector3.UP * vy
 		if low < 0.22 and vy < 0.5:
 			if vy < -8.5:
 				crashed.emit(14, null)
 				damage(75)
-			elif Town.sea > -50 and Town.land(global_position.x, global_position.z) < Town.sea: damage(100)
+			elif Town.land(global_position.x, global_position.z) < Town.water(global_position.x, global_position.z): damage(100)
 			flying = false
 			Sound.at("skid", global_position, -14, 1.3)
-		if global_position.y > 640: linear_velocity.y = minf(linear_velocity.y, (680 - global_position.y) * 0.2)
+		var top := maxf(640, global_position.y - low + 420) if low < 420 else 640.0
+		if global_position.y > top: linear_velocity.y = minf(linear_velocity.y, (top + 40 - global_position.y) * 0.2)
 	_lie(Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, bank), dt)
 
 func _hover(dt: float, used: bool) -> void:
@@ -213,11 +214,14 @@ func _hover(dt: float, used: bool) -> void:
 	if global_position.y > 520: linear_velocity.y = minf(linear_velocity.y, (560 - global_position.y) * 0.2)
 	_lie(Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, bank), dt)
 
+var _level := 0.0                      # how high the water stands here
 func _water(dt: float, used: bool) -> void:
 	var t := Time.get_ticks_msec() * 0.001
 	var p := global_position
 	var fwd := Basis(Vector3.UP, heading).z
 	var v := absf(air_speed)
+	var lvl := Town.water(p.x, p.z)
+	if lvl > -900: _level = lvl
 	if used and throttle != 0: air_speed = move_toward(air_speed, 24.0 * throttle if throttle > 0 else (6.0 * throttle), (7.0 if signf(throttle) == signf(air_speed) or v < 1 else 13.0) * dt)
 	else: air_speed = move_toward(air_speed, 0, (2.2 + v * 0.12) * dt)
 	bank = lerpf(bank, steer * clampf(v / 14.0, 0, 1) * 0.3, 1 - exp(-5 * dt))
@@ -229,7 +233,7 @@ func _water(dt: float, used: bool) -> void:
 	if v > 0.3:
 		var n := (go if go.length() > 0.3 else fwd * signf(air_speed)).normalized()
 		var tip := p + n * 3.4
-		if Town.land(tip.x, tip.z) > Town.sea - 0.55:
+		if Town.land(tip.x, tip.z) > _level - 0.55:
 			var g := Vector3(Town.land(p.x + 6, p.z) - Town.land(p.x - 6, p.z), 0, Town.land(p.x, p.z + 6) - Town.land(p.x, p.z - 6)).normalized()
 			if go.dot(g) > 0:
 				if go.dot(g) > 9 and _quiet <= 0:
@@ -238,7 +242,7 @@ func _water(dt: float, used: bool) -> void:
 					Sound.at("crash-1", p, -8)
 				go -= g * go.dot(g) * 1.12
 				air_speed = move_toward(air_speed, 0, 26 * dt)
-	var y := Town.sea + 0.02 + sin(t * 1.3 + p.x * 0.05) * 0.05 + sin(t * 2.1 + p.z * 0.09) * 0.03 + clampf(v / 24, 0, 1) * 0.16
+	var y := _level + 0.02 + sin(t * 1.3 + p.x * 0.05) * 0.05 + sin(t * 2.1 + p.z * 0.09) * 0.03 + clampf(v / 24, 0, 1) * 0.16
 	go.y = (y - p.y) * 7
 	linear_velocity = go
 	_lie(Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, -pitch - sin(t * 1.7) * 0.012 - sin(t * 7.0) * 0.012 * clampf(v / 20, 0, 1)) * Basis(Vector3.BACK, bank + sin(t * 1.1) * 0.02), dt)
@@ -256,7 +260,7 @@ func _ride(dt: float, used: bool) -> void:
 	var p := global_position
 	var y := Town.floor_at(p)
 	var ahead := Town.height(p.x + fwd.x * 1.6, p.z + fwd.z * 1.6)
-	if Town.sea > -50 and ahead < Town.sea - 0.4 and air_speed > 0 or ahead - y > 1.5 and air_speed > 0: air_speed = move_toward(air_speed, 0, 40 * dt)
+	if air_speed > 0 and ahead < Town.water(p.x + fwd.x * 1.6, p.z + fwd.z * 1.6) - 0.4 or ahead - y > 1.5 and air_speed > 0: air_speed = move_toward(air_speed, 0, 40 * dt)
 	linear_velocity = fwd * air_speed
 	linear_velocity.y = clampf((y - p.y) * 14, -12, 12)
 	pitch = lerpf(pitch, clampf(atan2(ahead - y, 1.6), -0.4, 0.4), 1 - exp(-5 * dt))

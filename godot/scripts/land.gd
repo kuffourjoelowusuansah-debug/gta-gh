@@ -80,6 +80,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	for p: Piece in _busy: WorkerThreadPool.wait_for_task_completion(p.job)
 	_busy.clear()
+	if me == self: me = null
 
 ## The drawn world has moved: put every piece where it belongs now.
 func settle() -> void:
@@ -189,6 +190,16 @@ func _collect() -> void:
 			_seen = 0
 		else: i += 1
 
+## Whether the finest ground lies all round a place in the drawn world.
+func fine_at(x: float, z: float) -> bool:
+	var i := int(floorf(Earth.dx(x + Earth.ox) / SIZE0))
+	var j := int(floorf((z + Earth.oz) / SIZE0))
+	for a in range(-1, 2):
+		for b in range(-1, 2):
+			var p: Piece = pieces.get(Vector3i(0, posmod(i + a + 2880, 5760) - 2880, j + b))
+			if p == null or not p.made: return false
+	return true
+
 ## Whether everything close by is there; for the loading picture.
 func close_by() -> bool:
 	if _busy.size() or _wait.size(): return false
@@ -196,7 +207,7 @@ func close_by() -> bool:
 
 # solid ground only near something that can fall through it
 func _touch(p: Piece, d: float) -> void:
-	if d < 230 and p.body == null and p.faces.size():
+	if d < 330 and p.body == null and p.faces.size():
 		p.body = StaticBody3D.new()
 		p.body.collision_layer = 1
 		p.body.collision_mask = 0
@@ -208,7 +219,7 @@ func _touch(p: Piece, d: float) -> void:
 		cs.shape = s
 		p.body.add_child(cs)
 		p.node.add_child(p.body)
-	elif d > 420 and p.body:
+	elif d > 520 and p.body:
 		p.body.queue_free()
 		p.body = null
 
@@ -254,6 +265,11 @@ func water(x: float, z: float) -> float:
 	z = wz - b.z0
 	for p: Array in b.boxes:
 		if x - p[0] > -700 and x - p[0] < 900 and absf(z - p[1]) < 704: return -Earth.oy
+	if not b.names.has("dry"):
+		var near := 999.0
+		for d in b.cd: near = minf(near, d)
+		b.names["dry"] = near > 90 and b.wets.is_empty()
+	if b.names["dry"]: return -1000.0
 	var g := Earth.ground(b, x, z)
 	var best := g.z if g.y < 12 else -1000.0
 	var i := 0

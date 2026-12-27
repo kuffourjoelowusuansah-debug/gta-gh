@@ -8,7 +8,36 @@ const PLACES := {
 	"rio": ["c6d8de", 0.00045, "fff0d6", 2.2, "b2bab6", 1.2], "cairo": ["e3cfa8", 0.0006, "ffdca6", 2.25, "cdb48c", 1.08],
 	"tokyo": ["cdd3da", 0.00045, "ffead2", 1.95, "aeb0ba", 1.08], "sydney": ["c2dae6", 0.0004, "fff2da", 2.25, "b0bac0", 1.18]}
 
+# everywhere else, by climate
+const CLIMATES := {
+	"ice": ["d3dee6", 0.0004, "ffeedd", 1.7, "b3bfcc", 0.95], "tundra": ["cbd6da", 0.0004, "ffeeda", 1.8, "aeb8be", 1.0], "taiga": ["c3cfd4", 0.0004, "ffecd2", 1.85, "a9b3b6", 1.04],
+	"woods": ["c4d0d4", 0.0004, "ffeace", 1.95, "acb4b6", 1.08], "farm": ["cbd3d2", 0.00038, "ffe8c8", 2.0, "b0b4b0", 1.1], "med": ["cfdade", 0.00034, "fff0d4", 2.2, "b6bab8", 1.12],
+	"steppe": ["d6d6cc", 0.00036, "ffe8c4", 2.15, "bab6a8", 1.06], "sand": ["e3cfa8", 0.0004, "ffdca6", 2.25, "cdb48c", 1.08], "rock": ["dccfba", 0.00034, "ffe2b6", 2.25, "c4b098", 1.1],
+	"savanna": ["d5d6c4", 0.0004, "ffe3b8", 2.2, "bdb49e", 1.12], "jungle": ["c2d4d2", 0.00046, "fff0d6", 2.1, "aebab0", 1.18], "tropic": ["c6d8dc", 0.0004, "fff0d6", 2.2, "b2bab4", 1.18]}
+
 var place := "accra"
+var mood: Array = []
+var _was: Array = []
+var _k := 1.0
+
+static func mood_of(id: String) -> Array:
+	return PLACES[id] if PLACES.has(id) else CLIMATES.get(Earth.life_at(Earth.ox, Earth.oz) if Earth.ready else "woods", CLIMATES["woods"])
+
+## Another part of the world: the light changes little by little.
+func turn(id: String) -> void:
+	place = id
+	var m := mood_of(id)
+	if m == mood: return
+	_was = _now()
+	mood = m
+	_k = 0.0
+
+func _now() -> Array:
+	if _k >= 1 or _was.is_empty(): return mood
+	var o: Array = []
+	for i in 6: o.append(lerpf(_was[i], mood[i], _k) if i in [1, 3, 5] else Color(_was[i]).lerp(Color(mood[i]), _k))
+	return o
+
 var haze: MeshInstance3D
 var env: Environment
 
@@ -124,7 +153,8 @@ func _ready() -> void:
 	if place in SPACE:
 		_space()
 		return
-	var w: Array = PLACES[place]
+	mood = mood_of(place)
+	var w: Array = mood
 	var sky_mat := PanoramaSkyMaterial.new()
 	sky_mat.panorama = load("res://textures/sky.png")
 	var sky := Sky.new()
@@ -151,7 +181,7 @@ func _ready() -> void:
 	we.environment = env
 	add_child(we)
 	# the sun stands where it is painted in the sky picture
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
 	var to_sun := Vector3(cos(0.66) * sin(2.2), sin(0.66), -cos(0.66) * cos(2.2))
 	sun.look_at_from_position(to_sun, Vector3.ZERO)
@@ -172,19 +202,19 @@ func _ready() -> void:
 	var c := Color(w[0])
 	for i in 48:
 		for k in 3:
-			var y: Array = [-1600.0, -30.0, 40.0, 330.0]
+			var y: Array = [-3000.0, -60.0, 90.0, 800.0]
 			var al: Array = [1.0, 1.0, 0.75, 0.0]
 			var p: Array = []
-			for e: Array in [[i, k], [i + 1, k], [i + 1, k + 1], [i, k + 1]]: p.append([Vector3(sin(TAU * e[0] / 48) * 3500, y[e[1]], cos(TAU * e[0] / 48) * 3500), al[e[1]]])
+			for e: Array in [[i, k], [i + 1, k], [i + 1, k + 1], [i, k + 1]]: p.append([Vector3(sin(TAU * e[0] / 48) * 8800, y[e[1]], cos(TAU * e[0] / 48) * 8800), al[e[1]]])
 			for e: int in [0, 1, 2, 0, 2, 3]:
-				st.set_color(Color(c, p[e][1]))
+				st.set_color(Color(1, 1, 1, p[e][1]))
 				st.add_vertex(p[e][0])
 	haze = MeshInstance3D.new()
 	haze.mesh = st.commit()
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
+	m.albedo_color = c
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.disable_fog = true
@@ -192,7 +222,7 @@ func _ready() -> void:
 	haze.material_override = m
 	haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	haze.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	haze.extra_cull_margin = 5000
+	haze.extra_cull_margin = 12000
 	add_child(haze)
 
 func _process(_dt: float) -> void:
@@ -211,4 +241,13 @@ func _process(_dt: float) -> void:
 		return
 	haze.global_position = c.global_position
 	# the air is thinner higher up
-	env.fog_density = PLACES[place][1] * lerpf(1.0, 0.28, smoothstep(30, 420, c.global_position.y))
+	if _k < 1:
+		_k = minf(1, _k + _dt * 0.12)
+		var w := _now()
+		env.fog_light_color = Color(w[0])
+		(haze.material_override as StandardMaterial3D).albedo_color = Color(w[0])
+		sun.light_color = Color(w[2])
+		sun.light_energy = w[3]
+		env.ambient_light_color = Color(w[4])
+		env.adjustment_saturation = w[5]
+	env.fog_density = float(_now()[1]) * lerpf(1.0, 0.28, smoothstep(30, 420, c.global_position.y))

@@ -14,6 +14,7 @@ static var sea := -100.0
 static var wild := false             # no streets at all: the Moon and the space station
 static var gravity := 20.0
 static var _medians := false
+static var _boxed := false          # a great city, which brings its own ground
 static var _hull := PackedVector2Array()
 static var _heights := PackedFloat32Array()
 static var _n := Vector2i.ONE
@@ -27,9 +28,14 @@ static var _lanes := {}
 const TILE := 40.0
 
 static func open(root: Node) -> void:
+	use(root.get_meta("plan"))
 	_root = root
+
+## Takes a plan for the present one: of a great city, or of any town with the highways round it.
+static func use(p: Dictionary) -> void:
+	_root = null
 	_houses = []
-	var p: Dictionary = root.get_meta("plan")
+	_boxed = Places.ALL.has(p["id"])
 	id = p["id"]
 	nodes = p["nodes"]
 	walks = p["walks"]
@@ -81,6 +87,13 @@ static func _part(p: Vector2, wide := false) -> Array:
 	var best := []
 	var near := INF
 	var list: Array = _near.get(Vector2i(int(floorf(p.x / TILE)), int(floorf(p.y / TILE))), [])
+	if wide and list.is_empty():                       # look in wider and wider rings first
+		var c := Vector2i(int(floorf(p.x / TILE)), int(floorf(p.y / TILE)))
+		for r in range(1, 14):
+			for k in range(-r, r + 1):
+				for q: Vector2i in [Vector2i(k, -r), Vector2i(k, r), Vector2i(-r, k), Vector2i(r, k)]:
+					if _near.has(c + q): list = list + _near[c + q]
+			if list.size(): break
 	if wide and list.is_empty():
 		for i in links.size():
 			for k in (links[i]["line"] as PackedVector2Array).size() - 1: list.append([i, k])
@@ -108,11 +121,19 @@ static func height(x: float, z: float) -> float:
 		var ys: PackedFloat32Array = links[s[0]]["ys"]
 		return lerpf(ys[s[1]], ys[s[1] + 1], s[2])
 	if _hull.size() and Geometry2D.is_point_in_polygon(p, _hull): return KERB
-	if x > 526.9 and x < 566 and absf(z) < 62: return KERB
-	if x > 566 and x < 690 and absf(z) < 480: return 0.02
+	if spots.has("airport"):
+		if x > 526.9 and x < 566 and absf(z) < 62: return KERB
+		if x > 566 and x < 690 and absf(z) < 480: return 0.02
 	return land(x, z)
 
+## How high the water stands over a place, or -1000 where there is none.
+static func water(x: float, z: float) -> float:
+	if wild: return -1000.0
+	if Land.me == null or _boxed and Earth.BOX.has_point(Vector2(x, z)): return sea if sea > -50 else -1000.0
+	return Land.me.water(x, z)
+
 static func land(x: float, z: float) -> float:
+	if Land.me and not wild and not (_boxed and Earth.BOX.has_point(Vector2(x, z))): return Land.me.height(x, z)
 	var g := (Vector2(x, z) - _corner) / _cell
 	var i := clampi(int(g.x), 0, _n.x - 2)
 	var j := clampi(int(g.y), 0, _n.y - 2)
@@ -293,6 +314,20 @@ static func home() -> Transform3D:
 				var x := Vector3.UP.cross(z)
 				at = Transform3D(Basis(x, Vector3.UP, z), Vector3(c.x, 0, c.y) + x * float(l["h"]))
 		if best > 0: break
+	if best == 0:                              # a village has only short lanes
+		for l: Dictionary in links:
+			if l["open"]: continue
+			var line: PackedVector2Array = l["line"]
+			for k in line.size() - 1:
+				var a := line[k]
+				var b := line[k + 1]
+				if a.distance_to(b) <= best: continue
+				best = a.distance_to(b)
+				var d := (b - a).normalized()
+				var c := a.lerp(b, 0.5)
+				var z := Vector3(-d.x, 0, -d.y)
+				var x := Vector3.UP.cross(z)
+				at = Transform3D(Basis(x, Vector3.UP, z), Vector3(c.x, 0, c.y) + x * float(l["h"]))
 	return at
 
 
@@ -302,6 +337,7 @@ static var _root: Node3D
 ## The outlines of the buildings, for the map.
 static func houses() -> Array:
 	if wild: return []
+	if _root is Burg: return (_root as Burg).outlines
 	if _houses.is_empty() and is_instance_valid(_root):
 		for c: CollisionShape3D in _root.find_children("*", "CollisionShape3D", true, false):
 			var b := c.shape as BoxShape3D

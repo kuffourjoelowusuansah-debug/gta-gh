@@ -329,7 +329,7 @@ func _go(d: Vector3, s: float, dt: float, walls: bool, turn := true) -> void:
 			if absf(o.x) < 0.6 and absf(o.z) < 0.6 and o.length() < 0.55 and o.length() > 0.01: d = (d + o.normalized() * 0.8).normalized()
 	if turn: _face(d, dt, 8)
 	global_position += d * s * dt
-	if Town.sea > -50 and _tick % 5 == 0 and Town.height(global_position.x, global_position.z) < Town.sea + 0.5:     # not into the water
+	if _tick % 5 == 0 and Town.height(global_position.x, global_position.z) < Town.water(global_position.x, global_position.z) + 0.5:     # not into the water
 		global_position -= d * s * dt * 6
 		_away = global_position + d * 6
 	_ground(dt)

@@ -40,7 +40,7 @@ func _physics_process(dt: float) -> void:
 	var p := craft.global_position
 	var d := p.distance_to(me)
 	var want: float = clampf((game.car as Car).speed + 6.0, 30, 56) if game.in_car else 34.0
-	var floor_y := maxf(Town.land(p.x, p.z), Town.sea)
+	var floor_y := maxf(Town.land(p.x, p.z), Town.water(p.x, p.z))
 	if _off > 0:                                    # away, and up
 		craft.head_for(_aim, want + 6, dt)
 	else:
@@ -56,7 +56,7 @@ func _physics_process(dt: float) -> void:
 			_shoot(d)
 	for o in game.fleet:                             # not into each other
 		if o != self and is_instance_valid(o.craft) and o.craft.global_position.distance_to(p) < 26: craft.lift = 0.6 if o.get_index() > get_index() else -0.2
-	if p.y > maxf(Town.land(p.x, p.z), Town.sea) + 240: craft.lift = minf(craft.lift, -0.35)
+	if p.y > floor_y + 240: craft.lift = minf(craft.lift, -0.35)
 	if p.y < floor_y + 16: craft.lift = 1.0
 
 func _shoot(d: float) -> void:

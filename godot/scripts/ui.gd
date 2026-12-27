@@ -17,7 +17,8 @@ signal flight_view
 signal flight_quick
 signal flight_skip
 signal launch(to: String)
-signal hop(to: String)
+signal guide_town(id: String)
+signal taxi(id: String, port: bool)
 signal job(k: int)
 
 var pad: Pad
@@ -688,6 +689,140 @@ func city_map(place: String, country: String, pins: Array, me: Vector3, facing: 
 		b.add_child(l)
 	_add_button(v, "Back", func() -> void: paused(_on_job), true)
 
+## The map of the Earth, with the town you are in on the left, or the one you tapped.
+func earth_map(here: Earth.Town1, pins: Array, me: Vector3, facing: float, target: Vector3, route: PackedVector2Array, free: bool, cash: int) -> void:
+	show_hud(false)
+	var v := _side()
+	var m := EarthMap.new()
+	m.pins = pins
+	m.me = Vector2(me.x, me.z)
+	m.facing = facing
+	m.route = route
+	if target != Vector3.INF: m.target = Vector2(target.x, target.z)
+	_menu.add_child(m)
+	_menu.move_child(m, 0)
+	var x := me.x + Earth.ox
+	var z := me.z + Earth.oz
+	var near := here if here else Earth.nearest(x, z)
+	var fill: Array = [null]
+	var find := _finder("Search every town and country")
+	var card := VBoxContainer.new()
+	card.add_theme_constant_override("separation", 12)
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(find)
+	v.add_child(card)
+	var local := func() -> void:
+		m.chosen = null
+		m.way = PackedVector2Array()
+		m.queue_redraw()
+		var on: int = Earth.land_at(x, z)
+		_heading(card, here.name if here else "Near " + near.name, 50)
+		card.add_child(Look.label(Earth.lands[on][0] if on >= 0 else "At sea", 21, false, Look.SAND))
+		var b := _scroll(card, 260)
+		if not free: _words(b, "Finish or leave the mission, and lose the police, to be guided somewhere else.")
+		else:
+			for p: Array in pins:
+				var d := Vector2(p[1].x - me.x, p[1].z - me.z).length()
+				_row(b, p[0], "%d m from here" % (roundi(d / 10) * 10) if d < 1000 else "%.1f km from here" % (d / 1000), "Go", func() -> void: guide_to.emit(p[0], p[1]))
+			if not near.port:
+				var a := Wide.airport(near)
+				if Wide.road(near, a).size() > 1: _row(b, "Taxi to %s Airport" % a.name, "The nearest one, %d km away" % roundi(Wide.along(Wide.road(near, a)) / 1000), "₵%d" % Wide.fare(near, a), func() -> void: taxi.emit(a.id, true), cash >= Wide.fare(near, a))
+			var l: Array = Earth.towns_near(x, z, 14000).filter(func(t: Earth.Town1) -> bool: return t != here)
+			l.sort_custom(func(p: Earth.Town1, q: Earth.Town1) -> bool: return Vector2(p.x - x, p.z - z).length() < Vector2(q.x - x, q.z - z).length())
+			for t: Earth.Town1 in l.slice(0, 7): _row(b, t.name, "%.1f km from here" % (Vector2(t.x - x, t.z - z).length() / 1000), "Show", func() -> void: fill[0].call(t))
+		_add_button(card, "Back", func() -> void: paused(_on_job), true)
+	var empty := func() -> void:
+		for c in card.get_children():
+			card.remove_child(c)
+			c.queue_free()
+	fill[0] = func(t: Earth.Town1) -> void:
+		empty.call()
+		m.show_town(t)
+		var road := Wide.road(near, t)
+		m.way = PackedVector2Array()
+		for i in road: m.way.append(Vector2(Earth.towns[i].x, Earth.towns[i].z))
+		_heading(card, t.name, 50 if t.name.length() < 17 else 36)
+		card.add_child(Look.label(Earth.lands[t.land][0] + (", the capital" if t.cap else ""), 21, false, Look.SAND))
+		var b := _scroll(card, 260)
+		var km := roundi(Wide.along(road) / 1000)
+		if t == near and here: _words(b, "You are here.")
+		elif not free: _words(b, "Finish or leave the mission, and lose the police, to be guided somewhere else.")
+		else:
+			if road.size() > 1:
+				_row(b, "Guide me there", "%d km by road" % maxi(1, km), "Go", func() -> void: guide_town.emit(t.id))
+				_row(b, "Take a taxi", "You arrive at once", "₵%d" % Wide.fare(near, t), func() -> void: taxi.emit(t.id, false), cash >= Wide.fare(near, t))
+			else: _words(b, "No road leads there from here. Go by air or by sea.")
+			if t.port and here and t != near:
+				if here.port: _row(b, "Fly there", "Book at %s Airport" % here.name, "₵%d" % Places.price(here.id, t.id), func() -> void:
+					for p: Array in pins:
+						if p[0] == "Airport": guide_to.emit("Airport", p[1]))
+				else: _words(b, "Planes fly there. The nearest airport to you is in %s." % Wide.airport(near).name)
+			elif not t.port and road.size() < 2: _words(b, "Its nearest airport is in %s." % Wide.airport(t).name)
+		_add_button(card, "Back", func() -> void:
+			empty.call()
+			local.call(), true)
+	m.town.connect(func(t: Earth.Town1) -> void: fill[0].call(t))
+	if free: m.picked.connect(func(n: String, at: Vector3) -> void: guide_to.emit(n, at))
+	find.text_changed.connect(func(w: String) -> void:
+		empty.call()
+		if w.strip_edges().length() < 2:
+			local.call()
+			return
+		var b := _scroll(card, 260)
+		var l := search(w, false, 24)
+		for t: Earth.Town1 in l: _row(b, t.name, Earth.lands[t.land][0], "Show", func() -> void:
+			find.release_focus()
+			fill[0].call(t))
+		if l.is_empty(): _words(b, "Nothing by that name. Try the beginning of it.")
+		_add_button(card, "Back", func() -> void:
+			find.text = ""
+			empty.call()
+			local.call(), true))
+	local.call()
+
+## A place to type in.
+func _finder(hint: String) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = hint
+	e.add_theme_font_override("font", Look.text())
+	e.add_theme_font_size_override("font_size", 21)
+	e.add_theme_color_override("font_color", Look.NIGHT)
+	e.add_theme_color_override("font_placeholder_color", Color(Look.NIGHT, 0.6))
+	e.add_theme_color_override("caret_color", Look.NIGHT)
+	for k in ["normal", "focus"]: e.add_theme_stylebox_override(k, Look.board(Color.WHITE, 12, 16))
+	e.custom_minimum_size = Vector2(350, 56)
+	e.clear_button_enabled = true
+	return e
+
+static var _plain := {}
+static func plain(w: String) -> String:
+	const FROM := "àáâãäåāăąçćčďđèéêëēėęěğģìíîïīįıķĺľłļñńňņòóôõöøōőŕřśšşșßťţțùúûüūůűųýÿźžżæœðþḩḥṭẕʿʼ’'‘"
+	const TO := "aaaaaaaaacccddeeeeeeeeggiiiiiiikllllnnnnoooooooorrssssstttuuuuuuuuyyzzzaodthhtz"
+	var out := ""
+	for c in w.to_lower():
+		var i := FROM.find(c)
+		out += c if i < 0 else (TO[i] if i < TO.length() else "")
+	return out
+
+## Towns by the beginning of their name or of a word in it, or by country; the largest first.
+static func search(w: String, ports: bool, most: int) -> Array:
+	var q := plain(w.strip_edges())
+	if _plain.is_empty():
+		for t in Earth.towns: _plain[t.n] = plain(t.name)
+		for i in Earth.lands.size(): _plain["l%d" % i] = plain(Earth.lands[i][0])
+	var out: Array = []
+	for t in Earth.towns:
+		if ports and not t.port: continue
+		var n: String = _plain[t.n]
+		var s := 0
+		if n == q: s = 100
+		elif n.begins_with(q): s = 60
+		elif n.contains(" " + q): s = 40
+		elif String(_plain["l%d" % t.land]).begins_with(q): s = 20
+		if s: out.append([s + t.k * 3 + (2 if t.cap else 0) + (4 if t.great else 0), t])
+	out.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	return out.slice(0, most).map(func(e: Array) -> Earth.Town1: return e[1])
+
 ## The board at the airport: every flight, and the way it goes on the map.
 func departures(from: String, cash: int) -> void:
 	show_hud(false)
@@ -742,10 +877,19 @@ func departures(from: String, cash: int) -> void:
 	side.offset_right = 494
 	side.add_theme_constant_override("separation", 8)
 	_menu.add_child(side)
+	var find := _finder("Search 1,757 airports")
+	side.add_child(find)
+	var parts := HBoxContainer.new()
+	parts.add_theme_constant_override("separation", 6)
+	side.add_child(parts)
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side.add_child(sc)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 6)
-	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side.add_child(list)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list)
 	var rows := {}
 	var chosen := [""]
 	var pick := func(to: String) -> void:
@@ -755,43 +899,72 @@ func departures(from: String, cash: int) -> void:
 		var pay := Places.price(from, to)
 		go.text = "Fly to %s" % Places.label(to)
 		go.disabled = cash < pay
-		about.text = "%s, %s km" % [Places.ALL[to]["country"], _thousands(int(Places.distance(from, to)))]
+		about.text = "%s, %s km" % [Places.about(to)["country"], _thousands(int(Places.distance(from, to)))]
 		if cash < pay: about.text += "\nYou need ₵%d more. Famous places pay ₵150 each." % (pay - cash)
 		for k: String in rows:
 			var on := k == to
 			rows[k][0].add_theme_stylebox_override("normal", Look.board(Look.YELLOW if on else Color("1c2023"), 8, 16))
 			for l: Label in rows[k][1]: l.add_theme_color_override("font_color", Look.INK if on else Look.YELLOW)
-	var first := ""
-	var n := 0
-	for k: String in Places.ORDER:
-		if k == from: continue
-		if first == "": first = k
-		var b := Look.button("")
-		b.custom_minimum_size = Vector2(454, 60)
-		b.add_theme_stylebox_override("hover", Look.board(Color("2c3236"), 8, 16))
-		b.add_theme_stylebox_override("pressed", Look.board(Color("2c3236"), 8, 16))
-		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var ls: Array = []
-		for e: Array in [["%02d:%02d" % [16 + n / 3, (n * 20 + 10) % 60], 18.0, 0], [Places.label(k), 104.0, 0], ["₵%d" % Places.price(from, k), 330.0, 1]]:
-			var l := Look.label(e[0], 32, true, Look.YELLOW)
-			l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			l.offset_left = e[1]
-			l.offset_right = -18
-			if e[2]: l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			b.add_child(l)
-			ls.append(l)
-		rows[k] = [b, ls]
-		b.pressed.connect(func() -> void: pick.call(k))
-		list.add_child(b)
-		n += 1
+	var fill := func(ids: Array) -> void:
+		for c in list.get_children():
+			list.remove_child(c)
+			c.queue_free()
+		rows.clear()
+		sc.scroll_vertical = 0
+		var n := 0
+		for k: String in ids:
+			if k == from: continue
+			var b := Look.button("")
+			b.custom_minimum_size = Vector2(442, 56)
+			b.add_theme_stylebox_override("hover", Look.board(Color("2c3236"), 8, 16))
+			b.add_theme_stylebox_override("pressed", Look.board(Color("2c3236"), 8, 16))
+			b.clip_contents = true
+			var name_of := Places.label(k)
+			var ls: Array = []
+			for e: Array in [["%02d:%02d" % [(16 + n / 3) % 24, (n * 20 + 10) % 60], 18.0, 0, 30], [name_of, 100.0, 0, 30 if name_of.length() < 17 else 23], ["₵%d" % Places.price(from, k), 330.0, 1, 30]]:
+				var l := Look.label(e[0], e[3], true, Look.YELLOW)
+				l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				l.offset_left = e[1]
+				l.offset_right = -18 if e[2] else -100
+				if e[2]: l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				b.add_child(l)
+				ls.append(l)
+			rows[k] = [b, ls]
+			b.pressed.connect(func() -> void: pick.call(k))
+			list.add_child(b)
+			n += 1
+		if n == 0: list.add_child(Look.label("No airport by that name", 22, false, Look.YELLOW))
+		elif not rows.has(chosen[0]): pick.call(rows.keys()[0])
+		else: pick.call(chosen[0])
+	var some := func(part: String) -> Array:
+		if part == "": return Places.ORDER
+		var l: Array = Earth.towns.filter(func(t: Earth.Town1) -> bool: return t.port and (t.cap or t.great or t.k > 3) and String(Earth.lands[t.land][2]) == part)
+		l.sort_custom(func(p: Earth.Town1, q: Earth.Town1) -> bool: return p.name < q.name)
+		return l.map(func(t: Earth.Town1) -> String: return t.id)
+	var tabs: Array = []
+	for e: Array in [["Top", ""], ["Africa", "Africa"], ["Asia", "Asia"], ["Europe", "Europe"], ["N. Am.", "North America"], ["S. Am.", "South America"], ["Oc.", "Oceania"]]:
+		var b := Look.button(e[0])
+		b.custom_minimum_size = Vector2(0, 42)
+		b.add_theme_font_size_override("font_size", 23)
+		tabs.append([b, e[1]])
+		var show := func() -> void:
+			for q: Array in tabs:
+				q[0].add_theme_stylebox_override("normal", Look.board(Look.YELLOW if q[1] == e[1] else Color("1c2023"), 8, 8))
+				q[0].add_theme_color_override("font_color", Look.INK if q[1] == e[1] else Look.YELLOW)
+			fill.call(some.call(e[1]))
+		b.pressed.connect(show)
+		parts.add_child(b)
+	find.text_changed.connect(func(w: String) -> void:
+		if w.strip_edges().length() > 1: fill.call(search(w, true, 30).map(func(t: Earth.Town1) -> String: return t.id))
+		else: tabs[0][0].pressed.emit())
 	var leave := _add_button(side, "Leave the desk", func() -> void: resume.emit())
 	leave.custom_minimum_size = Vector2(454, 60)
 	_menu.add_child(about)
 	_menu.add_child(go)
 	go.add_theme_stylebox_override("disabled", Look.board(Color(Look.CORAL, 0.3), 12, 22))
 	go.pressed.connect(func() -> void: book.emit(chosen[0]))
-	pick.call(first)
+	tabs[0][0].pressed.emit()
 
 static func _thousands(n: int) -> String: return "%d,%03d" % [n / 1000, n % 1000] if n >= 1000 else str(n)
 
@@ -878,16 +1051,6 @@ func launches(l: Array, cash: int) -> void:
 	for e: Array in l:
 		_row(b, Places.label(e[0]) if e[0] != "newyork" else "Back to Earth", {"station": "400 km up, round the world in 92 minutes", "moon": "384,000 km away", "newyork": "Landing in New York"}[e[0]], "₵%d" % e[1] if e[1] else "Free", func() -> void: launch.emit(e[0]), cash >= e[1])
 	_add_button(v, "Stay here", func() -> void: resume.emit(), true)
-
-func where_to(from: String) -> void:
-	show_hud(false)
-	var v := _side(true)
-	_heading(v, "Where to?", 50)
-	_words(v, "You are leaving %s." % Places.label(from))
-	var b := _scroll(v, 380)
-	for k: String in Places.ORDER:
-		if k != from: _row(b, Places.label(k), "%s km" % _thousands(int(Places.distance(from, k))), "Go", func() -> void: hop.emit(k))
-	_add_button(v, "Turn round", func() -> void: resume.emit(), true)
 
 func work(l: Array) -> void:
 	show_hud(false)

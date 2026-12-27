@@ -34,7 +34,7 @@ func _draw() -> void:
 	# the picture reaches from pole to pole; the ice at both ends is left out
 	draw_texture_rect_region(_tex, Rect2(Vector2.ZERO, size), Rect2(0, 10.0 / 180 * _tex.get_height(), _tex.get_width(), 137.0 / 180 * _tex.get_height()))
 	if from != "" and to != "" and from != to:
-		var l := _arc(Places.ALL[from]["at"], Places.ALL[to]["at"])
+		var l := _arc(Places.about(from)["at"], Places.about(to)["at"])
 		for i in 64:
 			if absf(l[i].x - l[i + 1].x) > 180: continue
 			var gone := share >= 0 and i / 64.0 < share
@@ -49,8 +49,11 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(14, 0), Vector2(5, 2.2), Vector2(1, 12), Vector2(-3, 12), Vector2(-1.5, 2.4), Vector2(-8, 2), Vector2(-11, 5), Vector2(-13, 5), Vector2(-11.5, 0), Vector2(-13, -5), Vector2(-11, -5), Vector2(-8, -2), Vector2(-1.5, -2.4), Vector2(-3, -12), Vector2(1, -12), Vector2(5, -2.2)]), Color.WHITE)
 			draw_set_transform(Vector2.ZERO)
 	var f := Look.title()
-	for k: String in Places.ORDER:
-		var p := point(Places.ALL[k]["at"])
+	var l2: Array = Places.ORDER.duplicate()
+	for k: String in [from, to]:
+		if k != "" and not k in l2: l2.append(k)
+	for k: String in l2:
+		var p := point(Places.about(k)["at"])
 		var on := k == from or k == to
 		draw_circle(p, 8 if on else 6, Color("0b1c23"), true, -1, true)
 		draw_circle(p, 5.5 if on else 3.8, light if on else Color.WHITE, true, -1, true)

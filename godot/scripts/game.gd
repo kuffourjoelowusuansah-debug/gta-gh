@@ -14,6 +14,7 @@ var flight: Node3D                           # the aeroplane or rocket you trave
 var wild: Wildlife
 var extras: Extras
 var space: Space
+var wide: Wide                               # the Earth, while you are on it
 var pet := ""                                # the animal that lives with you
 var WORK_AT := Vector3.INF                    # where small jobs are handed out
 var gps := {}                                # where the player wants to be guided: name, at
@@ -124,7 +125,8 @@ func _ready() -> void:
 	ui.pad.horn.connect(_horn)
 	ui.pad.jump.connect(func() -> void: player.jump())
 	ui.launch.connect(_voyage)
-	ui.hop.connect(_hop)
+	ui.guide_town.connect(_guide_town)
+	ui.taxi.connect(_taxi)
 	ui.job.connect(_side_job)
 	ui.pad.touch = DisplayServer.is_touchscreen_available()
 	await _load()
@@ -139,17 +141,16 @@ func _load() -> void:
 	Fx.world = world
 	await get_tree().process_frame
 	await get_tree().process_frame
-	ui.loading("Building %s" % Places.label(_start))
-	await _open_place(_start)
-	Town.space = get_world_3d().direct_space_state
 	cam = Camera3D.new()
 	cam.fov = 62
 	cam.near = 0.12
-	cam.far = 9000 if Town.wild else 4200
+	cam.far = 12000
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	cam.make_current()
-	cam.position = Vector3(3, 2, 60)
+	ui.loading("Building %s" % Places.label(_start))
+	await _open_place(_start)
+	Town.space = get_world_3d().direct_space_state
 	ui.loading("Parking the cars")
 	await get_tree().process_frame
 	_park()
@@ -187,7 +188,7 @@ func _people(hidden := false) -> void:
 	for w: Folk in Folk.all.duplicate():
 		if w.dead: continue
 		var d := w.global_position.distance_to(at0)
-		if d > 210 and not w.role in ["friend", "thug"] and w.ride == null and not cam.is_position_in_frustum(w.global_position) and Town.id != "accra":
+		if d > (210 if Town.id != "accra" else 700) and not w.role in ["friend", "thug"] and w.ride == null and not cam.is_position_in_frustum(w.global_position):
 			w.queue_free()
 			continue
 		if w.has_meta("port"): continue
@@ -197,10 +198,10 @@ func _people(hidden := false) -> void:
 	for l: PackedVector3Array in Town.walks:
 		var near := INF
 		for p in l: near = minf(near, p.distance_to(at0))
-		if near < 110 or Town.id == "accra": loops.append(l)
+		if near < 110 or Town.id == "accra" and near < 600: loops.append(l)
 	if loops.size():
-		for n in range(civ + cops, 22):
-			var cop := cops < 2
+		for n in range(civ + cops, 22 if wide == null or wide.here == null or wide.here.great else [8, 12, 17, 20, 22][wide.here.k]):
+			var cop := cops < (2 if wide == null or wide.here == null or wide.here.k > 0 else 1)
 			var loop: PackedVector3Array = loops[n % loops.size()].duplicate()
 			var k := randf() * loop.size()
 			if Town.id == "accra" and n < 8 and not hidden: k = [0.15, 0.6, 0.42, 0.85][n / 2]
@@ -223,7 +224,7 @@ func _port_people(at0: Vector3) -> void:
 	var there: bool = Town.spots.has("airport") and at0.distance_to(Town.spots["airport"]) < 130
 	var have := Folk.all.filter(func(w: Folk) -> bool: return w.has_meta("port"))
 	if not there:
-		if have.size() and at0.distance_to(Town.spots["airport"]) > 170:
+		if have.size() and at0.distance_to(Town.spots.get("airport", Vector3.INF)) > 170:
 			for w: Folk in have: w.queue_free()
 		return
 	if have.size(): return
@@ -280,7 +281,9 @@ func _load_saved() -> void:
 		_start = str(s.get_value("you", "place", "accra"))
 		pet = str(s.get_value("you", "pet", ""))
 		jobs = int(s.get_value("you", "jobs", 0))
-		if not (Places.ALL.has(_start) or Places.SPACE.has(_start)) or bot: _start = "accra"
+		Earth.load_all()
+		if not (Earth.by_id.has(_start) or Places.SPACE.has(_start)) or bot: _start = "accra"
+		elif s.has_section_key("you", "x"): _last = [_start, float(s.get_value("you", "x")), float(s.get_value("you", "z")), float(s.get_value("you", "yaw", 0.0))]
 		if s.has_section("sights"):
 			for k in s.get_section_keys("sights"): sights[k] = true
 		for g: String in Combat.ORDER:
@@ -298,13 +301,21 @@ func _save() -> void:
 	s.set_value("you", "cash", cash)
 	s.set_value("you", "who", who)
 	s.set_value("you", "armour", armour)
-	s.set_value("you", "place", Town.id)
+	s.set_value("you", "place", Town.id if Town.id != "open" else Earth.nearest(Earth.ox, Earth.oz).id)
+	if not Town.wild and mission < 0 and state == "play" and player and _up() < 3 and Town.land(me().x, me().z) > Town.water(me().x, me().z) and not (in_car and (car is Craft)):
+		_last = [Town.id, Earth.dx(me().x + Earth.ox), me().z + Earth.oz, _yaw]
+	if _last.size() and _last[0] == Town.id:
+		s.set_value("you", "x", _last[1])
+		s.set_value("you", "z", _last[2])
+		s.set_value("you", "yaw", _last[3])
 	s.set_value("you", "pet", pet)
 	s.set_value("you", "jobs", jobs)
 	for k: String in sights: s.set_value("sights", k, true)
 	for g: String in guns: s.set_value("guns", g, guns[g])
 	for m: String in done: s.set_value("missions", m, done[m])
 	s.save("user://progress.cfg")
+
+var _last: Array = []                        # [town, x, z, facing]: where you were when you last played
 
 func next_mission() -> int:
 	for i in Missions.ALL.size():
@@ -557,6 +568,15 @@ func free_play() -> void:
 	_dress()
 	_own_car()
 	_stand(HOME, _home_yaw())
+	if not Town.wild and _last.size() and _last[0] == Town.id and not bot:       # where you left off
+		var at := Earth.local(_last[1], _last[2], 0)
+		await _ground_at(at)
+		if it != _run: return
+		if Town.land(at.x, at.z) > Town.water(at.x, at.z):
+			_stand(Vector3(at.x, 0, at.z), _last[3])
+			if not Town.in_city(at) and at.distance_to(HOME) > 200:
+				var r := Town.road_near(at)
+				if (r[0] as Vector3).distance_to(at) < 600: _give_car(["sports", r[0], r[1]])
 	_people()
 	state = "play"
 	_mouse(true)
@@ -564,6 +584,15 @@ func free_play() -> void:
 	_roam()
 	ui.show_hud(true)
 	ui.fade(false, 0.5)
+
+## Waits until the finest ground lies round a place far from where you were.
+func _ground_at(at: Vector3) -> void:
+	if not is_instance_valid(wide): return
+	wide.mark.position = at + Vector3.UP * 3
+	wide.land.focus = wide.mark
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 12000 and not wide.land.fine_at(at.x, at.z): await get_tree().process_frame
+	wide.land.focus = cam
 
 func _home_yaw() -> float: return 0.6 + frame.basis.get_euler().y if not Town.wild else PI
 
@@ -967,6 +996,7 @@ func _make_item(k: String) -> Node3D:
 
 func target() -> Vector3:
 	if mission < 0:
+		if gps.has("town"): gps["at"] = _next_stop()
 		if gps.size(): return gps["at"]
 		if _giver() != Vector3.INF: return _giver()
 		if next_mission() >= 0 and not Town.wild and Town.spots.has("airport"): return Town.spots["airport"] if _next_place() in Places.ORDER or Town.id != "newyork" else Town.spots["launch"]
@@ -1047,6 +1077,8 @@ func fail(why: String, word := "Mission failed") -> void:
 		_leave()
 		_clear_job()
 		_fresh()
+		if not Town.wild and (Town.id == "open" or me().distance_to(HOME) > 1500): await _travel(Earth.nearest(me().x + Earth.ox, me().z + Earth.oz).id, "Somebody found you")
+		if it != _run: return
 		cash = maxi(0, cash - 100)
 		_save()
 		_dress()
@@ -2231,14 +2263,15 @@ func _process(dt: float) -> void:
 		if hp > 0 and _hurt < 0 and hp < 60: hp = minf(60, hp + 5 * dt)
 		if mission < 0: _mood(dt)
 		_edge()
+		_travelled(dt)
 		_more_cars -= dt
 		if _more_cars < 0:                     # one at a time, so nothing stutters
 			_more_cars = 0.6 if mission < 0 else 6.0
-			if not Town.wild and me().y < 60: traffic.keep(CARS if mission < 0 else CARS - 2, cam)
+			if not Town.wild and _up() < 60: traffic.keep(CARS if mission < 0 else CARS - 2, cam)
 		_tidy -= dt
 		if _tidy < 0:
 			_tidy = 6
-			if me().y < 60: _people(true)
+			if _up() < 60: _people(true)
 			_clean_up()
 		if in_car and car.burning > 0 and _tidy > 0 and not _warned:
 			_warned = true
@@ -2357,9 +2390,10 @@ func _signs() -> void:
 		ui.guide(words, -1, 0)
 		ui.map(Vector2(at.x, at.z), facing, PackedVector2Array(), Vector2.INF)
 	else:
-		var r := Town.route(at, g) if in_car and not Town.wild and not car is Craft else PackedVector2Array([Vector2(at.x, at.z), Vector2(g.x, g.z)])
+		var r := Town.route(at, g) if in_car and not Town.wild and not car is Craft and Town.links.size() else PackedVector2Array([Vector2(at.x, at.z), Vector2(g.x, g.z)])
 		var l := 0.0
 		for i in r.size() - 1: l += r[i].distance_to(r[i + 1])
+		if gps.has("town") and mission < 0: l += float(gps.get("left", 0.0))
 		var to := r[1] - r[0]
 		ui.guide(words, l, -angle_difference(facing, atan2(to.x, to.y)))
 		ui.map(Vector2(at.x, at.z), facing, r, Vector2(g.x, g.z))
@@ -2374,7 +2408,7 @@ func _signs() -> void:
 		if is_instance_valid(x.craft) and not x.craft.wrecked: dots.append([Vector2(x.craft.global_position.x, x.craft.global_position.z), Color("ff4030")])
 	if mission < 0 and not Town.wild: dots.append([Vector2(SHOP_AT.x, SHOP_AT.z), Color("5fb2e6")])
 	ui.dots(dots)
-	ui.speed(car.speed * 3.6 if in_car else 0.0, in_car, me().y - maxf(Town.land(at.x, at.z), Town.sea) if in_car and car is Craft and (car as Craft).way in ["air", "hover"] else -1.0)
+	ui.speed(car.speed * 3.6 if in_car else 0.0, in_car, me().y - maxf(Town.land(at.x, at.z), Town.water(at.x, at.z)) if in_car and car is Craft and (car as Craft).way in ["air", "hover"] else -1.0)
 	ui.clock(left)
 	ui.sight(player.aim, _aimed, cam)
 	if mission < 0 or now().get("do", "") in ["enter", "reach", "drive", "pickup", "take", "lose", "fight", "wreck", "meet", "land", "rocket"]: ui.boss("", 0)
@@ -2435,12 +2469,13 @@ func _camera(dt: float) -> void:
 	var q := PhysicsRayQueryParameters3D.create(look, want, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit: want = look + (want - look).normalized() * maxf(0.25, look.distance_to(hit["position"]) - 0.22)
-	want.y = maxf(want.y, maxf(Town.height(want.x, want.z) + 0.3, Town.sea + 0.4))
+	want.y = maxf(want.y, maxf(Town.height(want.x, want.z) + 0.3, Town.water(want.x, want.z) + 0.4))
 	var arm := want - look
 	if _cam_pos == Vector3.ZERO: _cam_pos = arm
 	_cam_pos = _cam_pos.lerp(arm, 1 - exp(-(16.0 if arm.length() > _cam_pos.length() else 40.0) * dt))
 	_shake = maxf(0, _shake - dt * 0.7)
 	cam.fov = lerpf(cam.fov, fov, 1 - exp(-(4 if in_car else 12) * dt))
+	cam.near = 0.12 if not in_car else (0.2 if not car is Craft else 0.5)      # far things flicker less the further this is
 	cam.look_at_from_position(look + _cam_pos + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.4, look + _cam_pos.normalized() * -2.0)
 
 
@@ -2451,20 +2486,34 @@ func _red() -> Array:
 	var at := frame * Vector3(-1.9, 0, 0)
 	return ["sports", at, frame.basis.get_euler().y + (PI if not Town.left else 0.0)]
 
-## Loads a place without stopping the picture, and puts it under your feet.
-func _open_place(id: String) -> void:
-	var job := WorkerThreadPool.add_task(Places.unpack.bind(id))
-	while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(job)
-	var file := "user://place-%d.scn" % OS.get_process_id()
-	ResourceLoader.load_threaded_request(file, "", false, ResourceLoader.CACHE_MODE_REPLACE)
-	while ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: await get_tree().process_frame
+## Brings a place under your feet without stopping the picture. `fine`: wait for the ground as well.
+func _open_place(id: String, fine := true) -> void:
 	ground = Node3D.new()
 	ground.name = "Ground"
-	var town: Node = (ResourceLoader.load_threaded_get(file) as PackedScene).instantiate()
-	DirAccess.remove_absolute(file)
-	Town.open(town)
-	ground.add_child(town)
+	if Places.SPACE.has(id):
+		if is_instance_valid(wide):
+			wide.queue_free()
+			await get_tree().process_frame
+		wide = null
+		var job := WorkerThreadPool.add_task(Places.unpack.bind(id))
+		while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(job)
+		var file := "user://place-%s-%d.scn" % [id, OS.get_process_id()]
+		ResourceLoader.load_threaded_request(file, "", false, ResourceLoader.CACHE_MODE_REPLACE)
+		while ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: await get_tree().process_frame
+		var town: Node = (ResourceLoader.load_threaded_get(file) as PackedScene).instantiate()
+		DirAccess.remove_absolute(file)
+		Town.open(town)
+		ground.add_child(town)
+	else:
+		if not is_instance_valid(wide):
+			wide = Wide.new()
+			wide.visible = not flight is Voyage
+			world.add_child(wide)
+			wide.land.focus = cam
+		await wide.arrive(Earth.by_id[id], fine)
+		_land = wide.here.land
+		_town = id
 	var day: Node3D = load("res://scripts/daylight.gd").new()
 	day.place = id
 	ground.add_child(day)
@@ -2478,17 +2527,30 @@ func _open_place(id: String) -> void:
 		ground.visible = false
 	world.add_child(ground)
 	PhysicsServer3D.area_set_param(world.get_world_3d().space, PhysicsServer3D.AREA_PARAM_GRAVITY, 2.6 if id == "moon" else 9.8)
-	if cam: cam.far = 9000 if Town.wild else 4200
+	await _bearings()
+	gps = {}
+
+## Where you start, shop and find work in this place.
+func _bearings() -> void:
+	var id := Town.id
 	frame = Town.home()
 	HOME = frame * Vector3(1.4, 0, -7)
-	if Town.wild: HOME = frame.origin
-	elif id != "accra":
+	SHOP_AT = Vector3.INF
+	WORK_AT = Vector3.INF
+	if Town.wild:
+		HOME = frame.origin
+		return
+	if id == "open": return
+	SHOP_AT = frame * Vector3(3.1 if id == "accra" else 2.6, 0, -36 if id == "accra" else -19)
+	WORK_AT = frame * Vector3(2.6, 0, 3.5) if id != "accra" else Vector3(11.7, 0, 72)
+	if not Town._boxed:
+		for z: float in [-19.0, -16.0, -13.0, -10.0, 9.0]:
+			SHOP_AT = frame * Vector3(2.0, 0, z)
+			if not Town.on_road(SHOP_AT): break
+	if id != "accra":
 		await get_tree().physics_frame
 		await get_tree().physics_frame
-		HOME = _roomy(HOME)
-	SHOP_AT = frame * Vector3(3.1 if id == "accra" else 2.6, 0, -36 if id == "accra" else -19) if not Town.wild else Vector3.INF
-	WORK_AT = frame * Vector3(2.6, 0, 3.5) if not Town.wild and id != "accra" else (Vector3(11.7, 0, 72) if id == "accra" else Vector3.INF)
-	gps = {}
+		if Town.id == id: HOME = _roomy(HOME)
 
 ## The nearest spot along the pavement with nothing between the camera and your back.
 func _roomy(p: Vector3) -> Vector3:
@@ -2513,6 +2575,7 @@ func _roomy(p: Vector3) -> Vector3:
 	return p
 
 func _close_place() -> void:
+	Places._made.clear()
 	traffic.clear()
 	police.reset()
 	for x in fleet:
@@ -2551,6 +2614,11 @@ func _fill_place() -> void:
 		wild = Wildlife.new()
 		wild.game = self
 		ground.add_child(wild)
+		if not Town._boxed and Town.id != "open":        # the corner shop, and the board with small jobs
+			for e: Array in [["Shop", SHOP_AT], ["Work", WORK_AT]]:
+				var b := Wide.post(e[0])
+				extras.add_child(b)
+				b.global_transform = Transform3D(frame.basis * Basis(Vector3.UP, PI / 2), e[1] + frame.basis.x * -1.7 + Vector3.UP * Town.KERB)
 
 ## Cars left at the kerb here and there.
 func _park() -> void:
@@ -2644,7 +2712,9 @@ func _free(_dt: float) -> void:
 		if _giver() != Vector3.INF and not in_car and me().distance_to(_giver()) < (1.5 if not player.floating else 1.8):
 			begin(next_mission())
 			return
-	if gps.size() and me().distance_to(gps["at"]) < (5.0 if in_car else 3.0): gps = {}
+	if gps.has("town"):
+		if wide.here == gps["town"] and Town.in_city(me()): gps = {}
+	elif gps.size() and me().distance_to(gps["at"]) < (5.0 if in_car else 3.0): gps = {}
 	for s: Array in Town.spots.get("sights", []):
 		var k: String = Town.id + "/" + s[0]
 		if not sights.has(k) and Vector2(me().x - s[1].x, me().z - s[1].z).length() < float(s[2]):
@@ -2668,14 +2738,17 @@ func _open_map() -> void:
 		return
 	var pins: Array = []
 	if not Town.wild:
-		pins = [["Airport", Town.spots["airport"], Color("f5c518")], ["Shop", SHOP_AT, Color("2c6fa8")], ["Small jobs", WORK_AT, Color("2c6fa8")], ["Light plane", Extras.PLANE, Color("f5c518")]]
+		if Town.spots.has("airport"): pins = [["Airport", Town.spots["airport"], Color("f5c518")], ["Light plane", Extras.PLANE, Color("f5c518")]]
+		if SHOP_AT != Vector3.INF: pins.append_array([["Shop", SHOP_AT, Color("2c6fa8")], ["Small jobs", WORK_AT, Color("2c6fa8")]])
 	if Town.spots.has("jetty"): pins.append(["Speedboat", Town.spots["jetty"], Color("2c6fa8")])
 	if Town.spots.has("launch"): pins.append(["Rocket", Town.spots["launch"], Color("2c6fa8")])
 	if _giver() != Vector3.INF: pins.append([Missions.ALL[next_mission()].get("by", "Kojo"), _giver(), Look.CORAL])
 	for s: Array in Town.spots.get("sights", []): pins.append([s[0], s[1], Look.GREEN if not sights.has(Town.id + "/" + s[0]) else Color("5d7780")])
 	var f := car.global_basis.z if in_car else Basis(Vector3.UP, _yaw).z
 	var t := target()
-	ui.city_map(Places.label(Town.id), Places.here()["country"], pins, me(), atan2(f.x, f.z), t, Town.route(me(), t) if t != Vector3.INF else PackedVector2Array(), mission < 0)
+	var line := Town.route(me(), t) if t != Vector3.INF and Town.links.size() else PackedVector2Array()
+	if Town.wild: ui.city_map(Places.label(Town.id), Places.here()["country"], pins, me(), atan2(f.x, f.z), t, line, mission < 0)
+	else: ui.earth_map(wide.here, pins, me(), atan2(f.x, f.z), t, line, mission < 0 and police.stars == 0, cash)
 
 func _departures() -> void:
 	state = "paused"
@@ -2689,6 +2762,7 @@ func _book(to: String) -> void:
 	var pay := Places.price(Town.id, to)
 	if cash < pay or to == Town.id: return
 	cash -= pay
+	_last = []
 	get_tree().paused = false
 	_fly(to)
 
@@ -2727,7 +2801,7 @@ func _fly(to: String) -> void:
 	if it != _run: return
 	await get_tree().create_timer(0.3, false).timeout
 	await _close_place()
-	await _open_place(to)
+	await _open_place(to, false)
 	if it != _run: return
 	_traffic_in()
 	flight.ready_below = true
@@ -2772,14 +2846,32 @@ func _fly_frame(dt: float) -> void:
 		traffic.keep(CARS + 8, cam)
 
 func _water() -> void:
-	if Town.sea < -50 or _over or busy or in_car and car is Craft: return
+	if Town.wild or _over or busy or in_car and car is Craft: return
 	var p := me()
-	if p.y > Town.sea - 0.55 or Town.land(p.x, p.z) > Town.sea: return
+	var g := Town.land(p.x, p.z)
+	if p.y < g - 2.5 and p.y < Town.height(p.x, p.z) - 2.5:                  # never under the ground
+		if in_car:
+			car.linear_velocity = Vector3.ZERO
+			car.global_position.y = g + 0.8
+			car.reset_physics_interpolation()
+		else: _stand(Vector3(p.x, 0, p.z), _yaw)
+		return
+	var w := Town.water(p.x, p.z)
+	if w < -900 or p.y > w - 0.55 or g > w: return
 	Sound.at("splash-1", p, 0)
 	busy = true
 	var it := _run
 	await ui.fade(true, 0.35)
 	if it != _run: return
+	if Town.links.is_empty() or (Town.road_near(p)[0] as Vector3).distance_to(p) > 2500:         # far out at sea
+		_leave()
+		await _travel(Earth.nearest(p.x + Earth.ox, p.z + Earth.oz).id, "A ship picked you up")
+		if it != _run: return
+		_own_car()
+		_stand(HOME, _home_yaw())
+		busy = false
+		_play_on(Places.label(Town.id))
+		return
 	var r := Town.road_near(p)
 	if in_car:
 		car.linear_velocity = Vector3.ZERO
@@ -2800,17 +2892,18 @@ func _ambience(dt: float) -> void:
 	var p := me()
 	var town := 1.0 if Town.in_city(p) else 0.0
 	var sea := 0.0
-	if Town.sea > -50 and p.y < 60:
+	var life := Earth.life_at(p.x + Earth.ox, p.z + Earth.oz) if not Town.wild else ""
+	if not Town.wild and _up() < 60:
 		for k in 8:
 			for d: float in [12.0, 35.0, 70.0]:
 				var q := p + Vector3(sin(k * PI / 4), 0, cos(k * PI / 4)) * d
-				if Town.land(q.x, q.z) < Town.sea and not Town.in_city(q): sea = maxf(sea, 1.0 - d / 90.0)
-	var high := clampf((p.y - 25) / 60.0, 0, 1) if not Town.wild else 0.0
+				if Town.land(q.x, q.z) < Town.water(q.x, q.z) and not Town.in_city(q): sea = maxf(sea, 1.0 - d / 90.0)
+	var high := clampf((_up() - 25) / 60.0, 0, 1) if not Town.wild else 0.0
 	var out := 0.0 if town > 0 or Town.wild or high > 0.3 else 1.0
 	if Town.wild:
 		for k: String in _beds: _beds[k].volume_db = move_toward(_beds[k].volume_db, -34.0 if k == "bed-wind" and Town.id == "station" and not space.out else -80.0, 5.0)
 		return
-	for e: Array in [["bed-jungle", -22.0 if out > 0 and Town.id == "rio" else -60.0], ["bed-wind", -18.0 if high > 0.4 else (-30.0 if out > 0 and Town.id == "cairo" else -60.0)], ["bed-traffic", (-21.0 if town > 0 else -36.0) - high * 30], ["bed-people", -23.0 if high < 0.2 and town > 0 or p.distance_to(Town.spots.get("airport", Vector3.INF)) < 45 else -60.0], ["bed-birds", (-40.0 if town > 0 else -21.0) if high < 0.3 and Town.id != "cairo" else -60.0], ["bed-surf", linear_to_db(maxf(sea, 0.001) * 0.11)]]:
+	for e: Array in [["bed-jungle", -22.0 if out > 0 and life in ["jungle", "tropic"] else -60.0], ["bed-wind", -18.0 if high > 0.4 else (-30.0 if out > 0 and life in ["sand", "rock", "ice", "tundra", "steppe"] else -60.0)], ["bed-traffic", (-21.0 if town > 0 else (-36.0 if Town._boxed else -46.0)) - high * 30], ["bed-people", -23.0 if high < 0.2 and town > 0 or p.distance_to(Town.spots.get("airport", Vector3.INF)) < 45 else -60.0], ["bed-birds", (-40.0 if town > 0 else -21.0) if high < 0.3 and not life in ["sand", "ice"] else -60.0], ["bed-surf", linear_to_db(maxf(sea, 0.001) * 0.11)]]:
 		var a: AudioStreamPlayer = _beds[e[0]]
 		a.volume_db = move_toward(a.volume_db, e[1], 5.0)
 
@@ -2851,47 +2944,146 @@ func _halt() -> void:
 	get_tree().paused = true
 	_mouse(false)
 
-## Leaves the map in your own plane: choose where to, or turn round.
+## The Earth has no edge, only ice at both ends. The Moon's map has one.
 func _edge() -> void:
 	if not in_car or not car is Craft or busy or _over: return
 	var c := car as Craft
 	var p := c.global_position
-	var wide := Vector2(absf(p.x - 90) - (900 if c.way != "water" else 740), absf(p.z) - (860 if c.way != "water" else 660))
-	if wide.x < 0 and wide.y < 0:
-		_where = false
-		return
 	var back := Vector3(90 - p.x, 0, -p.z)
-	if c.way in ["air", "hover"] and mission < 0 and not Town.wild and not _where:
-		_where = true
-		c.heading = atan2(back.x, back.z)
-		c.bank = 0
-		_halt()
-		ui.where_to(Town.id)
-		return
+	if Town.wild:
+		if absf(p.x - 90) < 900 and absf(p.z) < 860:
+			_where = false
+			return
+	else:
+		var z := p.z + Earth.oz
+		if absf(z) < 255000:
+			_where = false
+			return
+		back = Vector3(0, 0, -signf(z))
 	if c.global_basis.z.dot(back) < 0: c.heading = lerp_angle(c.heading, atan2(back.x, back.z), 0.05)
 	if not _where:
 		_where = true
-		ui.note("Nothing but open sea that way" if c.way == "water" else "The way is back there")
+		ui.note("The way is back there" if Town.wild else "Nothing but ice that way")
 
-## In your own plane to another city: you arrive in the air above it.
-func _hop(to: String) -> void:
+# ---- the whole Earth
+var _look_for := 0.0
+var _land := -2
+var _town := ""
+
+## Every second or so: another town may be the one that counts now, or another country begins.
+func _travelled(dt: float) -> void:
+	_look_for -= dt
+	if _look_for > 0 or Town.wild or not is_instance_valid(wide): return
+	_look_for = 0.4
+	var p := me()
+	if mission < 0 and not busy and not _over and hp > 0:
+		var l := wide.better(p)
+		if l.size(): _move_over(l[0])
+	p = me()
+	var n := Earth.land_at(p.x + Earth.ox, p.z + Earth.oz)
+	if mission < 0 and n >= 0 and n != _land:
+		if _land >= 0: ui.card(Earth.lands[n][0])
+		_land = n
+	if mission < 0 and wide.here and wide.here.id != _town and _up() < 60 and Town.in_city(p):
+		if _town != "" and n == _land: ui.card(wide.here.name)
+		_town = wide.here.id
+
+## How high you are above the ground.
+func _up() -> float:
+	var p := me()
+	return p.y - maxf(Town.height(p.x, p.z), Town.water(p.x, p.z))
+
+## The drawn world gets a new middle. Everything near you moves with it, so that nothing is seen of it.
+func _move_over(t: Earth.Town1) -> void:
+	var p := me()
+	var d := wide.settle(t, p.x + Earth.ox, p.z + Earth.oz)
+	for w: Folk in Folk.all.duplicate():
+		if w.ride == null and w.role in ["civ", "cop"] and not (w.global_position.distance_to(p) < 60 and w.doing in ["down", "fight"]): w.queue_free()
+	for n in world.get_children():
+		if not n is Node3D or n == ground or n == wide or n == traffic or n == police: continue
+		(n as Node3D).position += d
+		if n is Craft and (n as Craft).way == "water": (n as Craft)._level += d.y
+		(n as Node3D).reset_physics_interpolation()
+	cam.position += d
+	police.last += d
+	for c in police.units:
+		if is_instance_valid(c) and c.has_meta("goal"): c.remove_meta("goal")
+	if gps.size() and not gps.has("town"): gps["at"] += d
+	Fx.clean()
+	if is_instance_valid(extras):
+		for c: Craft in [extras.plane, extras.boat]:
+			if is_instance_valid(c) and c != car:
+				_scenery.erase(c)
+				c.queue_free()
+		extras.queue_free()
+	var kept: String = wild.pet.kind if is_instance_valid(wild) and wild.pet else ""
+	if is_instance_valid(wild): wild.queue_free()
+	extras = null
+	wild = null
+	_bearings()
+	_day.turn(Town.id)
+	traffic.remap(d)
+	_fill_place()
+	if kept != "": wild.bring(kept, me() + Vector3(1.2, 0, -0.8))
+	_people()
+
+## The way to a town: the next one on the road there.
+func _next_stop() -> Vector3:
+	var to: Earth.Town1 = gps["town"]
+	var from := wide.here if wide.here else Earth.nearest(me().x + Earth.ox, me().z + Earth.oz)
+	if from == to: return Town.home().origin if wide.here else Earth.local(to.x, to.z, 0) * Vector3(1, 0, 1)
+	if gps.get("from", -1) != from.n:
+		gps["from"] = from.n
+		gps["path"] = Wide.road(from, to)
+		gps["left"] = 0.0
+		for i in range(1, gps["path"].size() - 1): gps["left"] += Wide.apart(Earth.towns[gps["path"][i]], Earth.towns[gps["path"][i + 1]])
+	var l: PackedInt64Array = gps["path"]
+	var next: Earth.Town1 = Earth.towns[l[1]] if l.size() > 1 else to
+	for k: Dictionary in Town.links:
+		if not k.has("way"): continue
+		var e := Earth.road_ends(k["way"])
+		if e == Vector2i(from.n, next.n) or e == Vector2i(next.n, from.n):
+			var q := Town.nodes[k["b"]]
+			return Vector3(q.x, 0, q.y)
+	var v := Earth.local(next.x, next.z, 0)
+	return Vector3(v.x, 0, v.z)
+
+func _guide_town(id: String) -> void:
+	gps = {"name": Earth.by_id[id].name, "town": Earth.by_id[id]}
+	gps["at"] = _next_stop()
+	_resume()
+
+## By taxi: to any town that a road leads to.
+func _taxi(id: String, port := false) -> void:
+	var to: Earth.Town1 = Earth.by_id[id]
+	var pay := Wide.fare(Earth.nearest(me().x + Earth.ox, me().z + Earth.oz), to)
+	if cash < pay or police.stars > 0: return
+	cash -= pay
 	_run += 1
 	var it := _run
 	get_tree().paused = false
 	state = "load"
-	await ui.fade(true, 0.5)
+	await ui.fade(true, 0.4)
 	if it != _run: return
 	ui.close()
+	ui.quiet()
 	ui.show_hud(false)
-	var k := car.kind if is_instance_valid(car) else "airplane"
 	_leave()
 	_clear_job()
-	await _travel(to, "Flying to %s" % Places.label(to))
+	_fresh()
+	gps = {}
+	await _travel(id, "On the road to %s" % to.name)
 	if it != _run: return
-	_give_car([k, Vector3(655, 260, -760), 0.0, 48.0])
-	_sit()
-	_yaw = 0
-	_cam_pos = Vector3.ZERO
+	if port:
+		await _ground_at(Vector3(529.2, 0, 1.0))
+		if it != _run: return
+		_stand(Vector3(529.2, 0, 1.0), -PI / 2)
+	else:
+		_own_car()
+		_stand(HOME, _home_yaw())
+	_play_on(to.name)
+
+func _play_on(words := "") -> void:
 	_people()
 	state = "play"
 	_mouse(true)
@@ -2899,8 +3091,7 @@ func _hop(to: String) -> void:
 	_roam()
 	ui.show_hud(true)
 	ui.fade(false, 0.7)
-	ui.card(Places.label(to))
-	ui.note("The runway is straight ahead")
+	if words != "": ui.card(words)
 
 ## The whole way by rocket. On a job the job goes on when you get there.
 func _voyage(to: String, on_job := false) -> void:
@@ -2945,6 +3136,7 @@ func _voyage(to: String, on_job := false) -> void:
 	ui.fade(false, 0.8)
 	v.arriving.connect(func() -> void:
 		if is_instance_valid(ground): ground.visible = true
+		if is_instance_valid(wide): wide.visible = true
 		if is_instance_valid(_held):
 			ground.add_child(_held)
 			_held = null)
@@ -2961,6 +3153,7 @@ func _voyage(to: String, on_job := false) -> void:
 	_save()
 	await v.landed
 	if it != _run: return
+	if is_instance_valid(wide): wide.visible = true
 	state = "load"
 	await ui.fade(true, 0.6)
 	if it != _run: return

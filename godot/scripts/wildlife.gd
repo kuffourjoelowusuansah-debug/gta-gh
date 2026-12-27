@@ -105,9 +105,41 @@ func _batch(k: String, mesh: Mesh, n: int, gait := -1) -> MultiMeshInstance3D:
 	add_child(mi)
 	return mi
 
+## Who lives round a town that is not one of the eight, by climate and part of the world.
+static func homes() -> Array:
+	if HOMES.has(Town.id): return HOMES[Town.id]
+	var x := Earth.ox
+	var z := Earth.oz
+	var life := Earth.life_at(x, z)
+	var n := Earth.land_at(x, z)
+	var part: String = Earth.lands[n][2] if n >= 0 else ""
+	var south := z > 0
+	var l: Array
+	match life:
+		"ice": l = [["penguin", 12], ["penguin", 9]] if south else [["fox", 2], ["bear", 1]]
+		"tundra": l = [["deer", 8], ["wolf", 4], ["fox", 2], ["rabbit", 5], ["deer", 6]]
+		"taiga": l = [["deer", 7], ["bear", 2], ["wolf", 4], ["fox", 2], ["horse", 3]]
+		"med": l = [["goat", 7], ["sheep", 9], ["horse", 4], ["rabbit", 6], ["pig", 5]]
+		"steppe": l = [["horse", 6], ["sheep", 9], ["cow", 6], ["wolf", 3], ["goat", 7]]
+		"sand": l = [["camel", 5], ["goat", 7], ["camel", 4], ["horse", 3]] if part != "North America" else [["horse", 5], ["rabbit", 5], ["cow", 5]]
+		"rock": l = [["goat", 7], ["horse", 5], ["camel", 4], ["sheep", 6]] if part in ["Asia", "Africa"] else [["horse", 6], ["rabbit", 6], ["cow", 6], ["wolf", 3]]
+		"savanna": l = [["elephant", 4], ["zebra", 7], ["giraffe", 3], ["lion", 3], ["antelope", 8], ["ostrich", 4], ["cow", 7], ["goat", 6]] if part == "Africa" else [["cow", 8], ["horse", 5], ["goat", 6], ["deer", 6]]
+		"jungle", "tropic": l = [["monkey", 7], ["pig", 5], ["goat", 6], ["cow", 6], ["chicken", 7], ["horse", 3]] + ([["elephant", 3]] if part in ["Asia", "Africa"] else [])
+		_: l = [["cow", 8], ["sheep", 9], ["horse", 4], ["deer", 6], ["fox", 2], ["rabbit", 6], ["pig", 5]]
+	if part == "Oceania" and life != "ice": l = [["kangaroo", 8], ["sheep", 9], ["kangaroo", 6], ["horse", 4], ["cow", 6]]
+	l.shuffle()
+	var pets: Array = ["dog", "husky", "blackLab", "terrier", "dalmatian", "cat", "gingerCat", "blackCat"]
+	pets.shuffle()
+	var coast := Earth.raw(x, z).y < 500
+	var birds: Array = {"ice": ["gull"], "tundra": ["goose"], "sand": ["vulture"], "rock": ["vulture"], "savanna": ["vulture", "songbird"], "jungle": ["parrot", "songbird"], "tropic": ["parrot", "songbird"]}.get(life, ["songbird", "pigeon", "goose"]).duplicate()
+	if coast and not "gull" in birds: birds.append("gull")
+	var sea: Array = ["dolphin", "shark", "turtle"] if absf(z) < 32 * Earth.M else ["dolphin", "whale"]
+	return [l.slice(0, 5), pets.slice(0, 3), birds, sea]
+
 func _ready() -> void:
-	if not HOMES.has(Town.id): return
-	var h: Array = HOMES[Town.id]
+	if Town.wild: return
+	var h: Array = homes()
+	_kinds = h[0]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Town.id) + 5
 	var spots: Array[Vector3] = []
@@ -115,10 +147,10 @@ func _ready() -> void:
 		var c := _field(rng, spots)
 		if c == Vector3.INF: continue
 		spots.append(c)
-		for n in e[1]:
-			var a := rng.randf() * TAU
-			var p: Vector3 = c + Vector3(sin(a), 0, cos(a)) * sqrt(rng.randf()) * (4.0 + e[1] * 1.5)
-			if _dry(p): _add(e[0], p, rng.randf() * TAU, c)
+		_settle(e, c, rng)
+		if not Town._boxed:
+			await get_tree().process_frame
+			if not is_inside_tree(): return
 	# cats and dogs without a home
 	if Town.walks.size():
 		for n in 5:
@@ -128,13 +160,17 @@ func _ready() -> void:
 			b.home = b.at
 			b.tame = true
 	for k: String in h[2]:
+		if not BIRDS.has(k): continue
 		var n := {"vulture": 4, "goose": 9}.get(k, 11) as int
 		var c := Vector3(rng.randf_range(-120, 120), 0, rng.randf_range(-120, 120))
 		var l: Array = []
 		for i in n: l.append([rng.randf() * TAU, rng.randf_range(0.5, 1.3), rng.randf_range(-4, 4), rng.randf() * TAU])
 		_birds.append({"kind": k, "mesh": _batch(k, load("res://animals/bird_%s.res" % k), n, 2), "c": c, "l": l, "t": rng.randf() * 50})
-	if Town.sea > -50:
+	if Town.sea > -50 and (Town._boxed or Earth.raw(Earth.ox, Earth.oz).y < 700):
 		for k: String in h[3]:
+			if not Town._boxed:
+				await get_tree().process_frame
+				if not is_inside_tree(): return
 			var c := _deep(rng)
 			if c == Vector3.INF: continue
 			var n := {"dolphin": 5, "whale": 1, "shark": 2, "turtle": 3}[k] as int
@@ -151,12 +187,41 @@ func _ready() -> void:
 				l.append([mi, rng.randf() * TAU, rng.randf_range(-6, 6)])
 			_sea.append({"kind": k, "c": c, "l": l, "t": rng.randf() * 50})
 
+var _kinds: Array = []
+var _roam := 6.0
+
+func _settle(e: Array, c: Vector3, rng: RandomNumberGenerator) -> void:
+	for n in e[1]:
+		var a := rng.randf() * TAU
+		var p: Vector3 = c + Vector3(sin(a), 0, cos(a)) * sqrt(rng.randf()) * (4.0 + e[1] * 1.5)
+		if _dry(p): _add(e[0], p, rng.randf() * TAU, c)
+
+## Out in the country a herd you have left behind makes room for one that is near.
+func _wander(eye: Vector3) -> void:
+	if _kinds.is_empty() or Town.in_city(eye) or herd.size() > 90: return
+	if eye.y - Town.land(eye.x, eye.z) > 90: return
+	for b in herd:
+		if not b.tame and not b.yours and b.at.distance_to(eye) < 330: return
+	for b: Beast in herd.duplicate():
+		if not b.tame and not b.yours and b.at.distance_to(eye) > 420 and herd.size() > 26: _drop(b)
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for k in 14:
+		var a := rng.randf() * TAU
+		var p := eye + Vector3(sin(a), 0, cos(a)) * rng.randf_range(110, 260)
+		if not _dry(p) or not _dry(p + Vector3(14, 0, 0)) or not _dry(p - Vector3(14, 0, 0)): continue
+		p.y = Town.land(p.x, p.z)
+		if absf(Town.land(p.x + 10, p.z) - p.y) > 3.5 or absf(Town.land(p.x, p.z + 10) - p.y) > 3.5: continue
+		if game.cam.is_position_in_frustum(p) and p.distance_to(eye) < 200: continue
+		_settle(_kinds[rng.randi() % _kinds.size()], p, rng)
+		return
+
 func _dry(p: Vector3) -> bool:
-	return Town.land(p.x, p.z) > Town.sea + 0.8 and not Town.in_city(p) and not (p.x > 505 and p.x < 700 and absf(p.z) < 490) and not Town.on_road(p)
+	return Town.land(p.x, p.z) > Town.water(p.x, p.z) + 0.8 and not Town.in_city(p) and not (Town.spots.has("airport") and p.x > 505 and p.x < 700 and absf(p.z) < 490) and not Town.on_road(p)
 
 ## A flat piece of open land, not too far from a road so that you see them.
 func _field(rng: RandomNumberGenerator, taken: Array[Vector3]) -> Vector3:
-	for k in 300:
+	for k in (300 if Town._boxed else 60):
 		var p := Vector3(rng.randf_range(-430, 480), 0, rng.randf_range(-420, 420))
 		if not _dry(p) or not _dry(p + Vector3(14, 0, 0)) or not _dry(p - Vector3(14, 0, 0)): continue
 		var s := Town._part(Vector2(p.x, p.z), true)
@@ -168,11 +233,11 @@ func _field(rng: RandomNumberGenerator, taken: Array[Vector3]) -> Vector3:
 	return Vector3.INF
 
 func _deep(rng: RandomNumberGenerator) -> Vector3:
-	for k in 500:
-		var p := Vector3(rng.randf_range(-640, 300), Town.sea, rng.randf_range(-420, 420))
+	for k in (500 if Town._boxed else 40):
+		var p := Vector3(rng.randf_range(-640, 300 if Town._boxed else 640), Town.sea, rng.randf_range(-420, 420) * (1.0 if Town._boxed else 1.5))
 		var ok := true
 		for q: Vector3 in [Vector3.ZERO, Vector3(28, 0, 0), Vector3(-28, 0, 0), Vector3(0, 0, 28), Vector3(0, 0, -28)]:
-			if Town.land(p.x + q.x, p.z + q.z) > Town.sea - 1.2: ok = false
+			if Town.land(p.x + q.x, p.z + q.z) > Town.sea - 1.2 or not Town._boxed and not is_equal_approx(Town.water(p.x + q.x, p.z + q.z), Town.sea): ok = false
 		if ok: return p
 	return Vector3.INF
 
@@ -217,6 +282,10 @@ func _process(dt: float) -> void:
 			mm.set_instance_custom_data(n, Color(b.phase, b.swing, b.head, _tick * 0.05 + b.size * 40))
 			n += 1
 		mm.visible_instance_count = n
+	_roam -= dt
+	if _roam < 0:
+		_roam = 5.0
+		if game.state == "play" and game.mission < 0: _wander(me)
 	_fly(dt, eye)
 	_swim(dt, eye)
 
@@ -287,7 +356,7 @@ func _live(b: Beast, d: float, me: Vector3, dt: float) -> void:
 	if b.v > 0.02:
 		var f := Vector3(sin(b.yaw), 0, cos(b.yaw))
 		var p := b.at + f * b.v * dt
-		if Town.sea > -50 and Town.height(p.x + f.x, p.z + f.z) < Town.sea + 0.3:
+		if Town.height(p.x + f.x, p.z + f.z) < Town.water(p.x + f.x, p.z + f.z) + 0.3:
 			b.yaw += PI * 0.7
 			b.goal = b.home
 		else: b.at = p
@@ -460,7 +529,7 @@ func _fly(dt: float, eye: Vector3) -> void:
 		if goose:
 			f["c"] = c + Vector3(0.6, 0, 0.8) * s[3] * dt
 			if Vector2(c.x - eye.x, c.z - eye.z).length() > 185: f["c"] = eye + Vector3(-0.6, 0, -0.8) * 150
-		var base := maxf(Town.land(c.x, c.z), Town.sea)
+		var base := maxf(Town.land(c.x, c.z), Town.water(c.x, c.z))
 		for i in (f["l"] as Array).size():
 			var l: Array = f["l"][i]
 			var p: Vector3

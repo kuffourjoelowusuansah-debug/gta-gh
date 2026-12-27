@@ -436,7 +436,11 @@ static func field(s: Bit, x0: float, z0: float, n: int, c: float, streets := tru
 				if q > 620: continue
 				var e := edge(p[3], clampf(px, -699, 899), clampf(pz, -703, 703)) + float(p[2])
 				hs[k] = lerpf(e, hs[k], smooth(0, 620, q)) if q > 0 else e - minf(0.7, -q * 0.06)
-				if q < -30: hs[k] = -999.0
+				if q < -30:                      # a hole for the city itself; from far away the ground just runs on under it
+					ds[k] = 999.0
+					if c > 2 and c < 12: hs[k] = -999.0
+					elif c > 2: hs[k] = e - c * 0.16
+					else: hs[k] = e
 	if streets and s.segs.size():
 		for k in many:
 			var e := way[k]

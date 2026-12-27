@@ -124,16 +124,117 @@ func air(a: Array) -> void:
 	for i in 90: c.throttle = 1; c.lift = 0.7 if c.air_speed > 26 else 0.0; await wait(0.1)
 	ok("in the air: %.0f m up" % c.global_position.y, c.flying and c.global_position.y > 15)
 	await shot("fly")
-	c.place(Transform3D(Basis(Vector3.UP, PI / 2), Vector3(985, 200, 0)), 50)
-	c.throttle = 1
+	# to another town in your own plane, without a break
+	var goal: Earth.Town1 = Earth.by_id[a[1]]
+	var moves := 0
+	var was := Town.id
 	var t := 0.0
-	while g.state == "play" and t < 8: t += 0.1; await wait(0.1)
-	ok("asked where to", g.state == "paused")
-	await shot("where")
-	g.ui.hop.emit(a[1])
-	await wait(0.5); await ready_again()
-	ok("arrived over " + a[1], Town.id == a[1] and g.in_car and g.me().y > 100)
+	while t < 240 and Town.id != goal.id:
+		var d := Earth.local(goal.x, goal.z, goal.y) - c.global_position
+		c.head_for(c.global_position + Vector3(d.x, 0, d.z).limit_length(300) + Vector3.UP * (maxf(Town.land(c.global_position.x, c.global_position.z), Town.water(c.global_position.x, c.global_position.z)) + 170 - c.global_position.y), 60, 0.1)
+		await wait(0.1); t += 0.1
+		if Town.id != was:
+			moves += 1
+			was = Town.id
+			print("    now over %s, %.0f m to go, %.0f m up" % [was, d.length(), g._up()])
+		if int(t * 10) % 250 == 0: await shot("way%d" % int(t))
+	ok("flew to %s in %.0f s, over %d towns" % [a[1], t, moves], Town.id == a[1] and g.in_car)
 	await shot("arrive")
+
+## earth town next : by taxi to a town, a look round, then by road to the next one.
+func earth(a: Array) -> void:
+	var home: Earth.Town1 = Earth.by_id[a[0]]
+	var next: Earth.Town1 = Earth.by_id[a[1]] if a.size() > 1 else null
+	g._taxi(home.id)
+	await wait(0.6)
+	var t0 := Time.get_ticks_msec()
+	await ready_again()
+	print("    there in %d ms" % (Time.get_ticks_msec() - t0))
+	ok("in %s, %s" % [Places.label(Town.id), Places.here()["country"]], Town.id == home.id)
+	await wait(4)
+	var p: Vector3 = g.me()
+	ok("stands on the ground: %.2f" % (p.y - Town.floor_at(p)), absf(p.y - Town.floor_at(p)) < 0.4)
+	ok("%d people, %d cars, %d animals, jetty %s" % [Folk.all.size(), Car.all.size(), g.wild.herd.size(), g.extras.has_jetty], Folk.all.size() > 4)
+	await shot("home")
+	await put(g.SHOP_AT); g._controls(0.0)
+	ok("shop: " + g.ui.pad.use_text, g.ui.pad.use_text == "Shop")
+	await shot("shop")
+	if Town.spots.has("airport"):
+		await put(Town.spots["airport"]); await wait(1.5); g._controls(0.0)
+		ok("desk: " + g.ui.pad.use_text, g.ui.pad.use_text == "Book")
+		await shot("desk")
+	if next == null: return
+	var c: Car = null
+	for o in Car.all: if o.kind == "sports" and o.driver == null: c = o
+	if c == null:
+		g._own_car(); c = g.car
+	await put(c.global_position + c.global_basis.x * 1.8)
+	g.use(); await wait(2.6)
+	ok("in the car", g.in_car)
+	g.gps = {"name": next.name, "town": next}
+	g.bot = true
+	g.police.off = true
+	var t := 0.0
+	var stuck := 0.0
+	var was := Town.id
+	var back := 0.0
+	var worst := 0.0
+	var long := float(a[2]) if a.size() > 2 else 400.0
+	while t < long and g.gps.size() and g.in_car:
+		var r: PackedVector2Array = Town.route(g.me(), g.target())
+		var at: Vector2 = Vector2(g.me().x, g.me().z)
+		var look: float = 9.0 + g.car.speed * 0.55
+		var q: Vector2 = r[-1]
+		for i in r.size() - 1:
+			var l: float = r[i].distance_to(r[i + 1])
+			if look < l:
+				q = r[i].lerp(r[i + 1], look / l)
+				break
+			look -= l
+		var side: Vector2 = (q - at).normalized().orthogonal() * (-2.2 if Town.left else 2.2) * -1.0
+		q += side
+		var f: Vector3 = g.car.global_basis.z
+		var turn: float = angle_difference(atan2(f.x, f.z), atan2(q.x - at.x, q.y - at.y))
+		if back > 0:
+			back -= 0.1
+			g.car.throttle = -1; g.car.steer = signf(turn)
+		else:
+			g.car.steer = clampf(-turn * 2.2, -1, 1)
+			g.car.throttle = 1.0 if g.car.speed < (24.0 if absf(turn) < 0.25 else 9.0) else (0.0 if g.car.speed < 28 else -0.5)
+		await wait(0.1); t += 0.1
+		stuck = stuck + 0.1 if absf(g.car.speed) < 1.0 else 0.0
+		if stuck > 2.5: back = 1.6; stuck = 0
+		var low: float = Town.height(g.me().x, g.me().z) - g.me().y
+		if Town.water(g.me().x, g.me().z) > g.me().y - 0.6: print('    wet at ', g.me(), ' land ', Town.land(g.me().x, g.me().z), ' road ', Town.height(g.me().x, g.me().z), ' water ', Town.water(g.me().x, g.me().z))
+		if int(t * 10) % 10 == 0 and t < 12: print('    t%d hp %.0f car %.0f v %.0f at %s on road %s busy %s over %s' % [t, g.hp, g.car.hp, g.car.speed, g.me().round(), Town.on_road(g.me()), g.busy, g._over])
+		if low > worst:
+			worst = low
+		if Town.id != was:
+			was = Town.id
+			var w: Vector3 = g.me()
+			print("    %.0f s: now at %s, %.1f km from its middle, %.1f over the ground, %d cars" % [t, was, Vector2(w.x, w.z).length() / 1000, w.y - Town.height(w.x, w.z), Car.all.size()])
+			await shot("over_" + was)
+		if int(t * 10) % 300 == 0: await shot("road%d" % int(t))
+	print("    up %s speed %.1f at %s, near %s" % [g.car.global_basis.y, g.car.speed, g.car.global_position, Folk.all.filter(func(w: Folk) -> bool: return w.global_position.distance_to(g.me()) < 5).map(func(w: Folk) -> String: return w.role + " " + w.doing)])
+	print("    in car %s, state %s, gps %s, car %s" % [g.in_car, g.state, g.gps.keys(), g.car.hp if is_instance_valid(g.car) else -1.0])
+	ok("drove to %s in %.0f s (at %s, %.0f m from its middle, never deeper than %.1f, hp %.0f)" % [next.name, t, Town.id, Vector2(g.me().x, g.me().z).length(), worst, g.hp], g.gps.is_empty() and Town.id == next.id)
+	await shot("there")
+
+## map : the map at several sizes, a search, a town.
+func map(_a: Array) -> void:
+	g._halt(); g._open_map(); await wait(1.0); await shot("street")
+	var m: EarthMap = g.ui.find_children("*", "EarthMap", true, false)[0]
+	for z: float in [0.12, 0.03, 0.009, 0.003, 0.0011]:
+		m.zoom = z; m._changed(); await wait(1.2); await shot("z%d" % int(z * 10000))
+	m.town.emit(Earth.by_id["kumasi"]); await wait(1.0); await shot("town")
+	var e: LineEdit = g.ui.find_children("*", "LineEdit", true, false)[0]
+	e.text = "sao pa"; e.text_changed.emit(e.text); await wait(0.5); await shot("find")
+	ok("finds São Paulo", GameUi.search("sao paulo", true, 3).size() > 0 and GameUi.search("sao paulo", true, 3)[0].id == "sao-paulo")
+	g._resume()
+	g._departures(); await wait(1.0); await shot("board")
+	e = g.ui.find_children("*", "LineEdit", true, false)[0]
+	e.text = "japan"; e.text_changed.emit(e.text); await wait(0.5); await shot("board2")
+	g._resume()
 
 func space(_a: Array) -> void:
 	await to("newyork")
