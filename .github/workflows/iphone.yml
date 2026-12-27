@@ -1,6 +1,6 @@
 # Builds the Godot game as an iPhone app on one of GitHub's Macs.
 # The app is not signed: a tool such as Sideloadly signs it with your own Apple ID when you install it.
-name: iPhone app 0.6
+name: iPhone app 0.6.1
 on:
   workflow_dispatch:
   push:
