@@ -73,16 +73,16 @@ func _ready() -> void:
 	ok("saved: cash %d next %d" % [g.cash, g.next_mission()], g.cash > 7 and g.next_mission() == 1 and g.guns.has("pistol"))
 	# the map, the airport and a flight
 	await tap("pause"); await wait(0.3); await press("Map"); await wait(0.4)
-	var m: CityMap = g.ui.find_children("*", "CityMap", true, false)[0]
+	var m: EarthMap = g.ui.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return n is EarthMap)[0]
 	var z := m.zoom; var c := Vector2(sz.x * 0.62, sz.y * 0.5)
 	finger(6, c - Vector2(80, 0), true); finger(7, c + Vector2(80, 0), true); await wait(0.05)
 	for k in 5: drag(6, c - Vector2(100 + k * 20, 0), Vector2(-20, 0)); drag(7, c + Vector2(100 + k * 20, 0), Vector2(20, 0)); await wait(0.03)
 	finger(6, c - Vector2(180, 0), false); finger(7, c + Vector2(180, 0), false); await wait(0.1)
 	ok("pinch: %.2f to %.2f" % [z, m.zoom], m.zoom > z * 1.5)
-	var was := m.mid
+	var was := m.mx
 	finger(6, c, true); await wait(0.05); drag(6, c + Vector2(90, 0), Vector2(90, 0)); finger(6, c + Vector2(90, 0), false); await wait(0.1)
-	ok("the map moves", m.mid.x < was.x - 10 and g.state == "paused")
-	m.zoom = 1.0; m.mid = Vector2(500, 0); m.queue_redraw(); await wait(0.2)
+	ok("the map moves", m.mx < was - 10 and g.state == "paused")
+	m.zoom = 1.0; m.mx = Earth.ox + 500; m.mz = Earth.oz; m._changed(); await wait(0.3)
 	for b: Array in m._boxes:
 		if b[1][0] == "Airport":
 			var at: Vector2 = (b[0] as Rect2).get_center()
@@ -90,9 +90,11 @@ func _ready() -> void:
 	ok("tapped the airport sign: guided to " + str(g.gps.get("name", "")), g.gps.get("name", "") == "Airport" and g.state == "play")
 	g.cash = 500; g._stand(Town.spots["airport"], 0.0); await wait(0.5); ok("desk button: " + pad.use_text, pad.use_text == "Book")
 	await tap("use"); await wait(0.4)
-	for b: Button in g.ui.find_children("*", "Button", true, false):
-		if b.get_child_count() > 1 and b.get_child(1) is Label and b.get_child(1).text == "Tokyo":
-			var at := b.get_global_rect().get_center(); finger(0, at, true); await wait(0.1); finger(0, at, false); await wait(0.1)
+	var find: LineEdit = g.ui.find_children("*", "LineEdit", true, false)[0]
+	find.text = "tokyo"; find.text_changed.emit("tokyo"); await wait(0.4)
+	for l: Label in g.ui.find_children("*", "Label", true, false):
+		if l.text == "Tokyo" and l.get_parent().get_parent() is Control:
+			var at := l.get_global_rect().get_center(); finger(0, at, true); await wait(0.1); finger(0, at, false); await wait(0.2); break
 	await press("Fly to Tokyo"); await wait(2.5); ok("on board, cash %d" % g.cash, g.state == "fly" and g.cash == 330)
 	await press("Look outside"); ok("outside", not g.flight.inside)
 	await press("Faster"); ok("faster", g.flight.quick > 1)

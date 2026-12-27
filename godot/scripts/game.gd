@@ -621,6 +621,7 @@ func _roam() -> void:
 
 func pause() -> void:
 	if state != "play": return
+	_save()                                  # the phone may close the game while it is away
 	state = "paused"
 	ui.pad.clear()
 	ui.pad.mode = "none"
