@@ -1255,6 +1255,7 @@ func departures(from: String) -> void:
 	var m := Look.head(money(g.cash), 26, Look.INK)
 	m.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(m)
+	if Town.spots.has("runway") and g.mission < 0 and not g.in_car: h.add_child(_tap(Look.button("Fly it yourself", "", "plane"), func() -> void: g._fly_liner()))
 	var x := Look.button("", "yellow", "close")
 	h.add_child(_tap(x, func() -> void: ui.resume.emit()))
 	var mg := MarginContainer.new()

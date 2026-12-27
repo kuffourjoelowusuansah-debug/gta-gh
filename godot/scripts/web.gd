@@ -54,6 +54,10 @@ static func song_on() -> bool: return bool(_page.playing())
 static func up() -> void:
 	if on: _page.up()
 
+## On the main menu nothing is lost by opening a newer version, if there is one.
+static func fresh() -> void:
+	if on: _page.fresh()
+
 ## The room a phone's camera and round corners need at each side.
 static func edge() -> float: return float(_page.edge())
 

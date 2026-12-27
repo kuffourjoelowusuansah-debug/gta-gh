@@ -1,6 +1,6 @@
 {
-  "name": "Open World 0.6",
-  "short_name": "Open World 0.6",
+  "name": "Open World",
+  "short_name": "Open World",
   "id": "/next/",
   "start_url": "./index.html",
   "scope": "./",

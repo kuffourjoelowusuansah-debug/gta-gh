@@ -101,10 +101,13 @@ def main():
     b['cities'] = {os.path.basename(f)[:-5]: put('files/' + os.path.basename(f)[:-5] + '.bin', open(f, 'rb').read()) for f in sorted(glob.glob(f'{GAME}/places/*.city'))}
     left = re.search(r'name="Browser".*?exclude_filter="(.*?)"', open(f'{GAME}/export_presets.cfg').read(), re.S)[1]
     b['music'] = {n: put(f'music/{n}.mp3', open(f'{GAME}/sounds/{n}.mp3', 'rb').read()) for n in re.findall(r'sounds/([\w-]+)\.mp3', left)}
-    b['id'] = '0.7.1-' + hashlib.sha256(json.dumps(b, sort_keys=True).encode()).hexdigest()[:6]
+    version = re.search(r'config/version="(.*?)"', open(f'{GAME}/project.godot').read())[1]
+    b['version'] = version
+    b['id'] = version + '-' + hashlib.sha256(json.dumps(b, sort_keys=True).encode()).hexdigest()[:6]
     for a, n in (('ui/sofia.ttf', 'sofia.ttf'), ('ui/overpass.ttf', 'overpass.ttf'), ('store/2-sydney.jpg', 'front.jpg'), ('store/icon-512.png', 'icon.png'), ('CREDITS.txt', 'credits.txt'), ('web/app.webmanifest', 'app.webmanifest')): shutil.copy(f'{GAME}/{a}', f'{OUT}/{n}')
     page = open(f'{HERE}/play.html').read().replace('/*BUILD*/{}', json.dumps(b))
     open(f'{OUT}/index.html', 'w').write(page)
+    json.dump({'id': b['id'], 'version': version}, open(f'{OUT}/build.json', 'w'))
     say('done', b['id'], sum(os.path.getsize(f) for f in glob.glob(f'{OUT}/**', recursive=True) if os.path.isfile(f)) // 1000000, 'MB in all')
 
 main()

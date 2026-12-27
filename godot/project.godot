@@ -3,6 +3,8 @@ config_version=5
 
 [application]
 
+config/version="0.7.2"
+
 config/name="Open World"
 config/description="Godot trial: one street, one driver, one car, one mission"
 run/main_scene="res://scenes/main.tscn"

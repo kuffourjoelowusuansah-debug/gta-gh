@@ -565,6 +565,7 @@ func _title() -> void:
 	ui.title(done, next_mission(), cash, who, Places.label(Town.id), sights.size())
 	_music("theme")
 	_level()
+	Web.fresh()
 
 func _give_car(d: Array) -> void:
 	if car and not _scenery.has(car) and is_instance_valid(car): car.queue_free()
@@ -2337,15 +2338,55 @@ func _nearest_car() -> Car:
 	var near := 3.6
 	for c in Car.all:
 		if c.wrecked or c == prey and c.driver or c.has_meta("locked"): continue
-		if mission >= 0 and c is Craft and c != car and not job.has("side"): continue
 		var l := c.global_transform.affine_inverse() * player.global_position
 		if absf(l.y) > 2.6: continue
 		var sz: Vector3 = c.spec["size"]
 		var d := Vector2(maxf(0, absf(l.x) - sz.x * 0.5), maxf(0, absf(l.z) - sz.z * 0.5)).length()
+		# a plane is big: its button shows from anywhere round it, under the wings too
+		if c is Craft and (c as Craft).way in ["air", "hover"]: d *= 2.2 / (9.0 if c.kind == "jetliner" else 5.0)
 		if d < near and d < 2.2 and absf(c.speed) < 7:
 			near = d
 			best = c
 	return best
+
+var _asked := -99999
+## Planes, boats and booked flights do not belong to a mission. The first press says so, the second leaves the mission.
+func _free_to_go(what: String) -> bool:
+	if mission < 0: return true
+	if Time.get_ticks_msec() - _asked > 7000:
+		_asked = Time.get_ticks_msec()
+		ui.note("You're on a mission. Press again to leave it and %s" % what)
+		return false
+	_asked = -99999
+	_run += 1
+	ui.quiet()
+	_clear_job()
+	_roam()
+	ui.show_hud(true)
+	return true
+
+## Takes the airliner that stands ready, out on the runway and pointing along it.
+func _fly_liner() -> void:
+	ui.resume.emit()
+	if busy or in_car or not is_instance_valid(extras): return
+	if police.stars > 0:
+		ui.note("Lose the police first")
+		return
+	busy = true
+	var it := _run
+	await ui.fade(true, 0.3)
+	if it != _run: return
+	var c: Craft = null
+	for q: Variant in extras.planes:
+		if is_instance_valid(q) and q.kind == "jetliner" and not q.wrecked and not q.driver: c = q
+	if c == null: c = extras._craft("jetliner", Transform3D.IDENTITY)
+	c.place(Transform3D(Basis(), Vector3(Town.spots["runway"], 0.1, -430)))
+	car = c
+	_sit()
+	_yaw = 0
+	busy = false
+	ui.fade(false, 0.4)
+	ui.note("Hold Gas, then Up when you are fast")
 
 ## `only` is "ride" for getting in and out, "thing" for everything else, or nothing for whichever is near.
 func use(only := "") -> void:
@@ -2368,7 +2409,7 @@ func use(only := "") -> void:
 		only = "" if _nearest_car() == null else only
 		var cc := _nearest_car()
 		var bb := _near_beast() if cc == null else null
-		if cc: _get_in(cc)
+		if cc and _own_way(cc): _get_in(cc)
 		elif bb and not bb.tame: _get_in(wild.saddle(bb))
 		if cc or bb and not bb.tame: return
 	if mission < 0 and player.global_position.distance_to(SHOP_AT) < 2.6 and police.stars == 0:
@@ -2376,7 +2417,7 @@ func use(only := "") -> void:
 		return
 	if _at_desk():
 		if police.stars > 0: ui.note("Lose the police first")
-		else: _departures()
+		elif _free_to_go("fly"): _departures()
 		return
 	if _at_launch():
 		if police.stars > 0: ui.note("Lose the police first")
@@ -2390,7 +2431,7 @@ func use(only := "") -> void:
 		return
 	var c := _nearest_car() if only == "" else null
 	if c:
-		_get_in(c)
+		if _own_way(c): _get_in(c)
 		return
 	var b := _near_beast()
 	if b and only != "" and not b.tame: b = null
@@ -2410,6 +2451,10 @@ func use(only := "") -> void:
 			w.greet()
 			return
 	if only == "thing": use("ride")
+
+## Whether you can take this now. A plane in the middle of a mission asks first, unless it is the mission's own.
+func _own_way(c: Car) -> bool:
+	return not c is Craft or c == car or (c as Craft).way == "beast" or job.has("side") or _free_to_go("sail" if (c as Craft).way == "water" else "fly")
 
 ## How far from the middle you stand to get in.
 static func _door_off(c: Car) -> float:
@@ -4036,13 +4081,13 @@ func _next_sight() -> Array:
 	return best
 
 func _at_desk() -> bool:
-	if mission >= 0 or in_car or not Town.spots.has("airport"): return false
+	if in_car or not Town.spots.has("airport") or mission >= 0 and _nearest_car(): return false
 	return player.global_position.distance_to(Town.spots["airport"]) < 4.2 or _at_jet()
 
 ## Beside one of the airliners outside, or on its stairs.
 func _at_jet() -> bool:
 	var p := player.global_position
-	return absf(p.x - 590) < 20 and absf(absf(p.z) - 72) < 8.5
+	return absf(p.x - 590) < 24 and absf(absf(p.z) - 72) < 19
 
 ## Between missions: rings, famous places and the way somebody asked for.
 func _free(_dt: float) -> void:

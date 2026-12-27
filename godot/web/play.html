@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Open World 0.6">
+<meta name="apple-mobile-web-app-title" content="Open World">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="app.webmanifest">
@@ -29,6 +29,7 @@ button[hidden] { display: none; }
 #bar i { display: block; height: 100%; width: 0; background: #ffc72c; }
 #bar[hidden] { display: none; }
 #more { font-size: 13px; opacity: .85; }
+#version { font-weight: 700; font-size: 14px; }
 </style>
 </head>
 <body>
@@ -40,6 +41,7 @@ button[hidden] { display: none; }
   <div id="bar"><i></i></div>
   <button id="go" hidden>Play</button>
   <p id="more"></p>
+  <p id="version"></p>
 </main>
 <script>const BUILD = /*BUILD*/{};</script>
 <script>
@@ -69,6 +71,29 @@ function lay() {
 addEventListener('resize', lay);
 lay();
 for (const n of ['gesturestart', 'contextmenu', 'dblclick']) addEventListener(n, (e) => e.preventDefault());
+
+// ---- always the newest version: asked for at every start and every return to the page, past everything the phone has saved
+$('version').textContent = 'Version ' + BUILD.version;
+let up = false, newer = '';
+async function check() {
+  try {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 8000);
+    const b = await (await fetch('build.json?' + Date.now(), { cache: 'no-store', signal: stop.signal })).json();
+    if (b.id && b.id !== BUILD.id) newer = b.id;
+  } catch { /* no net: play what is here */ }
+  if (newer && !up) swap();
+}
+function swap() {
+  if (!newer || ask.get('v') === newer) return;      // once is enough
+  note('ow.next.start', null);
+  ask.set('v', newer);
+  location.replace(location.pathname + '?' + ask);
+}
+check();
+addEventListener('pageshow', (e) => { if (e.persisted) check(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+setInterval(check, 600000);
 
 // ---- files: kept on the device, so the second time only what changed is fetched
 const kept = 'caches' in window ? caches.open('open-world-next').catch(() => null) : Promise.resolve(null);
@@ -165,6 +190,7 @@ window.OpenWorld = {
   },
   ask: (q, was) => prompt(q, was),
   up: () => note('ow.next.start', null),
+  fresh: () => { swap(); },
 };
 
 // ---- start
@@ -174,7 +200,6 @@ let simple = ask.has('simple') || !window.crossOriginIsolated || !window.SharedA
 if (!simple && !ask.has('full') && note('ow.next.start') === 'full') note('ow.next.engine', 'simple');
 if (!ask.has('full') && note('ow.next.engine') === 'simple') simple = true;
 const kind = simple ? 'simple' : 'full';
-let up = false;
 function fail(e) {
   console.error(e);
   front.style.display = '';

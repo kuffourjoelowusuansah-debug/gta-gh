@@ -222,3 +222,6 @@ func beasts() -> void:
 			b.at = g.me() + (g.frame.basis * Vector3(sin(a), 0, cos(a)) * (9 if n % 2 else 27)) ; n += 1
 			b.at.y = Town.land(b.at.x, b.at.z)
 	g._yaw = g.frame.basis.get_euler().y + PI; await secs(0.4); await shot("beasts")
+func boards() -> void:
+	g.ui.wait("Flying to Paris"); await secs(0.4); await shot("load"); g.ui.wait("")
+	g._departures(); await secs(0.4); await shot("departures")

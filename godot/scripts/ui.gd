@@ -160,6 +160,9 @@ func _make_loader() -> void:
 	_load_small = Look.say("", 14, Look.MIST, 600)
 	_load_small.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(_load_small)
+	var ver := Look.say("Version " + str(ProjectSettings.get_setting("application/config/version")), 14, Look.PAPER, 700)
+	ver.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(ver)
 	_load_road = Road.new()
 	_load_road.custom_minimum_size.y = Look.px(13)
 	v.add_child(_load_road)
