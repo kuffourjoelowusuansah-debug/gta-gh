@@ -224,4 +224,4 @@ func beasts() -> void:
 	g._yaw = g.frame.basis.get_euler().y + PI; await secs(0.4); await shot("beasts")
 func boards() -> void:
 	g.ui.wait("Flying to Paris"); await secs(0.4); await shot("load"); g.ui.wait("")
-	g._departures(); await secs(0.4); await shot("departures")
+	await secs(1); g._departures(); g.ui._black.visible = false; await secs(1.5); await shot("departures")
