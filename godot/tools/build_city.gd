@@ -591,7 +591,7 @@ func street_things() -> void:
 					if id == "rio" and (s.sea or rng.randf() < 0.4): palms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.036, 0.046)), p))
 					elif id == "cairo": palms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.03, 0.04)), p))
 					elif id != "tokyo" or s.h > 7: trees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.85, 1.25)), p))
-					post(p, 0.25, 3)
+					if id != "tokyo" or s.h > 7: post(p, 0.25, 3)
 				k += 1
 				x += 8.8
 			x = 14.0 + rng.randf() * 6
