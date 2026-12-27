@@ -7,6 +7,7 @@ extends RigidBody3D
 const KINDS := {
 	"sports": {"base": 2.8, "r": 0.385, "mass": 1350.0, "push": 2900.0, "power": 66000.0, "voice": "v8", "seat": Vector3(0, 0.215, 0.36), "size": Vector3(1.96, 1.1, 4.3), "scale": 0.95},
 	"sedan": {"base": 2.8, "r": 0.34, "mass": 1350.0, "push": 2100.0, "power": 41000.0, "voice": "four", "seat": Vector3(0.38, 0.42, 0.02), "size": Vector3(1.9, 1.35, 4.5), "scale": 0.94},
+	"vortex": {"base": 2.86, "r": 0.34, "mass": 1280.0, "push": 3300.0, "power": 82000.0, "voice": "v8", "seat": Vector3(0.38, 0.27, 0.0), "size": Vector3(2.04, 1.16, 4.6), "scale": 0.94},
 	"taxi": {"base": 2.72, "r": 0.34, "mass": 1300.0, "push": 2100.0, "power": 41000.0, "voice": "four", "seat": Vector3(0.37, 0.41, 0.02), "size": Vector3(1.86, 1.35, 4.4), "scale": 0.94},
 	"trotro": {"base": 3.28, "r": 0.38, "mass": 2100.0, "push": 2500.0, "power": 45000.0, "voice": "diesel", "seat": Vector3(0.45, 0.92, 0.95), "size": Vector3(2.08, 2.1, 5.3), "scale": 0.98},
 	"cruiser": {"base": 3.0, "r": 0.43, "mass": 1900.0, "push": 3100.0, "power": 62000.0, "voice": "diesel", "seat": Vector3(0.42, 0.66, 0.05), "size": Vector3(2.1, 1.7, 4.85), "scale": 0.96},
@@ -18,6 +19,7 @@ const KINDS := {
 const COLOURS := ["ecebe4", "8d9499", "2b3036", "7c1e22", "1d4f7a", "b9b2a0", "35594a", "101418"]
 
 static var all: Array[Car] = []
+static var eye := Vector3.ZERO     # where the camera is
 
 func _enter_tree() -> void:
 	if not all.has(self): all.append(self)
@@ -249,6 +251,13 @@ func door(side: String, open: bool, secs := 0.4) -> void:
 	Sound.at("door-open" if open else "door-close", d.global_position, -4)
 
 
+var _down := 4
+var _hung := 0.0
+var _boxed := 0.0
+var _past: Array = []
+var _look := randf()
+func wheels_down() -> bool: return _down > 0
+
 func _physics_process(dt: float) -> void:
 	_quiet -= dt
 	if rails: return
@@ -256,6 +265,16 @@ func _physics_process(dt: float) -> void:
 	var fwd := t.basis.z
 	speed = linear_velocity.dot(fwd)
 	var alive := driven or driver != null
+	_look -= dt
+	if _look < 0:                       # the ground was made anew while nobody was near, and it sank in: up again
+		_look = 0.6
+		if not Town.wild and not self is Craft:
+			var g := Town.land(global_position.x, global_position.z)
+			if g > global_position.y + 0.4 and g < global_position.y + 8 and Town.height(global_position.x, global_position.z) > global_position.y + 0.4:
+				global_position.y = g + 0.25
+				linear_velocity = Vector3.ZERO
+				sleeping = false
+				reset_physics_interpolation()
 	if not alive and sleeping:
 		return
 	var v := absf(speed)
@@ -312,6 +331,27 @@ func _physics_process(dt: float) -> void:
 			fd = -clampf(speed * 1.1, -2.2, 2.2) * mass
 		# a little above the road, so that the body leans but never topples
 		apply_force(side * fs + dir * fd, r + t.basis.y * 0.2)
+	_down = down
+	if driven:                          # boxed in on every side for a while: the others let you slip past
+		_boxed = clampf(_boxed + (dt if absf(throttle) > 0.2 and absf(speed) < 1.6 else -dt * 0.6), 0, 7)
+		if _boxed > 6:
+			_boxed = 3
+			for o in all:
+				if o != self and o.driver != null and o.global_position.distance_squared_to(global_position) < 64 and not o in _past:
+					add_collision_exception_with(o)
+					_past.append(o)
+	if _past.size():
+		for o: Variant in _past.duplicate():
+			if not is_instance_valid(o) or (o as Car).global_position.distance_squared_to(global_position) > 49:
+				if is_instance_valid(o): remove_collision_exception_with(o)
+				_past.erase(o)
+	if driven and down < 2 and absf(throttle) > 0.3 and linear_velocity.length_squared() < 0.6:      # it hangs on a rock or a wall
+		_hung += dt
+		if _hung > 0.9:
+			_hung = 0
+			var back := -global_basis.z * signf(throttle)
+			linear_velocity = Vector3(back.x, 0, back.z).normalized() * 3.5 + Vector3.UP * 4.2
+	else: _hung = 0
 	slide = lerpf(slide, slip if down > 0 and v > 3 else 0.0, 0.3)
 	apply_central_force(-linear_velocity * linear_velocity.length() * mass / 1500.0)
 	if down > 1:
@@ -332,6 +372,9 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if not driven and burning <= 0 and (driver == null and absf(speed) < 0.05 and sleeping or global_position.distance_squared_to(eye) > 14400):
+		if _hummer and _hummer.playing: _hummer.stop()      # parked or far away: nothing to see or hear
+		return
 	for w in _wheels:
 		w["turn"] = wrapf(w["turn"] + speed / float(spec["r"]) * dt * (0.0 if handbrake and not w["front"] else 1.0), -PI, PI)
 		var y := (w["hub"] as Vector3) + Vector3.UP * float(w["drop"])
@@ -440,6 +483,7 @@ func head_for(p: Vector3, want: float, dt: float) -> void:
 
 # ---------------------------------------------------------------- damage
 func damage(n: float) -> void:
+	n *= float(get_meta("tough", 1.0))
 	if wrecked: return
 	hp -= n
 	if hp < 45 and _smoke == null:

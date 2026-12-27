@@ -4,6 +4,7 @@ extends Node3D
 
 class Trip:
 	var car: Car
+	var stood := 0.0
 	var a: int
 	var b: int
 	var c: int
@@ -94,15 +95,16 @@ func keep(count: int, cam: Camera3D) -> void:
 	for t: Trip in trips.duplicate():
 		var d := Vector2(t.car.global_position.x - me.x, t.car.global_position.z - me.z).length()
 		if t.alone or t.car == game.car: continue
-		if d > 360 or d > 290 and not cam.is_position_in_frustum(t.car.global_position):
+		var unseen := d > 25 and (d > 75 or not cam.is_position_in_frustum(t.car.global_position) or not Town.clear(cam.global_position, t.car.global_position + Vector3.UP * 1.5))
+		if d > 330 or d > 230 and not cam.is_position_in_frustum(t.car.global_position) or t.stood > 18 and unseen:      # a jam that will not clear by itself
 			drop(t.car)
 			t.car.queue_free()
 	if trips.size() >= count: return
 	if _join_highway(me, cam, count): return
-	for l: Array in _legs(70, 280):
+	for l: Array in _legs(50, 215):
 		var p := Town.lane(l[0], l[1], true, true)
 		var at := Vector3(p.x, 1, p.y)
-		if at.distance_to(me) < 60 or at.distance_to(me) < 150 and cam.is_position_in_frustum(at) and Town.clear(cam.global_position, at): continue
+		if at.distance_to(me) < 48 or at.distance_to(me) < 150 and cam.is_position_in_frustum(at) and Town.clear(cam.global_position, at): continue
 		var free := true
 		for c in Car.all:
 			if Vector2(c.global_position.x, c.global_position.z).distance_to(p) < 14: free = false
@@ -225,7 +227,7 @@ func room(c: Car, reach: float, shift := 0.0) -> Array:
 			best = l.z - oz - half
 			what = o
 	for w in Folk.all:
-		if w.dead: continue
+		if w.dead or absf(w.global_position.x - c.global_position.x) > 31 or absf(w.global_position.z - c.global_position.z) > 31: continue
 		var l := inv * w.global_position
 		if l.z > 0 and absf(l.x - shift) < wide + 0.35 and l.z - half - 0.6 < best and l.z < 30:
 			best = l.z - half - 0.6
@@ -251,8 +253,12 @@ func _physics_process(dt: float) -> void:
 		if t.alone: continue
 		var near := mine != null and mine.global_position.distance_squared_to(c.global_position) < 169 or t.scared > 0 and not c.rails
 		if near and c.rails: _rail(t, false)
-		if c.driver: c.driver.visible = game.cam == null or game.cam.global_position.distance_squared_to(c.global_position) < 2500
+		var away := Car.eye.distance_squared_to(c.global_position)
+		if c.driver:
+			c.driver.visible = away < 3600
+			c.driver.anim.active = away < 1200
 		_drive(t, dt, near)
+		t.stood = t.stood + dt if t.v < 0.6 else maxf(0, t.stood - dt * 4)
 
 ## A driver who stands nose to nose with you backs off; when nothing helps, the two slip past each other.
 func _give(t: Trip, dt: float, near: bool) -> bool:
@@ -297,7 +303,7 @@ func _drive(t: Trip, dt: float, near: bool) -> void:
 			elif held.is_empty() or held[0] != t: want = minf(want, maxf(0, (left - 1.5) * 0.7))
 	else: want = minf(want, 5.2)
 	# whatever is ahead
-	if (_n + c.get_instance_id()) % 3 == 0 or t.v < 0.5:
+	if (_n + c.get_instance_id()) % (3 if t.v > 0.5 and Car.eye.distance_squared_to(c.global_position) < 6400 else 7) == 0:
 		c.set_meta("room", room(c, 26.0))
 	var r: Array = c.get_meta("room", [26.0, null])
 	want = minf(want, maxf(0, (float(r[0]) - 1.6) * 0.75))

@@ -16,6 +16,9 @@ signal camera
 signal radio
 signal lights
 signal pilot(what: String)
+signal lock
+signal mute
+signal lesson
 
 var ui: GameUi
 var mode := "none"            # none, foot, car, air, float
@@ -46,6 +49,7 @@ var kmh := 0.0
 var afloat := false
 var stereo := false           # you sit in something with a radio
 var swim := false
+var locked := false
 
 var _fingers := {}
 var _stick_at := Vector2.ZERO
@@ -77,6 +81,7 @@ func bar_width() -> float: return maxf(Look.px(8), ui.safe) + _bar().size() * Lo
 func _bar() -> Array:
 	var l := ["pause", "map", "camera"]
 	if stereo and mode in ["car", "air"]: l.append("radio")
+	if not touch: l.append_array(["mute", "lesson"])
 	return l
 
 ## Everything you can touch now, from the corners inwards.
@@ -98,6 +103,7 @@ func _plan() -> Array:
 		put.call("jump", 96, 0, 66, 66, "round", "jump", "Jump")
 		put.call("run", 172, 0, 62, 62, "round", "run", "Swim" if swim else "Run")
 		var w := 64.0 if gun == "fists" else 100.0
+		if gun not in ["fists", "bomb"]: put.call("lock", 178, 72, 54, 54, "round", "lock", "Lock")
 		put.call("swap", 0, 168, w, 48, "weapon", "fist" if gun == "fists" else gun, ammo if gun != "fists" else "")
 		if use_text != "":
 			var ww := 48.0 + Look.text(800).get_string_size(use_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 60).x / 60.0 * 16.0
@@ -121,9 +127,9 @@ func _plan() -> Array:
 			put.call("sink", x2, 0, 60, 46, "box", "down", "Down")
 			put.call("rise", x2, 54, 60, 46, "box", "up", "Up")
 		elif not beast and not afloat: put.call("hand", x2, 0, 62, 62, "round", "P", "Drift")
-		var top: Array = [["use", "exit", "Exit"]]
+		var top: Array = [["use", "exit", "Jump" if use_text == "Jump" else "Exit"]]
 		if air:
-			top.append_array([["land", "", "Land"], ["auto", "", "Auto"]])
+			top.append_array([["land", "", "Land"], ["auto", "", "Auto"], ["hold", "", "Hold"]])
 		elif not beast:
 			top.append(["lights", "lights", "Lights"] if siren == 0 else ["siren", "siren", "Siren"])
 			top.append(["horn", "horn", "Horn"])
@@ -177,7 +183,10 @@ func _input(e: InputEvent) -> void:
 				"swap": swap.emit()
 				"kick": kick.emit()
 				"jump": jump.emit()
-				"auto", "land": pilot.emit(what)
+				"auto", "land", "hold": pilot.emit(what)
+				"lock": lock.emit()
+				"mute": mute.emit()
+				"lesson": lesson.emit()
 			get_viewport().set_input_as_handled()
 		else:
 			var was: String = _fingers.get(e.index, "")
@@ -228,13 +237,13 @@ func _draw() -> void:
 		var r: Rect2 = a[1]
 		var c := r.get_center()
 		var down := v.has(n)
-		var on := n == "siren" and siren == 2 or n == "lights" and lit or n == auto and n != ""
+		var on: bool = n == "siren" and siren == 2 or n == "lights" and lit or n == auto and n != "" or n == "lock" and locked or n == "mute" and ui.settings["sound"] <= 0
 		var ink := Color.WHITE
 		var fill := DARK
 		match a[2]:
 			"square":
-				draw_style_box(Look.box(Look.PAPER if down else Color(Look.NIGHT, 0.75), 8), r)
-				_icon(n, c, r.size.y * 0.5, Look.INK if down else Color.WHITE)
+				draw_style_box(Look.box(Look.PAPER if down or on else Color(Look.NIGHT, 0.75), 8), r)
+				_icon(n, c, r.size.y * 0.5, Look.INK if down or on else Color.WHITE)
 				continue
 			"act":
 				draw_style_box(Look.box(Look.YELLOW if down else Look.PAPER, 9), r)

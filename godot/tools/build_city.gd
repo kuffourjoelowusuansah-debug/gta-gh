@@ -544,6 +544,18 @@ func quay(q: Vector2, r: Vector2) -> void:
 		x += 2.0
 	block_solid(Vector3(l, 1.1, 0.2), Transform3D(Basis(Vector3.UP, -d.angle()), (a + b) * 0.5 + Vector3.UP * 0.55))
 
+## Is there a road at this place, or the pavement beside it, other than the one the houses look at?
+func on_street(p: Vector2, own: Stretch) -> bool:
+	for k in links.size():
+		var l: Dictionary = links[k]
+		if l["open"]: continue
+		var line := line_of(l)
+		for j in line.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, line[j], line[j + 1])
+			var d := p.distance_to(q)
+			if d < float(l["h"]) + 2.2 and not (absf((line[j + 1] - line[j]).normalized().dot(own.d)) > 0.999 and absf((q - own.a).dot(left(own.d))) < 0.6 + own.h): return true
+	return false
+
 ## A row of houses along one side of a block.
 func houses(sides: Array[Stretch], i: int, deep: float) -> void:
 	var s := sides[i]
@@ -559,6 +571,36 @@ func houses(sides: Array[Stretch], i: int, deep: float) -> void:
 	if s.turn < PI - 0.05 and not t.open and not t.sea and not t.view: cut = deep * (1 + cos(s.turn)) / sin(s.turn)
 	l -= cut
 	if l < 7: return
+	# not onto another street: the longest and deepest row that leaves every road and most of its pavement free
+	var free := PackedFloat32Array()
+	var col_n := int(l / 0.5) + 1
+	for k in col_n:
+		var foot := a + s.d * (l * k / (col_n - 1))
+		var far := 0.0
+		while far <= deep:
+			if on_street(foot + left(s.d) * far, s): break
+			far += 0.5
+		free.append(minf(far - 0.5, deep) if far <= deep else deep)
+	var best := 0.0
+	var pick := [0.0, l, deep]
+	for part: float in [1.0, 0.85, 0.7, 0.55, 0.4]:
+		var dp := maxf(5.5, deep * part)
+		var from := -1
+		for k in col_n + 1:
+			var ok := k < col_n and free[k] >= dp - 0.01
+			if ok and from < 0: from = k
+			elif not ok and from >= 0:
+				var long := l * (k - 1 - from) / (col_n - 1)
+				if long >= 7 and long * dp > best:
+					best = long * dp
+					pick = [l * from / (col_n - 1), long, dp]
+				from = -1
+	if best <= 0: return
+	var whole: bool = absf(pick[0] + pick[1] - l) < 0.1
+	b = a + s.d * (pick[0] + pick[1] + (cut if whole else 0.0))
+	if not whole: cut = 0.02
+	l = pick[1]
+	deep = pick[2]
 	# x runs against the way we walk, so that +z looks at the street
 	var mine := surf
 	surf = {}

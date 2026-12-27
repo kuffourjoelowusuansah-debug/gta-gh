@@ -8,7 +8,8 @@ The whole Earth, about 37 times smaller than the real one: 7,374 towns and citie
 3. Press F5 to play.
 
 Keys: W A S D to walk and drive, Shift to run, E to get in, get out or talk, Space to drift, H for the horn, Esc to pause.
-Left mouse button to punch or fire, right button to aim, K to kick, Q to change weapon, R to reload.
+Left mouse button to punch or fire, right button to aim, K to kick, Q to change weapon, R to reload, T to lock on to someone, V to step aside.
+In a plane: W for gas, Space up, Ctrl down, V to hold the height, X to land by itself, E to jump with a parachute.
 
 ## Where things are
 | Folder | What |
@@ -32,6 +33,7 @@ Left mouse button to punch or fire, right button to aim, K to kick, Q to change 
 | `scripts/folk.gd` | people in the street, gang members and officers: what they notice and do |
 | `scripts/police.gd` | wanted stars and the chase |
 | `scripts/person.gd`, `scripts/hands.gd` | bodies, movement, falling, and hands on guns |
+| `scripts/bustle.gd` | cars at the kerb, street sellers, things to pick up and the garage |
 | `scripts/combat.gd`, `scripts/fx.gd` | guns; blood, smoke, sparks and fire |
 | `scripts/pad.gd`, `scripts/ui.gd` | touch controls and screens |
 
@@ -44,6 +46,9 @@ Run them with `godot --headless --fixed-fps 60 --path . <tool>`, except where no
 | `res://tools/touch.tscn` | presses every touch control and checks what happens (this one also clears saved progress) |
 | `res://tools/roam.tscn -- - beasts cairo` | everything outside the missions: `beasts <city>`, `sea <city>`, `air <city> <city>`, `space`, `jobs <city>`, `pages <city>`. Give a prefix instead of the first `-` for pictures |
 | `res://tools/roam.tscn -- - earth munich rosenheim` | takes a taxi to a town, then drives to the next |
+| `res://tools/pilot.tscn -- accra 1`, `street`, `keys` | flies a plane of the airport and lands it; sellers, garage, tricks |
+| `res://tools/crowd.tscn -- accra`, `cost.tscn -- accra` | how many people and cars are near, and what each script costs |
+| `res://tools/screen.tscn -- <prefix> accra street plane` | the whole screen as on a phone (not headless) |
 | `res://tools/tour.tscn -- kumasi mumbai cusco` | flies and rides from town to town, and writes down memory and speed |
 | `res://tools/keep.tscn -- kumasi 60 40`, then without a town | whether you start again where you stopped (writes saved progress) |
 | `python3 -I tools/earth/places.py`, `roads.py`, `life.py`, `borders.py`, `villages.py` | make the files in `earth/` from open map data |

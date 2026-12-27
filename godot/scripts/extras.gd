@@ -7,6 +7,9 @@ const PAD := Vector3(590, 0, -330)
 
 var game: Node
 var plane: Craft
+var planes: Array = []                 # all that stand ready to be flown
+## What stands on the apron, straight out of the doors of the hall.
+const READY := [["airplane", Vector3(588, 0.1, 140), "f2f3f0"], ["airplane", Vector3(583, 0.1, 27), "d8433a"], ["airplane", Vector3(583, 0.1, -27), "2f6fb0"], ["jetliner", Vector3(592, 0.1, 0), ""]]
 var boat: Craft
 var jetty := Transform3D.IDENTITY      # starts at the shore, +z goes out over the water
 var reach := 14.5                              # how far out the boat is tied up
@@ -19,7 +22,9 @@ func setup() -> void:
 	if Town.wild or Town.id == "open":
 		looked = true
 		return
-	if Town.spots.has("airport"): plane = _craft("airplane", Transform3D(Basis(Vector3.UP, PI / 2), PLANE))
+	if Town.spots.has("airport"):
+		for r: Array in READY: planes.append(_painted(_craft(r[0], Transform3D(Basis(Vector3.UP, PI / 2), r[1])), r[2]))
+		plane = planes[0]
 	if Town._boxed and Town.sea > -50: _find_shore()
 	elif not Town._boxed: await _search_shore()
 	if not is_inside_tree(): return
@@ -54,6 +59,13 @@ func landing() -> Vector3: return jetty * Vector3(0, 0.1, reach + 0.5)
 func mooring() -> Transform3D:
 	var p := jetty * Vector3(3.0, 0, reach)
 	return Transform3D(jetty.basis, Vector3(p.x, Town.sea if Town._boxed else level, p.z))
+
+## The plane nearest to you that nobody has taken, or nothing.
+func ready_plane() -> Craft:
+	var best: Craft = null
+	for c: Variant in planes:
+		if is_instance_valid(c) and not c.wrecked and not c.driver and (best == null or c.global_position.distance_to(game.me()) < best.global_position.distance_to(game.me())): best = c
+	return best
 
 func _craft(k: String, t: Transform3D) -> Craft:
 	var c := Craft.made(k)
@@ -140,10 +152,18 @@ func _process(dt: float) -> void:
 	_t -= dt
 	if _t > 0 or Town.wild or game.state != "play": return
 	_t = 4.0
-	if Town.spots.has("airport"): plane = _again(plane, "airplane", Transform3D(Basis(Vector3.UP, PI / 2), PLANE))
+	for i in planes.size():
+		var was: Variant = planes[i]
+		planes[i] = _again(was, READY[i][0], Transform3D(Basis(Vector3.UP, PI / 2), READY[i][1]))
+		if not is_same(was, planes[i]): _painted(planes[i], READY[i][2])
+	if planes.size(): plane = planes[0]
 	if has_jetty: boat = _again(boat, "boat", mooring())
 
-func _again(c: Craft, k: String, t: Transform3D) -> Craft:
+func _painted(c: Craft, col: String) -> Craft:
+	if col != "" and c._skin: c._skin.set_shader_parameter("paint", Color(col))
+	return c
+
+func _again(c: Variant, k: String, t: Transform3D) -> Craft:
 	if is_instance_valid(c) and not c.wrecked and (c == game.car or c.driver or c.global_position.distance_to(t.origin) < 40): return c
 	if game.me().distance_to(t.origin) < 90 or is_instance_valid(c) and (game.me() as Vector3).distance_to(c.global_position) < 90 and not c.wrecked: return c
 	if is_instance_valid(c):

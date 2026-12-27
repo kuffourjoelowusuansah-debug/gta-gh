@@ -29,6 +29,9 @@ static func _one(from: Vector3, d: Vector3, dmg: float, by: Folk, skip: Car, tra
 	var far := 90.0 if not (skip is Craft) else 340.0
 	var q := PhysicsRayQueryParameters3D.create(from, from + d * far, 1 | 2)
 	if skip: q.exclude = [skip.get_rid()]
+	if by == null:                    # your own shots go past the van you look after
+		for c: Car in Car.all:
+			if c.has_meta("tough"): q.exclude = q.exclude + [c.get_rid()]
 	var hit := Town.space.intersect_ray(q) if Town.space else {}
 	if hit: far = from.distance_to(hit["position"])
 	var got: Folk = null

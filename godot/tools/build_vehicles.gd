@@ -8,7 +8,11 @@ var tris := 0
 var check := false        # turn faces that disagree with their own normals
 
 func _initialize() -> void:
-	for k in ["sedan", "taxi", "trotro", "cruiser", "interceptor", "okada", "superbike"]: vehicle(k)
+	if OS.get_cmdline_user_args().size():
+		for k in OS.get_cmdline_user_args(): vehicle(k)
+		quit()
+		return
+	for k in ["vortex", "sedan", "taxi", "trotro", "cruiser", "interceptor", "okada", "superbike"]: vehicle(k)
 	for k in ["pistol", "smg", "shotgun", "rifle"]: gun(k)
 	quit()
 

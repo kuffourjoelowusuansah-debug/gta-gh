@@ -13,6 +13,47 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	clip_contents = true
 
+## Cars and planes point the way they go, shops are squares, sights are diamonds. Whoever is after you, and what you
+## look for, stays at the edge when it is further away.
+func _shapes(k: float) -> void:
+	var mid := Vector2(size.x * 0.5, size.y * 0.66)
+	var u := Look.u
+	var edge := Rect2(Vector2.ZERO, size).grow(-5 * u)
+	for d: Array in dots:
+		var what: String = d[2] if d.size() > 2 else "dot"
+		var p: Vector2 = mid + (d[0] - at).rotated(facing + PI) * k
+		if not edge.has_point(p):
+			if what != "dot!": continue
+			p = p.clamp(edge.position, edge.end)
+		var c: Color = d[1]
+		match what:
+			"car", "plane", "boat":
+				draw_set_transform(p, facing - float(d[3]), Vector2.ONE * u * (0.8 if what == "car" else 1.15))
+				if what == "car": draw_rect(Rect2(-1.9, -3.6, 3.8, 7.2), Color(0.1, 0.2, 0.25)); draw_rect(Rect2(-1.3, -3, 2.6, 6), c)
+				elif what == "boat": draw_colored_polygon(PackedVector2Array([Vector2(0, -5), Vector2(2.4, -1), Vector2(2, 4), Vector2(-2, 4), Vector2(-2.4, -1)]), c)
+				else:
+					draw_rect(Rect2(-0.9, -5, 1.8, 9.5), c)
+					draw_colored_polygon(PackedVector2Array([Vector2(0, -2.4), Vector2(6, 0.8), Vector2(6, 2), Vector2(0, 0.8), Vector2(-6, 2), Vector2(-6, 0.8)]), c)
+					draw_rect(Rect2(-2.4, 3.2, 4.8, 1.4), c)
+			"shop":
+				draw_set_transform(p, 0, Vector2.ONE * u)
+				draw_rect(Rect2(-3.6, -3.6, 7.2, 7.2), Color.WHITE)
+				draw_rect(Rect2(-2.7, -2.7, 5.4, 5.4), c)
+			"star":
+				draw_set_transform(p, PI / 4, Vector2.ONE * u)
+				draw_rect(Rect2(-3, -3, 6, 6), Color.WHITE)
+				draw_rect(Rect2(-2.2, -2.2, 4.4, 4.4), c)
+			_:
+				draw_set_transform(p, 0, Vector2.ONE * u)
+				draw_circle(Vector2.ZERO, 3.6, Color.WHITE)
+				draw_circle(Vector2.ZERO, 2.8, c)
+	if target != Vector2.INF:
+		var p := mid + (target - at).rotated(facing + PI) * k
+		p = p.clamp(edge.position, edge.end)
+		draw_set_transform(p, 0, Vector2.ONE * u)
+		draw_circle(Vector2.ZERO, 4.6, Color.WHITE)
+		draw_circle(Vector2.ZERO, 3.2, Look.CORAL)
+
 var _cut := {}
 var _cut_at := Vector2.INF
 var _cut_of := ""
@@ -43,12 +84,7 @@ func _draw() -> void:
 		draw_rect(Rect2(534, -46, 28, 92), Color("f5c518"))
 	if route.size() > 1:
 		draw_polyline(route, Look.YELLOW, 6)
-	for d: Array in dots:
-		draw_circle(d[0], 6.5, Color.WHITE)
-		draw_circle(d[0], 5, d[1])
-	if target != Vector2.INF:
-		draw_circle(target, 8, Color.WHITE)
-		draw_circle(target, 5.5, Look.CORAL)
+	_shapes(k)
 	draw_set_transform(Vector2(size.x * 0.5, size.y * 0.66), 0, Vector2.ONE * Look.u * 0.55)
 	draw_colored_polygon(PackedVector2Array([Vector2(0, -14), Vector2(10, 11), Vector2(0, 5), Vector2(-10, 11)]), Look.INK)
 	draw_polyline(PackedVector2Array([Vector2(0, -14), Vector2(10, 11), Vector2(0, 5), Vector2(-10, 11), Vector2(0, -14)]), Color.WHITE, 2.4, true)

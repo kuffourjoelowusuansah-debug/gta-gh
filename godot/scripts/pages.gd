@@ -7,11 +7,11 @@ const HEROES := {
 	"kwame": {"name": "Kwame \"Turbo\" Mensah", "alias": "Turbo", "role": "Osu Street Racer", "home": "Osu Oxford St, Accra", "bio": "Former Cantonments midnight circuit champion running pink-slip sprints between Independence Square and the Adomi Bridge.", "speed": 1.15, "strength": 1.0, "armour": 50},
 	"abena": {"name": "Abena \"Gold\" Boateng", "alias": "Gold", "role": "Kumasi Trade Mogul", "home": "Adum, Kumasi", "bio": "Ashanti gold and wholesale market queenpin uniting trotro fleets from Kejetia market to the Tema container yards.", "speed": 1.05, "strength": 1.0, "armour": 60}}
 const WEAPONS := [["fists", "Fists"], ["pistol", "9mm Tactical Pistol"], ["smg", "Vector Micro SMG"], ["shotgun", "Breacher Shotgun"], ["rifle", "Apex Carbine Rifle"], ["bomb", "C4 bomb"]]
-const FLEET := [["sports", "Phantom V8 Roadster", "e11d48"], ["interceptor", "Police Interceptor", "1e3a8a"], ["cruiser", "Ranger 4x4 SUV", "059669"], ["sedan", "City Sedan", "8d9499"], ["taxi", "Taxi", "e8b21c"], ["trotro", "Minibus", "ecebe4"], ["superbike", "Superbike", "1f5fa8"], ["okada", "Okada motorbike", "a51f1f"], ["boat", "Speedboat", "f5f8f4"], ["airplane", "Light plane", "f5f8f4"], ["rover", "Moon rover", "c9cdd0"], ["ufo", "Flying saucer", "86e6ae"]]
+const FLEET := [["sports", "Phantom V8 Roadster", "e11d48"], ["interceptor", "Police Interceptor", "1e3a8a"], ["cruiser", "Ranger 4x4 SUV", "059669"], ["vortex", "Vortex GT supercar", "c0182a"], ["sedan", "City Sedan", "8d9499"], ["taxi", "Taxi", "e8b21c"], ["trotro", "Minibus", "ecebe4"], ["superbike", "Superbike", "1f5fa8"], ["okada", "Okada motorbike", "a51f1f"], ["boat", "Speedboat", "f5f8f4"], ["airplane", "Light plane", "f5f8f4"], ["rover", "Moon rover", "c9cdd0"], ["ufo", "Flying saucer", "86e6ae"]]
 const PAINTS := ["f59e0b", "10b981", "e11d48", "06b6d4", "ffffff", "8b5cf6"]
 const LESSONS := [["patrol", "Patrol & Combat", "Move, run, change weapon and win a street fight."], ["driving", "Pursuit Driving", "Take a car, steer, drift round corners and use a police siren."], ["heist", "Buildings & Heists", "Go inside to eat or rest, or crack a bank vault."]]
 const KEYS := [["Keyboard", [["Move or drive", "W A S D"], ["Run", "Shift"], ["Jump, or drift", "Space"], ["Shoot or punch", "Click"], ["Aim", "Right click"], ["Kick", "K"], ["Change weapon", "1 to 6, or wheel"], ["Get in or out", "F"], ["Use, talk, enter", "E"]]],
-	["More keys", [["Map", "M"], ["Camera", "C"], ["Horn or siren", "H"], ["Lights", "L"], ["Radio station", "N"], ["Reload", "R"], ["Fly up", "Space"], ["Fly down", "Ctrl"], ["Pause", "Esc"]]],
+	["More keys", [["Map", "M"], ["Camera", "C"], ["Horn or siren", "H"], ["Lights", "L"], ["Radio station", "N"], ["Reload", "R"], ["Lock on to someone", "T"], ["Step aside", "V"], ["Change the time of day", "Z"], ["Fly up", "Space"], ["Fly down", "Ctrl"], ["Hold height", "V"], ["Land the plane", "X"], ["Pause", "Esc"]]],
 	["Controller", [["Move or steer", "Left stick"], ["Look", "Right stick"], ["Fire", "RT, or X in a car"], ["Aim", "LT"], ["Gas and brake", "RT and LT"], ["Jump, drift, fly up", "A"], ["Kick, horn, fly down", "B"], ["Use, get in or out", "Y"], ["Change weapon", "LB, RB"], ["Camera and map", "Right stick click, Back"], ["Pause", "Start"]]]]
 
 var ui: GameUi
@@ -788,7 +788,7 @@ func _settings(body: Control) -> void:
 			_one(v, "Station", "", _choice("station", l))
 		"game":
 			_one(v, "Play without internet", "Everything is on your device. You never need a connection.", null, true)
-			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "0.6.1"), null, true)
+			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "0.7.0"), null, true)
 			_one(v, "Credits", "Who made the models, sounds, music and maps", _tap(Look.button("Read"), credits), true)
 			_one(v, "Start over", "Erases missions, medals, cash and weapons. Settings stay.", _tap(Look.button("Erase my progress"), func() -> void:
 				confirm("Erase your progress?", "All missions, medals, cash and weapons are gone for good.", "Erase", "Keep them", func() -> void: ui.erase.emit())), true)

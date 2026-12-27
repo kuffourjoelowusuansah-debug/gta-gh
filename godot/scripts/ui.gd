@@ -192,6 +192,21 @@ func wait(t: String) -> void:
 		_black.modulate.a = 1
 
 # ------------------------------------------------------------ while playing
+var _where: PanelContainer
+var _where_time: Label
+var _where_name: Label
+var _swim_sign: Control
+
+func place(name: String, time: String, swim: bool) -> void:
+	if _where_name.text != name or _where_time.text != time or _swim_sign.visible != swim:
+		_where_name.text = name
+		_where_time.text = time
+		_swim_sign.visible = swim
+		_where.reset_size()
+
+## What is on the screen just now, to say two things at once.
+func said() -> String: return _note.text + "  " if _note_left > 2.55 else ""
+
 func _make_hud() -> void:
 	_hud = Control.new()
 	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -222,6 +237,22 @@ func _make_hud() -> void:
 	_hp_n = Look.say("150", 10, Look.PAPER, 800)
 	_hp_n.position = Vector2(Look.px(5), -Look.px(0.5))
 	_hp.add_child(_hp_n)
+
+	# where you are and what time it is, next to the map
+	_where = Look.plate(8, 4, Color(Look.NIGHT, 0.66), 8)
+	_where.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_where)
+	var wv := Look.col(-2)
+	_where.add_child(wv)
+	_where_time = _shadowed(20)
+	_where_name = _shadowed(13.5, Look.PAPER)
+	_where_name.add_theme_font_override("font", Look.text(700))
+	_where_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_where_name.max_lines_visible = 2
+	_swim_sign = Look.plate(9, 2, Look.SPACE, 6)
+	_swim_sign.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_swim_sign.add_child(Look.say("Swimming", 13, Look.PAPER, 800))
+	for c: Control in [_where_time, _where_name, _swim_sign]: wv.add_child(c)
 
 	_sign = Look.Sign.new(Look.GREEN, 7, 4)
 	_hud.add_child(_sign)
@@ -312,6 +343,8 @@ func _make_hud() -> void:
 	_hud.add_child(_note)
 	_note.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_note.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_note.offset_left = 0
+	_note.offset_right = 0
 	_note.offset_top = Look.px(96)
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_cross = CrossHair.new()
@@ -420,6 +453,9 @@ func _lay() -> void:
 	for b: Look.Bar in [_hp, _ar]: b.custom_minimum_size.y = Look.px(13 if t else 17)
 	_hp_n.add_theme_font_size_override("font_size", Look.px(10 if t else 13))
 	_arrow.big = 24 if t else 42
+	_where_name.custom_minimum_size.x = Look.px(116 if t else 330)
+	_where_time.add_theme_font_size_override("font_size", Look.px(20 if t else 28))
+	_where_name.add_theme_font_size_override("font_size", Look.px(12.5 if t else 16))
 	_sign_text.add_theme_font_size_override("font_size", Look.px(19 if t else 30))
 	_sign_dist.add_theme_font_size_override("font_size", Look.px(11.5 if t else 15.5))
 	_cash.add_theme_font_size_override("font_size", Look.px(27 if t else 42))
@@ -433,6 +469,8 @@ func _lay() -> void:
 		_frame.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		_frame.position = Vector2(l, top)
 		_sign.position = Vector2(l + Look.px(118), top)
+		_where.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		_where.position = Vector2(l, top + Look.px(124))
 		_talk.position = Vector2(l + Look.px(121), top + Look.px(56))
 		_speed.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 		_speed.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -444,6 +482,11 @@ func _lay() -> void:
 		_frame.offset_bottom = -Look.px(20)
 		_frame.offset_top = -Look.px(20)
 		_sign.position = Vector2(l, top)
+		_where.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_where.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_where.offset_left = l
+		_where.offset_bottom = -Look.px(226)
+		_where.offset_top = _where.offset_bottom
 		_talk.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		_talk.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		_talk.grow_vertical = Control.GROW_DIRECTION_BEGIN

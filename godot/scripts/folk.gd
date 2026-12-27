@@ -195,12 +195,48 @@ func begin_to(d: String, secs := 0.0) -> void:
 
 
 # ---------------------------------------------------------------- every frame
+## Who stands where, by squares of 3 m, and which cars are near, by squares of 24 m: so that nobody has to look at everybody.
+static var _sorted := -1
+static var _cells := {}
+static var _wheels := {}
+static func _sort() -> void:
+	var f := Engine.get_process_frames()
+	if f == _sorted: return
+	if f % 3 == 0 or f - _sorted > 3:
+		_wheels.clear()
+		for c in Car.all:
+			var k := Vector2i(floori(c.global_position.x / 24.0), floori(c.global_position.z / 24.0))
+			for x in [-1, 0, 1]:
+				for z in [-1, 0, 1]: _wheels.get_or_add(k + Vector2i(x, z), []).append(c)
+	_sorted = f
+	_cells.clear()
+	for w in all:
+		if not w.dead: _cells.get_or_add(Vector2i(floori(w.global_position.x / 3.0), floori(w.global_position.z / 3.0)), []).append(w)
+
+var _owed := 0.0
+var _beat := randi() % 64
+var _calmly := false
+
 func _process(dt: float) -> void:
+	_sort()
 	var cam: Camera3D = game.cam
 	var far := cam.global_position.distance_to(global_position) if cam else 0.0
+	# far away and at ease: moves in fewer, longer steps, which nobody can see from there
+	var easy := far > 34 and not dead and not angry and not body.limp and doing in ["walk", "talk", "stay"] and role in ["civ", "cop"]
+	if easy != _calmly:
+		_calmly = easy
+		body.anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if easy else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		body.hands.active = not easy
+	if easy:
+		_owed += dt
+		_beat += 1
+		if _beat % (2 if far < 60 else (4 if far < 100 else 8)): return
+		dt = _owed
+		_owed = 0
+		if far < 110: body.anim.advance(dt)
 	_tick += 1
 	body.visible = far < 140
-	if body.anim.active != (far < 90): body.anim.active = far < 90
+	if body.anim.active != (far < 110): body.anim.active = far < 110
 	if dead:
 		_t += dt
 		if _t > 2.6 and body._sim:
@@ -279,8 +315,8 @@ func _walk(dt: float, far: float) -> void:
 		var m := game.me() as Vector3
 		body.hands.look = m + Vector3.UP * 1.5 if m.distance_to(global_position) < 4.5 and nerve > 0.4 else Vector3.INF
 		if far < 60 and _rest < 20 and role == "civ":          # stop for a word with somebody
-			for w in all:
-				if w != self and w.role == "civ" and w.doing == "walk" and w._rest < 20 and w.global_position.distance_to(global_position) < 1.5:
+			for w: Folk in _cells.get(Vector2i(floori(global_position.x / 3.0), floori(global_position.z / 3.0)), []):
+				if is_instance_valid(w) and w != self and w.role == "civ" and w.doing == "walk" and w._rest < 20 and w.global_position.distance_to(global_position) < 1.5:
 					var s := randf_range(6, 14)
 					for p: Array in [[self, w], [w, self]]:
 						p[0]._rest = randf_range(35, 70)
@@ -336,9 +372,9 @@ func _go(d: Vector3, s: float, dt: float, walls: bool, turn := true) -> void:
 			d = al.normalized() if al.length() > 0.35 else (_block.cross(Vector3.UP) * (1.0 if randf() > 0.5 else -1.0) + _block * 0.25).normalized()
 			_aside = d
 			_dodge = 0.45
-	for w in all:
-		if w != self and not w.dead:
-			var o := global_position - w.global_position
+	for w: Variant in _cells.get(Vector2i(floori(global_position.x / 3.0), floori(global_position.z / 3.0)), []):
+		if is_instance_valid(w) and w != self and not w.dead:
+			var o: Vector3 = global_position - w.global_position
 			if absf(o.x) < 0.6 and absf(o.z) < 0.6 and o.length() < 0.55 and o.length() > 0.01: d = (d + o.normalized() * 0.8).normalized()
 	if turn: _face(d, dt, 8)
 	global_position += d * s * dt
@@ -350,7 +386,9 @@ func _go(d: Vector3, s: float, dt: float, walls: bool, turn := true) -> void:
 
 ## Keeps out of cars, jumps away from fast ones and is knocked down by those that hit.
 func _cars(dt: float) -> void:
-	for c in Car.all:
+	for e: Variant in _wheels.get(Vector2i(floori(global_position.x / 24.0), floori(global_position.z / 24.0)), []):
+		if not is_instance_valid(e): continue
+		var c := e as Car
 		var to := global_position - c.global_position
 		if absf(to.x) > 24 or absf(to.z) > 24: continue
 		var v := c.linear_velocity if not c.rails else c.global_basis.z * c.speed

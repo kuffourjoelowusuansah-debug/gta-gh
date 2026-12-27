@@ -5,6 +5,7 @@ extends Car
 
 const MORE := {
 	"airplane": {"way": "air", "size": Vector3(10.6, 2.6, 7.4), "seat": Vector3(0.3, 1.02, 0.42), "mass": 1100.0, "scale": 0.97, "model": 1.12, "voice": "prop", "name": "Light plane"},
+	"jetliner": {"way": "air", "size": Vector3(4.4, 6.0, 35.0), "seat": Vector3(0.6, 3.3, 14.4), "mass": 40000.0, "scale": 0.97, "model": 1.0, "voice": "jet", "name": "Airliner", "slow": 27.0, "off": 38.0, "fast": 105.0, "cruise": 78.0, "turn": 0.62, "top": 1400.0},
 	"ufo": {"way": "hover", "size": Vector3(5.9, 2.4, 5.9), "seat": Vector3(0, 0.93, 0.0), "mass": 1500.0, "scale": 0.92, "model": 1.0, "voice": "electric", "name": "Saucer"},
 	"boat": {"way": "water", "size": Vector3(2.3, 1.3, 5.9), "seat": Vector3(0.0, 0.62, -0.2), "mass": 1100.0, "scale": 1.0, "model": 1.15, "voice": "outboard", "name": "Speedboat"},
 	"ship": {"way": "water", "size": Vector3(6.2, 5.0, 19.0), "seat": Vector3(0, 4.6, 3.4), "mass": 60000.0, "scale": 1.0, "model": 1.85, "voice": "diesel", "name": "Ship"},
@@ -48,6 +49,12 @@ static func made(k: String) -> Craft:
 		mi.extra_cull_margin = 1
 		m.add_child(mi)
 	else:
+		if k == "jetliner":
+			var j: MeshInstance3D = load("res://air/jet.scn").instantiate()
+			j.name = "Craft"
+			m.add_child(j)
+			c.add_child(m)
+			return c
 		var s: Node3D = load("res://vehicles/%s.scn" % k).instantiate()
 		s.name = "Craft"
 		s.scale = Vector3.ONE * float(c.spec["model"])
@@ -78,7 +85,8 @@ func _ready() -> void:
 	physics_material_override = pm
 	var z: Vector3 = spec["size"]
 	var shapes: Array = [[z * Vector3(1, 0.7, 1), Vector3(0, z.y * 0.62, 0)]]
-	if way == "air": shapes = [[Vector3(1.1, 1.2, z.z * 0.9), Vector3(0, 1.45, 0)], [Vector3(z.x, 0.25, 1.4), Vector3(0, 2.35, 0.4)]]
+	if kind == "jetliner": shapes = [[Vector3(4.0, 3.6, 31), Vector3(0, 4.1, 0.5)], [Vector3(33, 0.6, 5.5), Vector3(0, 3.2, -1)], [Vector3(1.2, 6, 5), Vector3(0, 9, -15)]]
+	elif way == "air": shapes = [[Vector3(1.1, 1.2, z.z * 0.9), Vector3(0, 1.45, 0)], [Vector3(z.x, 0.25, 1.4), Vector3(0, 2.35, 0.4)]]
 	elif way == "beast": shapes = [[z * Vector3(1, 0.5, 0.9), Vector3(0, z.y * 0.72, 0)]]
 	for e: Array in shapes:
 		var cs := CollisionShape3D.new()
@@ -149,9 +157,14 @@ func _lie(b: Basis, dt: float, quick := 9.0) -> void:
 	angular_velocity = d.get_axis() * a * quick if absf(a) > 0.0005 else Vector3.ZERO
 
 func _air(dt: float, used: bool) -> void:
+	var slow: float = spec.get("slow", 15.0)            # as slow as it can fly, take-off speed, top speed
+	var off: float = spec.get("off", 24.0)
+	var fast: float = spec.get("fast", 62.0)
+	var agile: float = spec.get("turn", 1.0)
 	var low := below()
 	_low = low
 	if not used:
+		if low < 0.6 and linear_velocity.y < -13: damage(300)         # it fell out of the sky
 		throttle = 0
 		steer = 0
 		lift = 0
@@ -162,25 +175,26 @@ func _air(dt: float, used: bool) -> void:
 		_lie(Basis(Vector3.UP, heading), dt, 4)
 		return
 	if not flying:
-		air_speed = move_toward(air_speed, 40.0 if throttle > 0 else 0.0, (6.4 if throttle > 0 else (13.0 if throttle < 0 or handbrake else 2.0)) * absf(throttle if throttle != 0 else 1.0) * dt)
+		air_speed = move_toward(air_speed, (off + 14.0) if throttle > 0 else 0.0, (6.4 if throttle > 0 else (13.0 if throttle < 0 or handbrake else 2.0)) * absf(throttle if throttle != 0 else 1.0) * dt)
 		if throttle < 0 and air_speed < 0.4: air_speed = 0
 		heading -= steer * clampf(air_speed / 5.0, 0, 1) * 1.1 / (1.0 + air_speed * 0.035) * dt * sensitivity
-		pitch = lerpf(pitch, 0.13 if air_speed > 21 and lift > 0.1 else 0.0, 1 - exp(-3 * dt))
+		pitch = lerpf(pitch, 0.13 if air_speed > off - 3 and lift > 0.1 else 0.0, 1 - exp(-3 * dt))
 		bank = lerpf(bank, 0.0, 1 - exp(-6 * dt))
 		linear_velocity = Basis(Vector3.UP, heading).z * air_speed + Vector3.UP * clampf(-low * 9, -5, 5)
-		if air_speed > 24 and lift > 0.1 or air_speed > 38 or low > 1.6 and air_speed > 15:
+		if air_speed > off and lift > 0.1 or air_speed > off + 11 or low > 1.6 and air_speed > slow:
 			flying = true
 			pitch = maxf(pitch, 0.06)
 	else:
-		air_speed = clampf(air_speed + (throttle * (9.0 if throttle < 0 else 7.0) - sin(pitch) * 5.0) * dt, 15.0, 62.0)
-		if throttle == 0 and air_speed < 32: air_speed += 3 * dt * float(low > 14)
+		air_speed = clampf(air_speed + (throttle * (9.0 if throttle < 0 else 7.0) - sin(pitch) * 5.0) * dt, slow, fast)
+		if throttle == 0 and air_speed < off + 8: air_speed += 3 * dt * float(low > 14)
 		var up := lift * 0.62 if lift > 0 else lift * 0.55
 		if lift == 0 and low < 9: up = -0.045 if low > 2.4 else 0.02      # near the runway it lands itself
 		pitch = lerpf(pitch, up, 1 - exp(-2.6 * dt))
+		if kind == "jetliner": pitch = minf(pitch, 0.1 + low * 0.05)            # the tail is a long way back
 		bank = lerpf(bank, steer * 0.95, 1 - exp(-4.5 * dt))
 		if low < 3: bank = clampf(bank, -0.12, 0.12)
-		heading -= bank * (0.95 + 12.0 / air_speed) * dt * sensitivity
-		var sink := clampf((23.0 - air_speed) * 0.7, 0, 9)
+		heading -= bank * agile * (0.95 + 12.0 / air_speed) * dt * sensitivity
+		var sink := clampf((off - 1.0 - air_speed) * 0.7, 0, 9)
 		var vy := sin(pitch) * air_speed - sink
 		if low < 12 and vy < -2.4 - low * 0.8 and lift > -0.5: vy = -2.4 - low * 0.8
 		if low < 2.0 and lift <= 0.05: vy = maxf(vy, -1.8)
@@ -193,7 +207,7 @@ func _air(dt: float, used: bool) -> void:
 			elif Town.land(global_position.x, global_position.z) < Town.water(global_position.x, global_position.z): damage(100)
 			flying = false
 			Sound.at("skid", global_position, -14, 1.3)
-		var top := maxf(640, global_position.y - low + 420) if low < 420 else 640.0
+		var top := maxf(spec.get("top", 640.0), global_position.y - low + 420) if low < 420 else float(spec.get("top", 640.0))
 		if global_position.y > top: linear_velocity.y = minf(linear_velocity.y, (top + 40 - global_position.y) * 0.2)
 	_lie(Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, bank), dt)
 
@@ -287,13 +301,16 @@ func _process(dt: float) -> void:
 		_spin = lerpf(_spin, (26.0 if way == "air" else 40.0) if driven or driver else 0.0, 1 - exp(-0.8 * dt))
 		_prop.rotate_object_local(Vector3.BACK, _spin * dt)
 	if _wheels.is_empty() and way == "air" and has_node("Model/Craft/WheelFrontL"): pass
+	if kind == "jetliner":
+		var gear: Node3D = $Model/Craft/Gear
+		gear.visible = not flying or _low < 45
 	_sing()
 
 func _sing() -> void:
 	var cam := get_viewport().get_camera_3d()
 	var on := not wrecked and (driven or driver != null and cam != null and cam.global_position.distance_squared_to(global_position) < 40000)
 	if on and _voice_on.is_empty():
-		for i in (1 if way == "hover" else 3):
+		for i in (1 if way == "hover" or spec["voice"] == "jet" else 3):
 			var a := AudioStreamPlayer3D.new()
 			var st: AudioStreamMP3 = load("res://sounds/engine-%s-%d.mp3" % [spec["voice"], i + 1]).duplicate()
 			st.loop = true
