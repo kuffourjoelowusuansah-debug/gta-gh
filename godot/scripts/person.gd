@@ -7,6 +7,7 @@ static var _info: Dictionary = {}
 var id := ""
 var body: MeshInstance3D
 var afar: MeshInstance3D
+var shade: MeshInstance3D
 const FINE := 30.0
 var anim: AnimationPlayer
 var skeleton: Skeleton3D
@@ -96,6 +97,16 @@ static func make(person_id: String, skin: Color, hair: Color, top: Color, bottom
 		p.body.add_sibling(p.afar)
 		p.afar.transform = p.body.transform
 		p.afar.skeleton = p.body.skeleton
+		# close by, the lighter body throws the shadow of the finer one: the outline is the same
+		p.shade = p.afar.duplicate()
+		p.shade.name = "Shade"
+		p.shade.visibility_range_begin = 0
+		p.shade.visibility_range_end = FINE
+		p.shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		p.body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.body.add_sibling(p.shade)
+		p.shade.transform = p.body.transform
+		p.shade.skeleton = p.body.skeleton
 	p.play("idle", 0.0)
 	p.anim.seek(randf())
 	return p

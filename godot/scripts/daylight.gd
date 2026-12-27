@@ -358,14 +358,14 @@ func _light() -> void:
 		sun.light_energy = float(w[3]) * smoothstep(0.0, 0.3, high) * clear
 	var shade := Color(w[4]).lerp(Color("4d5f8c"), night)
 	env.ambient_light_color = shade.lerp(Color("8f989e") * (1.0 - night * 0.45), grey * 0.6)
-	env.ambient_light_energy = lerpf(0.8, 1.0, night) * (1.0 - 0.2 * grey * (1.0 - night))
+	env.ambient_light_energy = lerpf(1.6, 1.15, night) * (1.0 - 0.2 * grey * (1.0 - night))
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.12, night)
 	var far := Color(w[0]).lerp(Color("c98d68"), dusk * 0.7).lerp(Color("0e131f"), night)
 	far = far.lerp(Color("848c92").lerp(Color("0c0f15"), night), grey * 0.85)
 	env.fog_light_color = far
 	(haze.material_override as StandardMaterial3D).albedo_color = far
 	env.adjustment_saturation = lerpf(float(w[5]), 0.86, grey)
-	env.tonemap_exposure = lerpf(1.25, 1.45, night)
+	env.tonemap_exposure = lerpf(1.35, 1.5, night)
 	if inside:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		env.ambient_light_color = Color("fff1df")
@@ -378,7 +378,9 @@ func _light() -> void:
 	sky_mat.set_shader_parameter("grey", grey)
 	sky_mat.set_shader_parameter("sun", to_sun)
 	sky_mat.set_shader_parameter("moon", to_moon)
-	RenderingServer.global_shader_parameter_set("night", clampf(night + grey * 0.12 * (1.0 - night), 0, 1))
+	var dim := clampf(night + grey * 0.12 * (1.0 - night), 0, 1)
+	RenderingServer.global_shader_parameter_set("night", dim)
+	if is_inside_tree(): Glow.after_dark(dim >= 0.05, get_tree())
 	RenderingServer.global_shader_parameter_set("wet", grey if weather != "clear" or grey > 0.3 else 0.0)
 
 func _weather(dt: float, c: Camera3D) -> void:

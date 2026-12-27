@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 
-config/version="0.7.2"
+config/version="3.0.0"
 
 config/name="Open World"
 config/description="Godot trial: one street, one driver, one car, one mission"

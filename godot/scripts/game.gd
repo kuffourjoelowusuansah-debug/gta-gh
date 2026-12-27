@@ -60,8 +60,8 @@ var dents := 0
 var bot := false             # a test script is playing
 
 var hp := 100.0
-var armour := 0.0
-var cash := 100
+var armour := 50.0
+var cash := 4500
 var joy: Joy
 var guns := {}               # gun: bullets left in all
 var clip := {}               # gun: bullets in it now
@@ -695,7 +695,7 @@ func begin(m := 0, from := 0) -> void:
 	if st.get("with", false): _set_passenger(true)
 	if in_car: _yaw = car.rotation.y
 	_people()
-	take("fists")
+	take("pistol" if not bot and int(guns.get("pistol", 0)) > 0 and not Town.wild else "fists")
 	for k in range(from, -1, -1):
 		if job["steps"][k].has("hour") or job["steps"][k].has("weather"):
 			_day_to(job["steps"][k])
@@ -2917,7 +2917,7 @@ func punch(what := "") -> void:
 	var d := foe.global_position - player.global_position
 	if d.length() > 1.75: return
 	var hard := what in ["hook", "kick"]
-	foe.hurt({"jab": 13.0, "cross": 17.0, "hook": 24.0, "kick": 26.0}[what], d.normalized() * (4.2 if hard and randf() < 0.6 else 1.0), foe.global_position + Vector3.UP * (1.4 if what != "kick" else 1.0), true, true)
+	foe.hurt({"jab": 17.0, "cross": 22.0, "hook": 30.0, "kick": 34.0}[what], d.normalized() * (4.2 if hard and randf() < 0.6 else 1.0), foe.global_position + Vector3.UP * (1.4 if what != "kick" else 1.0), true, true)
 	Folk.alarm(foe.global_position, 14, 1)
 	_shake = 0.05
 
@@ -4831,7 +4831,7 @@ func _nearest_city() -> void:
 
 func _erase() -> void:
 	done.clear(); times.clear(); sights.clear(); cards.clear()
-	cash = 100; armour = 0; rep = 0; takedowns = 0; jobs = 0; pet = ""; paint = ""
+	cash = 4500; armour = 50; rep = 0; takedowns = 0; jobs = 0; pet = ""; paint = ""
 	guns = Combat.START.duplicate()
 	clip.clear()
 	_last = []

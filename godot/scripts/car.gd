@@ -159,12 +159,16 @@ func lamps(on: bool) -> void:
 	if _skin: _skin.set_shader_parameter("lamps", 1.0 if on else 0.0)
 
 func _ready() -> void:
+	var sh := get_node_or_null("Model/Shade") as MeshInstance3D
+	if sh: sh.visibility_range_end = 135            # the sun's shadows end there
 	if not (self as Object) is Craft:
 		_beam = MeshInstance3D.new()
 		_beam.mesh = Glow.beam()
 		_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_beam.position = Vector3(0, 0.0, (spec["size"] as Vector3).z * 0.5 + 8.6)
 		_beam.visibility_range_end = 190
+		_beam.add_to_group("after_dark")
+		_beam.visible = Glow.dark
 		add_child(_beam)
 	base = spec["base"]
 	bike = spec.get("bike", false)

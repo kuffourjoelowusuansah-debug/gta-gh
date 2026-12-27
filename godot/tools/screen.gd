@@ -225,3 +225,17 @@ func beasts() -> void:
 func boards() -> void:
 	g.ui.wait("Flying to Paris"); await secs(0.4); await shot("load"); g.ui.wait("")
 	await secs(1); g._departures(); g.ui._black.visible = false; await secs(1.5); await shot("departures")
+
+## The street after dark, and the people in it from close by.
+func night() -> void:
+	g._day.hour = 21.5; await secs(2); await shot("night"); g._day.hour = 16.0; await secs(1.5)
+func faces() -> void:
+	g._yaw = g.player.rotation.y; g._pitch = -0.08; await secs(0.5)
+	var c := Camera3D.new(); c.fov = 40; add_child(c); g.ui.visible = false; g.set_process(false)
+	var p: Vector3 = g.player.global_position; var f: Vector3 = g.player.global_basis.z
+	c.make_current(); c.look_at_from_position(p + f * 2.6 + Vector3(0.6, 1.5, 0), p + Vector3.UP * 1.1); await secs(0.3); await shot("faces")
+	g.set_process(true); g.ui.visible = true; c.queue_free()
+func paused() -> void:
+	g._give_car(["sports", g.frame * Vector3(-1.9, 0, -3), g.frame.basis.get_euler().y]); g._leave(); g._sit(); await secs(1.2); await shot("drive")
+	g.pause(); await secs(0.6); await shot("paused"); get_tree().paused = false
+

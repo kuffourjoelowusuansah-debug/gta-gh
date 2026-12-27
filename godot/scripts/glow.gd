@@ -4,6 +4,13 @@ class_name Glow
 static var _pool: Mesh
 static var _beam: Mesh
 static var _panes := {}
+static var dark := false
+
+## Pools of light and headlight beams are not even sent to the graphics chip by day.
+static func after_dark(on: bool, tree: SceneTree) -> void:
+	if on == dark: return
+	dark = on
+	for n in tree.get_nodes_in_group("after_dark"): n.visible = on
 
 static func pane(metal: float) -> ShaderMaterial:
 	if not _panes.has(metal):

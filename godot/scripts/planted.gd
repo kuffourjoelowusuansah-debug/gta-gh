@@ -13,6 +13,8 @@ func _ready() -> void:
 		p.mesh = Glow.pool()
 		p.spots = spots
 		p.far = 230
+		p.add_to_group("after_dark")
+		p.visible = Glow.dark
 		add_child.call_deferred(p)
 	# far trees go to the graphics chip by the hectare: the small groups show only where the fine ones begin
 	var wide := {}

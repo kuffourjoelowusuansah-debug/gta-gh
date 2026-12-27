@@ -3,10 +3,10 @@ class_name Combat
 
 const GUNS := {
 	"fists": {"name": "Fists", "gap": 0.0, "dmg": 0.0, "clip": 0},
-	"pistol": {"name": "Pistol", "gap": 0.26, "dmg": 27.0, "clip": 15, "spread": 0.010, "auto": false, "kick": 1.0, "reload": 1.2, "ready": "ready-pistol", "price": 0, "ammo": 40},
-	"smg": {"name": "SMG", "gap": 0.082, "dmg": 16.0, "clip": 30, "spread": 0.024, "auto": true, "kick": 0.6, "reload": 1.6, "ready": "ready-rifle", "price": 600, "ammo": 80},
-	"shotgun": {"name": "Shotgun", "gap": 0.85, "dmg": 15.0, "clip": 7, "spread": 0.055, "auto": false, "kick": 2.2, "reload": 2.2, "pellets": 8, "ready": "ready-shotgun", "price": 900, "ammo": 60},
-	"rifle": {"name": "Rifle", "gap": 0.115, "dmg": 29.0, "clip": 30, "spread": 0.011, "auto": true, "kick": 0.8, "reload": 1.9, "ready": "ready-rifle", "price": 1500, "ammo": 110},
+	"pistol": {"name": "Pistol", "gap": 0.24, "dmg": 36.0, "foe": 27.0, "clip": 15, "spread": 0.010, "auto": false, "kick": 1.0, "reload": 1.2, "ready": "ready-pistol", "price": 0, "ammo": 40},
+	"smg": {"name": "SMG", "gap": 0.082, "dmg": 20.0, "foe": 16.0, "clip": 30, "spread": 0.024, "auto": true, "kick": 0.6, "reload": 1.6, "ready": "ready-rifle", "price": 600, "ammo": 80},
+	"shotgun": {"name": "Shotgun", "gap": 0.62, "dmg": 18.0, "foe": 15.0, "clip": 7, "spread": 0.055, "auto": false, "kick": 2.2, "reload": 2.2, "pellets": 8, "ready": "ready-shotgun", "price": 900, "ammo": 60},
+	"rifle": {"name": "Rifle", "gap": 0.11, "dmg": 30.0, "foe": 29.0, "clip": 30, "spread": 0.011, "auto": true, "kick": 0.8, "reload": 1.9, "ready": "ready-rifle", "price": 1500, "ammo": 110},
 	"bomb": {"name": "Bomb", "gap": 1.1, "dmg": 0.0, "clip": 5, "spread": 0.0, "auto": false, "kick": 0.2, "reload": 0.6, "ready": "ready-pistol", "price": 1200, "ammo": 400},
 }
 ## What you own from the very start, the same as in the web game.
@@ -22,11 +22,11 @@ static func fire(from: Vector3, dir: Vector3, gun: String, by: Folk, skip: Car, 
 	for i in int(g.get("pellets", 1)):
 		var s: float = g["spread"] + extra
 		var d := (dir + Vector3(randfn(0, s), randfn(0, s), randfn(0, s)) * 0.6).normalized()
-		_one(from, d, g["dmg"], by, skip, i < 3)
+		_one(from, d, g["dmg"] if by == null else g["foe"], by, skip, i < 3)
 	Folk.alarm(from, 38, 1, by)
 
 static func _one(from: Vector3, d: Vector3, dmg: float, by: Folk, skip: Car, trace: bool) -> void:
-	var far := 90.0 if not (skip is Craft) else 340.0
+	var far := 118.0 if not (skip is Craft) else 340.0
 	var q := PhysicsRayQueryParameters3D.create(from, from + d * far, 1 | 2)
 	if skip: q.exclude = [skip.get_rid()]
 	if by == null:                    # your own shots go past the van you look after

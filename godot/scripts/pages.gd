@@ -512,8 +512,8 @@ func _character(body: Control) -> void:
 				n.custom_minimum_size.x = Look.px(190)
 				n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				h.add_child(n)
-				var dmg: float = {"fists": 26.0, "bomb": 160.0}.get(w[0], float(d["dmg"]) * float(d.get("pellets", 1)))
-				var far: int = {"fists": 3, "pistol": 88, "smg": 78, "shotgun": 52, "rifle": 90, "bomb": 8}[w[0]]
+				var dmg: float = {"fists": 34.0, "bomb": 160.0}.get(w[0], float(d["dmg"]) * float(d.get("pellets", 1)))
+				var far: int = {"fists": 3, "pistol": 88, "smg": 78, "shotgun": 52, "rifle": 118, "bomb": 8}[w[0]]
 				for x: Array in [["Damage", str(roundi(dmg)), dmg / 120.0, Look.CORAL], ["Range", "%d m" % far, far / 100.0, Look.PAPER]]:
 					var q := Look.meter(x[0], x[1], x[2], x[3])
 					q.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -801,7 +801,7 @@ func _settings(body: Control) -> void:
 			_one(v, "Station", "", _choice("station", l))
 		"game":
 			_one(v, "Play without internet", "Everything is on your device. You never need a connection.", null, true)
-			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "0.7.1"), null, true)
+			_one(v, "Game version", "Version %s" % ProjectSettings.get_setting("application/config/version", "3.0.0"), null, true)
 			_one(v, "Credits", "Who made the models, sounds, music and maps", _tap(Look.button("Read"), credits), true)
 			_one(v, "Start over", "Erases missions, medals, cash and weapons. Settings stay.", _tap(Look.button("Erase my progress"), func() -> void:
 				confirm("Erase your progress?", "All missions, medals, cash and weapons are gone for good.", "Erase", "Keep them", func() -> void: ui.erase.emit())), true)

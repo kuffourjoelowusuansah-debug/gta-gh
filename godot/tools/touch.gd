@@ -37,6 +37,7 @@ func _ready() -> void:
 	var y: float = g._yaw
 	finger(2, Vector2(sz.x * 0.5, 300), true); drag(2, Vector2(sz.x * 0.5 - 90, 300), Vector2(-90, 0)); await wait(0.1); finger(2, Vector2(sz.x * 0.5, 300), false)
 	ok("dragging looks round", absf(g._yaw - y) > 0.2)
+	g.take("fists"); await wait(0.3)
 	await tap("fire"); ok("punch", g.player.body.acting()); await wait(1.0)
 	await tap("kick"); ok("kick", g.player.body.acting()); await wait(1.4)
 	g.guns["pistol"] = 45; g.take("pistol"); await wait(0.8); var n: int = g._shots_left()

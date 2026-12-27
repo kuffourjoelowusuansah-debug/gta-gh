@@ -739,6 +739,9 @@ func _many(root: Node3D, mesh: Mesh, list: Array, from: float, to: float, shadow
 	mm.buffer = buf
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
+	if mesh == Glow._pool:
+		mi.add_to_group("after_dark")
+		mi.visible = Glow.dark
 	mi.position = mid
 	mi.visibility_range_begin = from
 	mi.visibility_range_end = to
