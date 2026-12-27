@@ -155,7 +155,7 @@ func hall() -> void:
 	b.finish("HallInside", null, 150, false)
 	b.many("HallPlants", b.wild.tree("round"), green, 150)
 	text("Departures", v(558.3, K + 6.86, 0), -PI / 2, 0.75, "17191b", 120)
-	var here: String = NAMES[b.id]
+	var here: String = NAMES.get(b.id, "")
 	var k := 0
 	for p: String in NAMES:
 		if p == b.id: continue
@@ -163,7 +163,7 @@ func hall() -> void:
 		text("Boarding" if k % 3 == 0 else "On time", v(558.33, K + 5.95 - k * 0.41, 3.8), -PI / 2, 0.34, "e9e6da", 60)
 		k += 1
 	for z: float in [-14.0, 14.0]: text("Check in" if z < 0 else "Gates", v(543.94, K + 4.9, z), -PI / 2, 0.7, "17191b", 120)
-	text(here + " Airport", v(W - 6.62, ry.call(0.0) + 0.95, 0), -PI / 2, 2.4, "ffffff", 700)
+	text(here + " Airport" if here != "" else "Airport", v(W - 6.62, ry.call(0.0) + 0.95, 0), -PI / 2, 2.4, "ffffff", 700)
 
 func tower() -> void:
 	var w := col("e6e2d8")

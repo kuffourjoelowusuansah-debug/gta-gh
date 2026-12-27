@@ -15,6 +15,7 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	land.focus = cam
+	var burg: Burg
 	RenderingServer.render_loop_enabled = false
 	for i in range(1, a.size(), 6):
 		var t: Earth.Town1 = Earth.by_id.get(a[i + 1])
@@ -37,10 +38,24 @@ func _ready() -> void:
 			land.settle()
 			yaw = deg_to_rad(float(a[i + 4]))
 			a[i + 3] = "3.2"
-		cam.position = Vector3(-sin(yaw), 0, cos(yaw)) * (150.0 if t else 0.0) + Vector3(0, float(a[i + 3]), 0)
+		cam.position = Vector3(-sin(yaw), 0, cos(yaw)) * ((t.r + 60 if float(a[i + 3]) > 15 else 34.0) if t else 0.0) + Vector3(0, float(a[i + 3]), 0)
 		cam.rotation = Vector3(deg_to_rad(float(a[i + 5])), -yaw, 0)
 		var t1 := Time.get_ticks_msec()
 		land.look()
+		if burg: burg.queue_free()
+		burg = null
+		if t and not t.great:
+			burg = Burg.new()
+			add_child(burg)
+			burg.start(t)
+			burg.wait()
+			print("  town %d ms" % (Time.get_ticks_msec() - t1))
+			burg.collect()
+			for q in 80:
+				burg.near(cam.position, 1.0)
+				await get_tree().process_frame
+				if not burg.busy(): break
+			print("  %s, %d houses, all %d ms" % [burg.style, burg.houses.size(), Time.get_ticks_msec() - t1])
 		while not land.close_by() and Time.get_ticks_msec() - t1 < 30000: await get_tree().process_frame
 		for k in 3: await get_tree().process_frame
 		var t2 := Time.get_ticks_msec()

@@ -6,6 +6,7 @@ var r := RandomNumberGenerator.new()
 var L: Dictionary
 var m := "brick"
 var props := {}
+var size := []                # height of the walls and of the roof of the last house
 var shell := {}               # several neighbours are drawn as one
 var fine := {}
 var boards := {}
@@ -102,6 +103,7 @@ func house(w: float, deep: float, floors: int, right_open: bool, left_open: bool
 	b.surf = boards
 	signs(w, gh, fh, floors, shops)
 	b.surf = {}
+	size = [top, high]
 	b.block_solid(v(w, top + 1, deep), place * Transform3D(Basis(), v(0, (top + 1) * 0.5, -deep * 0.5)), true)
 
 ## One side of a house with its windows. `near` draws the fine parts instead of the wall.
@@ -122,6 +124,7 @@ func face(w: float, gh: float, fh: float, floors: int, paint: Color, trim: Color
 			var door := i == bays / 2
 			if near: detail(a, a + bw, 0.0, hw, 0.12 if door else 1.0, 2.75, trim, frame, null, door, false)
 			else: opening(a, a + bw, 0, gh, hw, 0.12 if door else 1.0, 2.75, paint, trim, false)
+		if not near and L.get("stoop", false): porch(w, gh, trim)
 		if near and L.get("steps", false): b.box("concrete", v(-1.0, 0, 0), v(1.0, 0.14, 0.7), col("b9b4a8"), "bk")
 	for f in floors - 1:
 		var y := gh + f * fh
@@ -136,6 +139,25 @@ func face(w: float, gh: float, fh: float, floors: int, paint: Color, trim: Color
 			b.box("concrete", v(-w * 0.5, top - 0.35, 0), v(w * 0.5, top - 0.12, c * 0.55), shade(trim, 0.9), "k")
 			b.box("concrete", v(-w * 0.5, top - 0.12, 0), v(w * 0.5, top + 0.08, c), shade(trim, 0.96), "k")
 			b.box("concrete", v(-w * 0.5, gh - 0.14, 0), v(w * 0.5, gh + 0.06, 0.14), shade(trim, 0.9), "k")
+		if L.get("beams", false):              # dark timbers in the upper walls
+			var c := col("4a3324")
+			for f in floors - 1:
+				var y := gh + f * fh
+				b.box("paint", v(-w * 0.5, y - 0.12, 0), v(w * 0.5, y + 0.1, 0.06), c, "k")
+				b.box("paint", v(-w * 0.5, y + 0.86, 0), v(w * 0.5, y + 0.98, 0.05), c, "k")
+				for i in bays + 1:
+					var x := -w * 0.5 + i * bw
+					b.box("paint", v(maxf(-w * 0.5, x - 0.09), y, 0), v(minf(w * 0.5, x + 0.09), y + fh, 0.055), c, "k")
+					if i < bays and (i + f) % 2 == 0:
+						var p := v(x + 0.1, y + 0.1, 0.05); var q2 := v(x + bw * 0.5 - hw - 0.05, y + fh - 0.1, 0.05)
+						b.quad("paint", p, p + v(0.16, 0, 0), q2 + v(0.0, 0, 0), q2 - v(0.16, 0, 0), c)
+			b.box("paint", v(-w * 0.5, top - 0.18, 0), v(w * 0.5, top, 0.06), c, "k")
+		if L.get("mud", false):                # buttresses and the ends of beams
+			for i in bays + 1:
+				var x := clampf(-w * 0.5 + i * bw, -w * 0.5 + 0.25, w * 0.5 - 0.25)
+				b.turned("plaster", v(x, 0, 0.02), [[0, 0.34], [top * 0.8, 0.24], [top + 1.1, 0.16], [top + 1.5, 0.0]], paint, 7)
+				if i < bays:
+					for f in floors: b.rod("paint", v(x + bw * 0.5, gh + f * fh - 0.45, 0), v(x + bw * 0.5, gh + f * fh - 0.45, 0.5), 0.05, col("5a3a24"))
 		# balcony slabs are seen from afar
 		for f in floors - 1:
 			var y := gh + f * fh
@@ -144,6 +166,17 @@ func face(w: float, gh: float, fh: float, floors: int, paint: Color, trim: Color
 				"slab": if (f in L["balcony_rows"]) and w > 8:
 					b.box("concrete", v(-w * 0.5 + 0.3, y - 0.12, 0), v(w * 0.5 - 0.3, y + 0.04, 1.15), shade(trim, 0.9), "k")
 					b.box("concrete" if f % 2 == 0 or b.id == "tokyo" else "glass", v(-w * 0.5 + 0.3, y + 0.04, 1.07), v(w * 0.5 - 0.3, y + 1.0, 1.15), shade(paint, 0.96) if f % 2 == 0 or b.id == "tokyo" else col("4c6a70"), "b")
+				"wood": if (f in L["balcony_rows"]):
+					var c := shade(col("6b4226"), r.randf_range(0.8, 1.3))
+					b.box("paint", v(-w * 0.5 + 0.2, y - 0.14, 0), v(w * 0.5 - 0.2, y + 0.02, 1.15), c, "k")
+					b.box("paint", v(-w * 0.5 + 0.2, y + 0.3, 1.08), v(w * 0.5 - 0.2, y + 0.95, 1.15), shade(c, 1.15), "")
+				"box2": if (f in L["balcony_rows"]):
+					for i in bays:
+						if (i + int(w)) % 2 != 0: continue
+						var x := -w * 0.5 + (i + 0.5) * bw
+						b.box("concrete", v(x - bw * 0.45, y - 0.12, 0), v(x + bw * 0.45, y + 0.02, 1.0), shade(trim, 0.85), "k")
+						b.box("concrete", v(x - bw * 0.45, y + 0.02, 0.92), v(x + bw * 0.45, y + 0.98, 1.0), shade(paint, 0.92), "b")
+						for s: float in [-1.0, 1.0]: b.box("concrete", v(x + s * bw * 0.45 - 0.04, y + 0.02, 0), v(x + s * bw * 0.45 + 0.04, y + 0.98, 0.95), shade(paint, 0.85), "bk")
 				"lace": if (f in L["balcony_rows"]):
 					b.box("concrete", v(-w * 0.5 + 0.05, y - 0.16, 0), v(w * 0.5 - 0.05, y + 0.02, 1.7), shade(trim, 0.95), "k")
 					if f == mini(1, floors - 2): b.quad("slate", v(-w * 0.5, y + fh - 0.35, 1.85), v(w * 0.5, y + fh - 0.35, 1.85), v(w * 0.5, y + fh + 0.1, 0.02), v(-w * 0.5, y + fh + 0.1, 0.02), col("5f7a78"))
@@ -357,8 +390,9 @@ func awning(a: float, c: float, y: float, out: float) -> void:
 func roof(w: float, deep: float, top: float, floors: int, paint: Color, trim: Color) -> float:
 	var kind: String = L["roof"]
 	if kind == "gable":
+		if L.has("eaves"): return eaved(w, deep, top, paint, trim)
 		var rc := shade(col(L["roof_c"]), r.randf_range(0.85, 1.15))
-		var h := deep * 0.3
+		var h := deep * float(L.get("pitch", 0.3))
 		for s: Array in [[0.35, -deep * 0.5, 0.0], [-deep - 0.35, -deep * 0.5, 1.0]]:
 			if s[2] == 0.0: b.quad("slate", v(-w * 0.5, top - 0.1, s[0]), v(w * 0.5, top - 0.1, s[0]), v(w * 0.5, top + h, s[1]), v(-w * 0.5, top + h, s[1]), rc)
 			else: b.quad("slate", v(w * 0.5, top - 0.1, s[0]), v(-w * 0.5, top - 0.1, s[0]), v(-w * 0.5, top + h, s[1]), v(w * 0.5, top + h, s[1]), rc)
@@ -375,6 +409,7 @@ func roof(w: float, deep: float, top: float, floors: int, paint: Color, trim: Co
 				b.box("concrete", v(x - 0.47, top + h + 1.1, z - 0.82), v(x + 0.47, top + h + 1.22, z + 0.82), col("b0aa9c"), "")
 				for k in 4: b.turned("concrete", v(x, top + h + 1.22, z - 0.55 + k * 0.37), [[0, 0.13], [0.45, 0.1], [0.46, 0.06]], col("b5694a"), 7)
 		return h
+	if kind == "hip": return eaved(w, deep, top, paint, trim)
 	if kind == "mansard":
 		var rc := shade(col(L["roof_c"]), r.randf_range(0.9, 1.1))
 		var h := 3.1
@@ -424,6 +459,85 @@ func roof(w: float, deep: float, top: float, floors: int, paint: Color, trim: Co
 			b.turned("metal", Vector3.ZERO, [[0.2, 0.55], [0.08, 0.35], [0, 0.0]], col("c8c6be"), 12)
 			b.xf = keep
 	return 1.0
+
+## A roof that stands out over the walls. A house on its own may have one that slopes to all four sides.
+func eaved(w: float, deep: float, top: float, paint: Color, trim: Color) -> float:
+	var free: bool = L.get("free", false)
+	var hip: bool = L["roof"] == "hip" and free
+	var o: float = L.get("eaves", 0.4)
+	var rc := shade(col(L["roof_c"]), r.randf_range(0.85, 1.15))
+	var under := shade(trim, 0.55)
+	var oz := o
+	var ox := o if free else 0.0
+	var h: float = (minf(w, deep) if hip else deep) * float(L.get("pitch", 0.3))
+	var drop := o * h / (deep * 0.5)
+	var y0 := top - drop
+	var x0 := -w * 0.5 - ox; var x1 := w * 0.5 + ox
+	var z0 := -deep - oz; var z1 := oz
+	var along := w >= deep
+	var cut := 0.0
+	if hip: cut = minf(x1 - x0, z1 - z0) * 0.5 * (0.98 if not L.get("curl", false) else 0.55)
+	var r0: Vector3; var r1: Vector3
+	if along or not hip:
+		r0 = v(x0 + (cut if hip else 0.0), top + h, -deep * 0.5); r1 = v(x1 - (cut if hip else 0.0), top + h, -deep * 0.5)
+	else:
+		r0 = v(0, top + h, z1 - cut); r1 = v(0, top + h, z0 + cut)
+	var a := v(x0, y0, z1); var c := v(x1, y0, z1); var d := v(x1, y0, z0); var e := v(x0, y0, z0)
+	if L.get("curl", false):                 # corners that lift
+		for q: Array in [[0, a], [1, c], [2, d], [3, e]]: pass
+		a.y += 0.35; c.y += 0.35; d.y += 0.35; e.y += 0.35
+	var m0 := (a + c) * 0.5; var m1 := (d + e) * 0.5
+	if L.get("curl", false): m0.y = y0; m1.y = y0
+	if along or not hip:
+		var rm := (r0 + r1) * 0.5
+		b.quad("slate", a, m0, rm, r0, rc); b.quad("slate", m0, c, r1, rm, rc)
+		b.quad("slate", d, m1, rm, r1, rc); b.quad("slate", m1, e, r0, rm, rc)
+		if hip:
+			b.quad("slate", c, d, r1, r1, shade(rc, 0.94)); b.quad("slate", e, a, r0, r0, shade(rc, 0.94))
+	else:
+		b.quad("slate", c, d, r1, r0, rc); b.quad("slate", e, a, r0, r1, rc)
+		b.quad("slate", a, c, r0, r0, shade(rc, 0.94)); b.quad("slate", d, e, r1, r1, shade(rc, 0.94))
+	# the underside and the board along the edge
+	b.quad("paint", e, d, c, a, under)
+	var t := Vector3(0, 0.16, 0)
+	for g: Array in [[a, m0], [m0, c], [d, m1], [m1, e]]: b.quad("paint", g[0] - t, g[1] - t, g[1], g[0], trim)
+	if ox > 0:
+		if hip:
+			b.quad("paint", c - t, d - t, d, c, trim); b.quad("paint", e - t, a - t, a, e, trim)
+	if not hip:
+		for s: float in [-1.0, 1.0]:
+			var x := s * w * 0.5
+			var p0 := v(x, top - 0.02, 0); var p1 := v(x, top - 0.02, -deep); var p2 := v(x, top + h - 0.05, -deep * 0.5)
+			if s > 0: b.quad(m, p0, p1, p2, p2, shade(paint, 0.95))
+			else: b.quad(m, p1, p0, p2, p2, shade(paint, 0.95))
+			if ox > 0:
+				var xx := s * (w * 0.5 + ox)
+				for g: Array in [[v(xx, y0, z1), v(xx, top + h, -deep * 0.5)], [v(xx, top + h, -deep * 0.5), v(xx, y0, z0)]]:
+					if s > 0: b.quad("paint", g[0] - t * 1.4, g[1] - t * 1.4, g[1], g[0], trim)
+					else: b.quad("paint", g[1] - t * 1.4, g[0] - t * 1.4, g[0], g[1], trim)
+	if L.get("curl", false):
+		b.box("concrete", v(r0.x - 0.1, top + h - 0.05, r0.z - 0.14), v(r1.x + 0.1, top + h + 0.3, r1.z + 0.14), shade(rc, 0.7), "b")
+	if L.has("chimney"):
+		var x := w * 0.22 * (1 if r.randf() < 0.5 else -1)
+		var z := -deep * 0.5 - 0.7
+		b.box("brick", v(x - 0.38, top + h * 0.45, z - 0.38), v(x + 0.38, top + h + 0.9, z + 0.38), col(L["chimney"]), "b")
+		b.box("concrete", v(x - 0.45, top + h + 0.9, z - 0.45), v(x + 0.45, top + h + 1.02, z + 0.45), col("b0aa9c"), "")
+	return h
+
+## A roof on posts before the door.
+func porch(w: float, gh: float, trim: Color) -> void:
+	var d := 2.0
+	var y := gh - 0.55
+	var a := -w * 0.5 + 0.3; var c := w * 0.5 - 0.3
+	b.box("concrete", v(a, 0, 0), v(c, 0.22, d), col("b3aca0"), "kb")
+	b.box("concrete", v(-0.8, 0, d), v(0.8, 0.11, d + 0.35), col("b3aca0"), "kb")
+	b.quad("slate", v(a - 0.2, y, d + 0.25), v(c + 0.2, y, d + 0.25), v(c + 0.2, y + 0.6, 0.02), v(a - 0.2, y + 0.6, 0.02), col(L.get("roof_c", "7f7f7a")))
+	b.quad("paint", v(a - 0.2, y - 0.02, 0.02), v(c + 0.2, y - 0.02, 0.02), v(c + 0.2, y - 0.02, d + 0.25), v(a - 0.2, y - 0.02, d + 0.25), shade(trim, 0.6))
+	b.box("paint", v(a - 0.2, y - 0.18, d + 0.15), v(c + 0.2, y, d + 0.25), trim, "k")
+	var n := maxi(2, int(round((c - a) / 2.6)))
+	for i in n + 1:
+		var x := lerpf(a + 0.06, c - 0.06, float(i) / n)
+		b.box("paint", v(x - 0.06, 0.22, d - 0.08), v(x + 0.06, y - 0.1, d + 0.04), trim, "bt")
 
 func fire_escape(w: float, gh: float, fh: float, floors: int, bw: float) -> void:
 	var c := col(some(["1b1d1f", "2c3a34", "5a2a1e"]))

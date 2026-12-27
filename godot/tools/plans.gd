@@ -3,6 +3,16 @@ extends RefCounted
 ## links: [from, to, half width, options]. Options: bend = points in between, sea = open water on the outside,
 ## view = no buildings on the outside. The airport lies east of every city, and `gate` is the crossing that leads there.
 
+## Roads that lead out to the next towns: [crossing it starts from (-1: the turning on the airport road), points up to the edge of the ground]
+const EXITS := {
+	"accra": [[-1, [[400, -120], [330, -300], [250, -704]]], [-1, [[400, 120], [330, 300], [250, 704]]]],
+	"london": [[2, [[70, -220], [120, -420], [250, -704]]], [15, [[180, 220], [240, 400], [250, 704]]]],
+	"paris": [[8, [[-60, 240], [0, 420], [150, 704]]], [11, [[90, -240], [130, -430], [150, -704]]]],
+	"newyork": [[2, [[50, -260], [120, -420], [250, -704]]], [23, [[150, 260], [220, 450], [250, 704]]]],
+	"rio": [[-1, [[446, -100], [438, -300], [420, -520], [380, -704]]], [11, [[50, 230], [-5, 350], [-15, 470], [-40, 600], [-40, 704]]]],
+	"cairo": [[3, [[160, -230], [150, -430], [150, -704]]], [2, [[40, -260], [-60, -430], [-200, -704]]]],
+	"tokyo": [[10, [[150, -260], [220, -430], [250, -704]]], [14, [[-130, 260], [-80, 440], [-100, 704]]]],
+	"sydney": [[11, [[70, 250], [110, 420], [150, 704]]]]}
 const GRID := [[-74, -118], [0, -118], [74, -118], [-74, 0], [0, 0], [74, 0], [-74, 118], [0, 118], [74, 118]]
 
 const PLANS := {

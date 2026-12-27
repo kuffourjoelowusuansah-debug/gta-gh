@@ -215,7 +215,7 @@ func finish(n: String, parent: Node = null, far := 0.0, shadows := true) -> Mesh
 		a[Mesh.ARRAY_VERTEX] = s["v"]; a[Mesh.ARRAY_NORMAL] = s["n"]; a[Mesh.ARRAY_TEX_UV] = s["t"]; a[Mesh.ARRAY_COLOR] = s["c"]; a[Mesh.ARRAY_INDEX] = s["i"]
 		if m == "road":
 			a[Mesh.ARRAY_TEX_UV2] = s["t2"]
-		if m in ["wall", "road", "concrete", "paving", "ground", "brick", "stone", "slate", "tile", "plaster", "cobbles", "pavers", "waves", "grass", "land", "runway"]:
+		if m in ["wall", "road", "concrete", "paving", "ground", "brick", "stone", "slate", "tile", "plaster", "wood", "cobbles", "pavers", "waves", "grass", "land", "runway"]:
 			var st := SurfaceTool.new()
 			st.create_from_arrays(a)
 			st.generate_tangents()

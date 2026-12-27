@@ -91,6 +91,7 @@ func more_materials() -> void:
 	mats["tile"] = masonry("tile", Vector2(1.6, 1.6), 1.75, 0.2, 0.45)
 	mats["slate"] = masonry("slate", Vector2(4.2, 6.0), 1.7, 0.1, 0.7)
 	mats["plaster"] = masonry("wall", Vector2(4.2, 6.4), 1.5, 0.5)
+	mats["wood"] = masonry("boards_wall", Vector2(1.6, 1.6), 1.9, 0.25)
 	mats["cobbles"] = plain(0.85, 0.0, "cobbles", 1.6)
 	mats["pavers"] = plain(0.88, 0.0, "pavers", 1.3)
 	mats["waves"] = plain(0.75, 0.0, "waves", 7.0)
@@ -138,9 +139,15 @@ func streets_from_plan() -> void:
 	links.append(country(gate, mid, [[g.x + 34, g.y], [230, -26], [330, -34], [398, 0]]))
 	links.append({"a": mid, "b": city, "h": 4.8, "bend": PackedVector2Array(), "sea": false, "view": false, "open": true})
 	for i in 5: links.append({"a": city + i, "b": city + (i + 1) % 5, "h": 4.8, "bend": PackedVector2Array(), "sea": false, "view": false, "open": true})
+	var ends := nodes.size()
+	for e: Array in Plans.EXITS.get(id, []): nodes.append(vec(e[1][-1]))
 	if plan["tour"].size():
 		var to: int = plan.get("tour_to", mid)
 		links.append(country(plan["tour_from"], to, plan["tour"]))
+	# the roads out into the world
+	for e: Array in Plans.EXITS.get(id, []):
+		links.append(country(mid if e[0] < 0 else e[0], ends, e[1].slice(0, -1)))
+		ends += 1
 	make_faces()
 
 ## A country road: a smooth line through the given points.
@@ -214,6 +221,12 @@ func corners(sides: Array[Stretch]) -> void:
 	for i in sides.size():
 		var s := sides[i]
 		var t := sides[(i + 1) % sides.size()]
+		if s.d.dot(t.d) < -0.999:                 # the end of a road: straight across
+			s.turn = 0.0
+			s.to = s.b + left(s.d) * s.h
+			t.from = t.a + left(t.d) * t.h
+			s.arc = PackedVector2Array([s.to, t.from])
+			continue
 		var m := meet(s.b + left(s.d) * s.h, s.d, t.a + left(t.d) * t.h, t.d)
 		s.turn = PI - s.d.angle_to(t.d)
 		s.to = m

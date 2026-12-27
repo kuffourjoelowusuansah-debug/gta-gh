@@ -200,14 +200,12 @@ func steep(p: Vector2) -> float: return maxf(absf(height(p + Vector2(4, 0)) - he
 func build() -> void:
 	land_material()
 	near_land()
-	far_land()
 	water()
 	grow()
 	for p: Array in pads:
 		if p.size() < 4: continue
 		b.front.cottage(Transform3D(Basis(Vector3.UP, p[3]), Vector3(p[0].x, p[1], p[0].y) + Basis(Vector3.UP, p[3]) * Vector3(0, 0, 4)))
 	skyline()
-	edges()
 
 func land_material() -> void:
 	var g: Array = b.plan["ground"]
@@ -316,7 +314,7 @@ func water() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "Water"
 	var p := PlaneMesh.new()
-	p.size = Vector2(7200, 7200)
+	p.size = Vector2(1544, 1352)          # the wide Earth has its own water beyond this
 	p.subdivide_width = 12
 	p.subdivide_depth = 12
 	mi.mesh = p

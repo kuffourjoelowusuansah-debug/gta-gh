@@ -96,6 +96,13 @@ static func load_all() -> void:
 	_lines.get_32()
 	_v_at = _lines.get_position()
 	for i in _ri.size() / 8: _put(_roads, _ri[i * 8 + 2], _ri[i * 8 + 3], _ri[i * 8 + 4], _ri[i * 8 + 5], i)
+	for i in _ri.size() / 8:                      # the great cities: where their own roads meet the highways
+		for e in 2:
+			var t: Town1 = towns[_ri[i * 8 + e]]
+			if not t.great: continue
+			var w := way(i)
+			var k := 0 if e == 0 else w.x.size() - 1
+			t.gates.append([Vector2(dx(w.x[k] * 0.1 - t.x), w.z[k] * 0.1 - t.z).angle(), i, e])
 	for i in _vi.size() / 8: _put(_rivers, _vi[i * 8 + 2], _vi[i * 8 + 3], _vi[i * 8 + 4], _vi[i * 8 + 5], i)
 	_file = FileAccess.open("res://earth/ground.dat", FileAccess.READ)
 	_file.get_32()
@@ -412,6 +419,9 @@ static func field(s: Bit, x0: float, z0: float, n: int, c: float, streets := tru
 					ts[k] = maxf(ts[k], 1 - smooth(flat - 8, flat + 30, r))
 				if p[4]:
 					var q := maxf(maxf(440 - px, px - 726), absf(pz) - 502)
+					var lane := maxf(maxf(-px, px - 440), absf(pz) - 9.0)       # the road out to it
+					if lane < 60: hs[k] = lerpf(p[2] - 0.12, hs[k], smooth(0, 60, lane))
+					if lane < 0: ts[k] = maxf(ts[k], 0.8)
 					if q < 110: hs[k] = lerpf(p[2] - 0.12, hs[k], smooth(0, 110, q))
 					if q < 0: ts[k] = 1.0
 	# the great cities bring their own ground; round them it runs on from their edge

@@ -43,7 +43,7 @@ void fragment() {
 	s = mix(s, vec3(1.0), off * 0.6);
 	vec3 dune = mix(tint * 1.05, vec3(0.42, 0.30, 0.16), 0.5);
 	c = mix(c, s * dune, smoothstep(0.3, 0.7, UV.x + grain * 0.6));
-	c = mix(c, texture(earth, p / 4.0).rgb * vec3(0.55, 0.47, 0.42), smoothstep(0.35, 0.8, COLOR.a + grain * 0.7) * 0.7);
+	c = mix(c, texture(earth, p / 4.0).rgb * vec3(0.55, 0.47, 0.42), smoothstep(0.35, 0.8, COLOR.a + grain * 1.3 - 0.3) * 0.55);
 	float steep = smoothstep(0.87, 0.74, wn.y + (mid.g - 0.5) * 0.16);
 	vec3 ax = abs(wn);
 	vec3 r = (texture(rock, wp.zy / 12.0).rgb * ax.x + texture(rock, wp.xy / 12.0).rgb * ax.z + texture(rock, p / 12.0).rgb * ax.y) / (ax.x + ax.y + ax.z);
