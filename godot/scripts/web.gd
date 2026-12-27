@@ -52,7 +52,28 @@ static func song_on() -> bool: return bool(_page.playing())
 
 ## The menu is up: this engine works here.
 static func up() -> void:
-	if on: _page.up()
+	if on:
+		_page.up()
+		_tour()
+
+## For tests: a page opened with ?test=paris,tokyo goes there by itself and says so.
+static func _tour() -> void:
+	var g: Variant = root_game()
+	for a in OS.get_cmdline_user_args():
+		if not a.begins_with("go="): continue
+		var t := (Engine.get_main_loop() as SceneTree)
+		while g.state != "title": await t.process_frame
+		g.free_play()
+		while g.state != "play": await t.process_frame
+		print("ow at ", Town.id)
+		for id in a.substr(3).split(","):
+			await t.create_timer(3).timeout
+			g._fly(id)
+			while g.state != "fly": await t.process_frame
+			g.flight.ended = true
+			while g.state != "play": await t.process_frame
+			print("ow at ", Town.id)
+static func root_game() -> Node: return (Engine.get_main_loop() as SceneTree).current_scene
 
 ## On the main menu nothing is lost by opening a newer version, if there is one.
 static func fresh() -> void:

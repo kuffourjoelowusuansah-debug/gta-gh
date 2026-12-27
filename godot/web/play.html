@@ -74,6 +74,9 @@ for (const n of ['gesturestart', 'contextmenu', 'dblclick']) addEventListener(n,
 
 // ---- always the newest version: asked for at every start and every return to the page, past everything the phone has saved
 $('version').textContent = 'Version ' + BUILD.version;
+const cut = note('ow.next.beat');
+note('ow.next.beat', null);
+if (cut) $('version').textContent += `. Last time the browser closed the game (${cut})`;
 let up = false, newer = '';
 async function check() {
   try {
@@ -147,13 +150,215 @@ async function into(name, whole, at, tick) {
     }
   }
 }
-async function sweep() {
+async function sweep(parts) {
   const c = await kept;
   if (!c) return;
-  const all = new Set([...BUILD.pack.parts, ...Object.values(BUILD.cities), ...Object.values(BUILD.engines).map((e) => e.wasm)].map((n) => new URL(n, location.href).href));
+  const all = new Set([...parts, ...Object.values(BUILD.cities), ...Object.values(BUILD.engines).map((e) => e.wasm)].map((n) => new URL(n, location.href).href));
   for (const r of await c.keys()) if (!all.has(r.url)) await c.delete(r);
 }
 const open = async (b) => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+
+// ---- the game file lies on the phone's disk and is read bit by bit. Held in memory it was 200 MB, and Safari closed the page.
+// A helper has the file open. The game cannot wait for messages, so the two talk through a piece of shared memory.
+const CHUNK = 1 << 20, BLOCK = 1 << 17, BLOCKS = 64;
+function helper() {
+  let file, h, spare, side;
+  const nap = (t) => new Promise((ok) => setTimeout(ok, t));
+  const take = async (f) => { for (let n = 0; ; n++) try { return await f.createSyncAccessHandle(); } catch (e) { if (n === 12) throw e; await nap(250); } };
+  onmessage = async ({ data: d }) => {
+    try {
+      const dir = await navigator.storage.getDirectory();
+      file = await dir.getFileHandle('open-world.pck', { create: true });
+      h = await take(file);
+      spare = await dir.getFileHandle('open-world.tmp', { create: true });      // a city while it is unpacked
+      side = await take(spare);
+      await side.truncate(0);
+      const fresh = (await h.getSize()) < d.whole, c = await caches.open('open-world-next').catch(() => null);
+      if (fresh) { postMessage({ fresh }); await h.truncate(d.whole); }
+      const left = d.parts.map((n, i) => [n, i]).filter(([n, i]) => fresh || d.have[i] !== n);
+      postMessage({ got: d.whole - left.reduce((a, [, i]) => a + Math.min(d.piece, d.whole - i * d.piece), 0) });
+      const one = async () => {
+        for (let j = left.shift(); j; j = left.shift()) {
+          const [name, i] = j, at = i * d.piece, n = Math.min(d.piece, d.whole - at), url = new URL(name, d.base).href;
+          for (let go = 0; ; go++) {
+            let done = 0;
+            try {
+              const r = (go === 0 && c && await c.match(url).catch(() => null)) || await fetch(url);
+              if (!r.ok || (r.headers.get('content-type') || '').includes('text/html')) throw new Error(`${r.status} ${name}`);
+              const s = r.body.getReader();
+              for (let b = await s.read(); !b.done; b = await s.read()) {
+                if (done + b.value.length > n) throw new Error(`Too much of ${name} came`);
+                if (h.write(b.value, { at: at + done }) !== b.value.length) throw new Error('The phone has no room left');
+                done += b.value.length;
+                postMessage({ got: b.value.length });
+              }
+              if (done !== n) throw new Error(`Only a part of ${name} came`);
+              await h.flush();
+              if (c) await c.delete(url).catch(() => {});
+              postMessage({ here: i });
+              break;
+            } catch (e) {
+              postMessage({ got: -done });
+              if (go === 4) throw e;
+              await nap(900 * (go + 1));
+            }
+          }
+        }
+      };
+      await Promise.all([one(), one(), one()]);
+      postMessage({ ready: true });
+      const say = new Int32Array(d.say), out = new Uint8Array(d.out);
+      for (;;) {
+        Atomics.wait(say, 0, 0);
+        if (Atomics.load(say, 0) !== 1) continue;
+        let n = -1;
+        const bit = out.subarray(0, say[2]), at = { at: say[1] }, what = say[4];      // 0 read the game, 1 read the spare file, 2 write it, 3 empty it
+        for (let go = 0; go < 3 && n !== say[2]; go++) {
+          try { n = what === 0 ? h.read(bit, at) : what === 1 ? side.read(bit, at) : what === 2 ? side.write(bit, at) : (await side.truncate(0), 0); } catch { n = -1; }
+          if (n === say[2]) break;
+          try { (what ? side : h).close(); } catch { /* already */ }
+          try { if (what) side = await spare.createSyncAccessHandle(); else h = await file.createSyncAccessHandle(); } catch { await nap(60); }
+        }
+        say[3] = n;
+        Atomics.store(say, 0, 0);
+      }
+    } catch (e) { postMessage({ bad: String((e && e.message) || e) }); }
+  };
+}
+let disk = null;
+async function onDisk(pack, tick) {
+  if (ask.has('ram') || !window.crossOriginIsolated || !window.SharedArrayBuffer || !navigator.storage || !navigator.storage.getDirectory) return false;
+  const say = new SharedArrayBuffer(20), out = new SharedArrayBuffer(CHUNK);
+  let have = [];
+  try { have = JSON.parse(note('ow.next.disk')) || []; } catch { /* nothing yet */ }
+  have = pack.parts.map((n, i) => (have[i] === n ? n : ''));
+  note('ow.next.disk', JSON.stringify(have));
+  const url = URL.createObjectURL(new Blob([`(${helper})()`], { type: 'text/javascript' })), w = new Worker(url);
+  let got = 0;
+  const ok = await new Promise((done) => {
+    w.onerror = () => done(false);
+    w.onmessage = ({ data: d }) => {
+      if (d.got) { got += d.got; tick(d.got); }
+      if (d.fresh) { have = have.map(() => ''); note('ow.next.disk', JSON.stringify(have)); }
+      if (d.here !== undefined) { have[d.here] = pack.parts[d.here]; note('ow.next.disk', JSON.stringify(have)); }
+      if (d.ready) done(true);
+      if (d.bad) { console.warn('ow disk: ' + d.bad); done(false); }
+    };
+    w.postMessage({ base: location.href, whole: pack.whole, piece: BUILD.piece, parts: pack.parts, have, say, out });
+  });
+  URL.revokeObjectURL(url);
+  if (!ok) { w.terminate(); tick(-got); return false; }
+  disk = { say: new Int32Array(say), out: new Uint8Array(out), blocks: new Map(), whole: pack.whole, w };
+  return true;
+}
+// asks the helper and waits: whether it did all of it
+function tell(what, at, n) {
+  const s = disk.say, t = performance.now();
+  if (disk.lost) return false;
+  s[1] = at; s[2] = n; s[3] = -1; s[4] = what;
+  Atomics.store(s, 0, 1);
+  Atomics.notify(s, 0);
+  while (Atomics.load(s, 0) === 1) if (performance.now() - t > 8000) { disk.lost = true; return false; }
+  return s[3] === n;
+}
+// n bytes from a place in the file, left in disk.out
+function fetchBit(at, n) {
+  if (tell(0, at, n)) return;
+  // the disk does not answer: the same bit from the net, or what the browser saved of it
+  for (let done = 0; done < n;) {
+    const i = Math.floor((at + done) / BUILD.piece), from = at + done - i * BUILD.piece, m = Math.min(n - done, BUILD.piece - from);
+    const x = new XMLHttpRequest();
+    x.open('GET', BUILD.pack.parts[i], false);
+    x.overrideMimeType('text/plain; charset=x-user-defined');
+    x.send();
+    if (x.status !== 200) throw new Error('The game file cannot be read');
+    const b = x.responseText;
+    for (let k = 0; k < m; k++) disk.out[done + k] = b.charCodeAt(from + k);
+    done += m;
+  }
+}
+// what the engine calls when it reads the game file
+function readFile(stream, buffer, offset, length, position) {
+  const n = Math.min(disk.whole - position, length);
+  if (n <= 0) return 0;
+  for (let done = 0; done < n;) {
+    const at = position + done;
+    if (n - done >= BLOCK) {
+      const m = Math.min(CHUNK, n - done);
+      fetchBit(at, m);
+      buffer.set(disk.out.subarray(0, m), offset + done);
+      done += m;
+      continue;
+    }
+    const i = Math.floor(at / BLOCK), from = at - i * BLOCK;
+    let b = disk.blocks.get(i);
+    if (b) disk.blocks.delete(i);
+    else {
+      const m = Math.min(BLOCK, disk.whole - i * BLOCK);
+      fetchBit(i * BLOCK, m);
+      if (disk.blocks.size >= BLOCKS) { const k = disk.blocks.keys().next().value; b = disk.blocks.get(k); disk.blocks.delete(k); }
+      if (!b) b = new Uint8Array(BLOCK);
+      b.set(disk.out.subarray(0, m));
+    }
+    disk.blocks.set(i, b);
+    const m = Math.min(BLOCK - from, n - done);
+    buffer.set(b.subarray(from, from + m), offset + done);
+    done += m;
+  }
+  return n;
+}
+// a city's unpacked file is up to 90 MB: it goes to the disk as well
+function spareRoom(id) {
+  const path = `/tmp/place-${id}.scn`;
+  if (!disk || !files || !tell(3, 0, 0)) return;
+  files.writeFile(path, new Uint8Array(0));
+  const f = files.lookupPath(path).node;
+  f.stream_ops = { ...f.stream_ops,
+    read(stream, buffer, offset, length, position) {
+      const n = Math.min(f.usedBytes - position, length);
+      for (let done = 0; done < n;) {
+        const at = position + done, i = Math.floor(at / CHUNK), from = at - i * CHUNK;
+        if (f.near !== i) {
+          const m = Math.min(CHUNK, f.usedBytes - i * CHUNK);
+          if (!tell(1, i * CHUNK, m)) throw new Error('The disk cannot be read');
+          (f.bit ||= new Uint8Array(CHUNK)).set(disk.out.subarray(0, m));
+          f.near = i;
+        }
+        const m = Math.min(CHUNK - from, n - done);
+        buffer.set(f.bit.subarray(from, from + m), offset + done);
+        done += m;
+      }
+      return Math.max(0, n);
+    },
+    write(stream, buffer, offset, length, position) {
+      for (let done = 0; done < length;) {
+        const m = Math.min(CHUNK, length - done);
+        disk.out.set(buffer.subarray(offset + done, offset + done + m));
+        if (!tell(2, position + done, m)) throw new Error('The disk is full');
+        done += m;
+      }
+      f.near = -1;
+      f.usedBytes = Math.max(f.usedBytes, position + length);
+      return length;
+    },
+  };
+}
+let files = null;
+window.owWrite = (FS, path, buffer) => {
+  files = FS;
+  if (!disk || !path.endsWith('game.pck')) return FS.writeFile(path, new Uint8Array(buffer), { canOwn: true });
+  FS.writeFile(path, new Uint8Array(0));
+  const f = FS.lookupPath(path).node;
+  f.stream_ops = { ...f.stream_ops, read: readFile };
+  Object.defineProperty(f, 'usedBytes', { get: () => disk.whole, set: () => {} });
+};
+// what lies in memory as files, in MB (for tests)
+window.owFiles = () => {
+  let n = 0;
+  const go = (d) => { for (const f of Object.values(d.contents)) if (files.isDir(f.mode)) go(f); else if (f.contents && f.contents.length) n += f.contents.length; };
+  if (files) go(files.root);
+  return Math.round(n / 1048576);
+};
 
 // ---- music, played by the page
 let tune = null, gain = null, air = null, loud = 0;
@@ -180,7 +385,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- what the game may ask of the page (scripts/web.gd)
 window.OpenWorld = {
-  city: (id, done) => { get(BUILD.cities[id]).then((b) => done(b), () => done(null)); },
+  city: (id, done) => { get(BUILD.cities[id]).then((b) => { spareRoom(id); done(b); }, () => done(null)); },
   song,
   level: (v) => { loud = v; if (gain) gain.gain.setTargetAtTime(v, air.currentTime, 0.05); },
   playing: () => !!tune && !tune.paused,
@@ -197,8 +402,8 @@ window.OpenWorld = {
 const say = (t, more = '') => { $('say').textContent = t; $('more').textContent = more; };
 let simple = ask.has('simple') || !window.crossOriginIsolated || !window.SharedArrayBuffer;
 // the last start never got as far as the menu: take the simpler engine this time
-if (!simple && !ask.has('full') && note('ow.next.start') === 'full') note('ow.next.engine', 'simple');
-if (!ask.has('full') && note('ow.next.engine') === 'simple') simple = true;
+if (!simple && !ask.has('full') && note('ow.next.start') === 'full') note('ow.next.engine', 'simple ' + BUILD.version);
+if (!ask.has('full') && note('ow.next.engine') === 'simple ' + BUILD.version) simple = true;
 const kind = simple ? 'simple' : 'full';
 function fail(e) {
   console.error(e);
@@ -225,13 +430,19 @@ canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took
     say('Downloading the game', `${Math.round(got / 1e6)} of ${Math.round(total / 1e6)} MB. It is saved for next time.`);
   };
   tick(0);
-  await sweep().catch(() => {});
-  let whole = new Uint8Array(pack.whole);
+  let whole = null;
   const left = pack.parts.map((name, i) => [name, i]);
+  const game = async () => {
+    const well = await onDisk(pack, tick);
+    await sweep(well ? [] : pack.parts).catch(() => {});
+    if (well) return;
+    whole = new Uint8Array(pack.whole);
+    await Promise.all([one(), one(), one()]);
+  };
   const one = async () => { for (let j = left.shift(); j; j = left.shift()) await into(j[0], whole, j[1] * BUILD.piece, tick); };
   const script = new Promise((ok, no) => { const s = document.createElement('script'); s.src = eng.js; s.onload = ok; s.onerror = () => no(new Error('The engine did not load')); document.head.append(s); });
   let bytes = null;
-  await Promise.all([one(), one(), one(), script, get(eng.wasm, tick).then(open).then((b) => { bytes = b; })]);
+  await Promise.all([game(), script, get(eng.wasm, tick).then(open).then((b) => { bytes = b; })]);
   $('bar').hidden = true;
   $('go').hidden = false;
   say(phone ? 'Hold the phone sideways.' : 'Move with W, A, S and D. Look round with the mouse.', phone && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent) ? 'For the whole screen: Share, then Add to Home Screen.' : '');
@@ -248,16 +459,20 @@ canvas.addEventListener('webglcontextlost', () => { if (up) fail('The phone took
     return Promise.resolve(new Response(b, { headers: { 'content-type': 'application/wasm' } }));
   };
   const engine = new Engine({
-    canvas, executable: kind, mainPack: 'game.pck', args: ['--main-pack', 'game.pck'], canvasResizePolicy: 2, focusCanvas: true, unloadAfterInit: true,
+    canvas, executable: kind, mainPack: 'game.pck', args: ['--main-pack', 'game.pck', ...(ask.has('test') ? ['--', 'go=' + ask.get('test')] : [])], canvasResizePolicy: 2, focusCanvas: true, unloadAfterInit: true,
     emscriptenPoolSize: 12, godotPoolSize: 4, fileSizes: {}, gdextensionLibs: [],
     onPrintError: (...a) => { console.error(...a); },
     onExit: () => fail('The game closed'),
   });
   await engine.init(kind);
-  await engine.preloadFile(whole.buffer, 'game.pck');
+  await engine.preloadFile(whole ? whole.buffer : new ArrayBuffer(0), 'game.pck');
   whole = null;
   await engine.start();
   up = true;
+  // while the game runs, the page notes for how long: if the note is still there next time, the browser closed the game
+  const since = Date.now(), beat = () => { if (!document.hidden) note('ow.next.beat', `${Math.floor((Date.now() - since) / 60000)} min, ${kind}, ${disk ? 'disk' : 'memory'}, ${BUILD.version}`); };
+  beat();
+  setInterval(beat, 10000);
   front.style.display = 'none';
   canvas.focus();
 })().catch(stop);
@@ -265,11 +480,11 @@ let gone = false;
 function stop(e) {
   if (gone || up) return;
   gone = true;
-  if (!simple && !ask.has('full')) { note('ow.next.engine', 'simple'); note('ow.next.start', null); location.reload(); return; }
+  if (!simple && !ask.has('full')) { note('ow.next.engine', 'simple ' + BUILD.version); note('ow.next.start', null); location.reload(); return; }
   fail(e);
 }
 // left on purpose, which is no crash
-addEventListener('pagehide', () => note('ow.next.start', null));
+addEventListener('pagehide', () => { note('ow.next.start', null); note('ow.next.beat', null); });
 addEventListener('unhandledrejection', (e) => stop(e.reason));
 </script>
 </body>

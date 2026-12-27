@@ -77,8 +77,12 @@ def engine(kind, zipped):
                 s = z.read(n).decode()
                 # touches on a turned picture; and the game file is taken over, not copied
                 s, a = re.subn(r'computePosition:function\(evt,rect\)\{.*?return\[x,y\]\}', 'computePosition:function(evt,rect){return window.owPosition(evt,rect)}', s, count=1)
-                s, b = re.subn(r'FS\.writeFile\(path,new Uint8Array\(buffer\)\)', 'FS.writeFile(path,new Uint8Array(buffer),{canOwn:true})', s, count=1)
-                assert a == 1 and b == 1, 'the engine has changed'
+                s, b = re.subn(r'FS\.writeFile\(path,new Uint8Array\(buffer\)\)', 'window.owWrite(FS,path,buffer)', s, count=1)
+                # a sound that starts before its bus is known went to bus -1, which stopped the whole game
+                s, c = re.subn(r'static getBus\(index\)\{', 'static getBus(index){if(!(index>=0&&index<GodotAudio.buses.length))index=0;', s, count=1)
+                # every play of a sound made a new copy of the whole recording: 20 MB a second, until Safari closed the page
+                s, e = re.subn(r'getAudioBuffer\(\)\{return this\._duplicateAudioBuffer\(\)\}', 'getAudioBuffer(){return this._audioBuffer}', s, count=1)
+                assert e == 1 and a == 1 and b == 1 and c == 1, 'the engine has changed'
                 js = put(f'{kind}.js', s.encode())
     return {'js': js, 'wasm': wasm, 'size': size}
 
