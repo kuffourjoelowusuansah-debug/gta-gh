@@ -308,3 +308,36 @@ func pages(a: Array) -> void:
 	g.ui._settings(func() -> void: pass); await wait(0.3); await shot("settings")
 	g.ui.paused(false); await wait(0.3); await shot("pause")
 	g.ui.work(Missions.SIDE); await wait(0.3); await shot("work")
+
+## see town [name x z up yaw pitch]... : pictures from given places round a town, metres from its middle.
+func see(a: Array) -> void:
+	if a[0] != Town.id:
+		g._taxi(a[0])
+		await wait(0.6); await ready_again()
+	var i := 1
+	while i + 5 < a.size():
+		var x := float(a[i + 1]); var z := float(a[i + 2])
+		g.wide.mark.position = Vector3(x, 2, z); g.wide.land.focus = g.wide.mark
+		await wait(1.0)
+		g.set_process(false); g.set_physics_process(false)
+		g.ui.show_hud(false)
+		var y := maxf(Town.height(x, z), Town.water(x, z))
+		g.cam.global_position = Vector3(x, y + float(a[i + 3]), z)
+		g.cam.rotation = Vector3(deg_to_rad(float(a[i + 5])), deg_to_rad(float(a[i + 4])), 0)
+		g.wide.land.focus = g.cam
+		await wait(1.0)
+		var t0 := Time.get_ticks_msec()
+		while not g.wide.land.fine_at(x, z) and Time.get_ticks_msec() - t0 < 9000: await get_tree().process_frame
+		while g.wide.land._wait.size() and Time.get_ticks_msec() - t0 < 12000: await get_tree().process_frame
+		print("    ground ready after %d ms: %s, %d pieces, %d to come" % [Time.get_ticks_msec() - t0, g.wide.land.fine_at(x, z), g.wide.land.pieces.size(), g.wide.land._wait.size()])
+		await shot(a[i])
+		g.set_process(true); g.set_physics_process(true)
+		i += 6
+	ok("pictures", true)
+
+## gates town : where the highways leave, and the border posts near them.
+func gates(a: Array) -> void:
+	var t: Earth.Town1 = Earth.by_id[a[0]]
+	for q: Array in t.gates:
+		var w := Earth.way(q[1])
+		for s: Array in Wide.spots_of(q[1]): print("    ", Earth.towns[w.a].id, " - ", Earth.towns[w.b].id, " ", s)

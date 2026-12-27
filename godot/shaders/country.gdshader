@@ -9,9 +9,18 @@ uniform sampler2D sand : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D rock : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D earth : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+// round a great city the ground is the one that city brought along
+uniform sampler2D home_low : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D home_wood : source_color, repeat_enable, filter_linear_mipmap;
+uniform vec3 home_tint : source_color = vec3(1.0);
+uniform vec3 home_wood_tint : source_color = vec3(1.0);
+uniform float home_gain = 1.0;
+uniform float home_green = 1.0;
+uniform vec3 home_at = vec3(0.0, 0.0, -1.0);      // where its middle is; the last one: whether there is one
+varying vec2 wl;
 varying vec3 wp;
 varying vec3 wn;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + vec3(shift.x, 0.0, shift.y); wn = NORMAL; }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wl = wp.xz; wp += vec3(shift.x, 0.0, shift.y); wn = NORMAL; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec2 p = wp.xz;
@@ -39,6 +48,19 @@ void fragment() {
 	w = vec3(clamp(dot(w, vec3(1.32)), 0.4, 1.7)) * mix(tint, vec3(0.085, 0.07, 0.035), 0.6);
 	w = mix(w, tint * vec3(0.5, 0.62, 0.45), off * 0.9);
 	c = mix(c, w, smoothstep(0.4, 0.7, UV2.x + grain));
+	if (home_at.z > 0.0) {
+		vec2 b = wl - home_at.xy;
+		float edge = length(max(max(vec2(-700.0, -704.0) - b, b - vec2(900.0, 704.0)), 0.0));
+		float near = 1.0 - smoothstep(60.0, 1500.0, edge + (big.g - 0.5) * 700.0 * smoothstep(0.0, 300.0, edge));
+		if (near > 0.0) {
+			vec3 hb = texture(noise, wl / 310.0).rgb;
+			vec3 hm = texture(noise, wl / 47.0).rgb;
+			float hoff = smoothstep(40.0, 260.0, -VERTEX.z);
+			vec3 h = mix(mix(texture(home_low, wl / 4.3).rgb, texture(home_low, wl.yx / 17.0 + 0.3).rgb, 0.45), textureLod(home_low, wl / 40.0, 5.0).rgb, hoff * 0.85) * home_tint * home_gain * mix(0.78, 1.2, hb.g) * mix(0.88, 1.1, hm.b);
+			vec3 hw = mix(mix(texture(home_wood, wl / 3.1).rgb, texture(home_wood, wl / 13.0).rgb, 0.4), textureLod(home_wood, wl / 40.0, 5.0).rgb * mix(vec3(1.0), vec3(0.72, 0.95, 0.6), home_green), hoff * 0.85) * home_wood_tint * home_gain;
+			c = mix(c, mix(h, hw, smoothstep(0.35, 0.62, hb.r * 0.75 + (hm.r - 0.5) * 0.9)), near);
+		}
+	}
 	vec3 s = mix(texture(sand, p / 4.0).rgb, texture(sand, p.yx / 12.0).rgb, 0.4) / vec3(0.477, 0.332, 0.17);
 	s = mix(s, vec3(1.0), off * 0.6);
 	vec3 dune = mix(tint * 1.05, vec3(0.42, 0.30, 0.16), 0.5);

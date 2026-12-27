@@ -95,6 +95,7 @@ func settle(t: Earth.Town1, x := 0.0, z := 0.0) -> Vector3:
 	if t: Town._root = heroes[t.n]["node"] if t.great else towns[t.n]
 	Traffic.curves.clear()
 	land.settle()
+	_home_at()
 	for n: int in towns: _put(towns[n], Earth.towns[n])
 	for n: int in heroes:
 		if heroes[n]["node"]: _put(heroes[n]["node"], Earth.towns[n])
@@ -105,6 +106,30 @@ func settle(t: Earth.Town1, x := 0.0, z := 0.0) -> Vector3:
 func _put(n: Node3D, t: Earth.Town1) -> void:
 	n.position = Earth.local(t.x, t.z, t.y)
 	n.reset_physics_interpolation()
+
+## The land round a great city takes over the look of the ground that city brought along.
+var _home_n := -1
+func _home(n: int) -> void:
+	_home_n = n
+	for mi: MeshInstance3D in heroes[n]["node"].find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or mi.mesh.get_surface_count() == 0: continue
+		var m := mi.mesh.surface_get_material(0) as ShaderMaterial
+		if m == null or m.resource_name != "land": continue
+		var to: ShaderMaterial = land.mats["land"]
+		for k: Array in [["home_low", "low"], ["home_wood", "wood"], ["home_tint", "low_tint"], ["home_wood_tint", "wood_tint"], ["home_gain", "gain"], ["home_green", "green"]]:
+			var v: Variant = m.get_shader_parameter(k[1])
+			if v != null: to.set_shader_parameter(k[0], v)
+			elif k[1] == "green": to.set_shader_parameter(k[0], 1.0)
+		_home_at()
+		return
+	print("no ground found in ", Earth.towns[n].id)
+
+func _home_at() -> void:
+	var v := Vector3(0, 0, -1)
+	if _home_n >= 0 and heroes.has(_home_n):
+		var p := Earth.local(Earth.towns[_home_n].x, Earth.towns[_home_n].z, 0)
+		v = Vector3(p.x, p.z, 1)
+	(land.mats["land"] as ShaderMaterial).set_shader_parameter("home_at", v)
 
 func has(t: Earth.Town1) -> bool:
 	if t.great: return heroes.has(t.n) and heroes[t.n]["node"] != null
@@ -198,6 +223,7 @@ func tend(x: float, z: float) -> void:
 			h.erase("got")
 			_put(h["node"], Earth.towns[n])
 			add_child(h["node"])
+			_home(n)
 			return
 		if h["job"] < 0 and Earth.towns[n] != here and _far(Earth.towns[n], x, z) > AWAY:
 			if h["node"]: h["node"].queue_free()

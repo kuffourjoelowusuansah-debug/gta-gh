@@ -171,7 +171,7 @@ func _ready() -> void:
 	env.tonemap_exposure = 1.25
 	env.fog_enabled = true
 	env.fog_light_color = Color(w[0])
-	env.fog_density = w[1]
+	env.fog_density = w[1] * 0.6
 	env.fog_sky_affect = 0.0
 	env.fog_sun_scatter = 0.15
 	env.adjustment_enabled = true
@@ -250,4 +250,4 @@ func _process(_dt: float) -> void:
 		sun.light_energy = w[3]
 		env.ambient_light_color = Color(w[4])
 		env.adjustment_saturation = w[5]
-	env.fog_density = float(_now()[1]) * lerpf(1.0, 0.28, smoothstep(30, 420, c.global_position.y))
+	env.fog_density = float(_now()[1]) * 0.6 * lerpf(1.0, 0.28, smoothstep(30, 420, c.global_position.y))

@@ -649,6 +649,7 @@ func _plant(p: Piece, b: Earth.Bit, info: PackedVector3Array, lives: Array[Strin
 					var gk := [kind, int(x / p.size * part), int(z / p.size * part)]
 					if not got.has(gk): got[gk] = []
 					got[gk].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * lerpf(0.9, 1.15, luck), s)), Vector3(x, h - 0.12, z)))
+	if p.key.x <= 1: _hedges(p, b, info, lives, south and lon > 110 and lon < 156, got, part)
 	for gk: Array in got:
 		var kind: String = gk[0]
 		if not kit.has(kind): continue
@@ -662,6 +663,42 @@ func _plant(p: Piece, b: Earth.Bit, info: PackedVector3Array, lives: Array[Strin
 				_many(root, set[1], list, 85, 190)
 				_many(root, set[2], list, 190, 0)
 		else: _many(root, set[2], list, 0, 0)
+
+## Bushes and trees along the edges of the fields, the same strips the ground is painted in.
+func _hedges(p: Piece, b: Earth.Bit, info: PackedVector3Array, lives: Array[String], gums: bool, got: Dictionary, part: int) -> void:
+	if not lives.has("farm"): return
+	var w := N + 3
+	var cell := p.size / N
+	for down: bool in [true, false]:
+		var gap := 120.0 if down else 80.0
+		var first: float = p.x0 if down else p.z0
+		for l in range(int(ceilf(first / gap)), int(floorf((first + p.size) / gap)) + 1):
+			var r := RandomNumberGenerator.new()
+			var a := 0.0
+			var seg := -1
+			while a < p.size:
+				if int(a / SIZE0) != seg:               # the same bushes whether seen from near or far
+					seg = int(a / SIZE0)
+					a = seg * SIZE0
+					r.seed = hash(Vector3i(l, int(roundf((p.z0 if down else p.x0) / SIZE0)) + seg, 1 if down else 0))
+				a += r.randf_range(4, 10)
+				var luck := r.randf()
+				var kind := "scrub" if luck < 0.55 else (("gum" if gums else ("oak" if luck < 0.68 else "round")) if luck < 0.8 else "")
+				var off := r.randf_range(-1.4, 1.4)
+				var yaw := r.randf() * TAU
+				var s := r.randf_range(0.65, 1.15)
+				if kind == "" or p.key.x > 0 and kind == "scrub" or a >= p.size: continue
+				var x := l * gap - p.x0 + off if down else a
+				var z := a if down else l * gap - p.z0 + off
+				if x < 0 or z < 0 or x >= p.size or z >= p.size: continue
+				if lives[clampi(int(round(z / p.size * 4)), 0, 4) * 5 + clampi(int(round(x / p.size * 4)), 0, 4)] != "farm": continue
+				var o := (int(z / cell) + 1) * w + int(x / cell) + 1
+				var f := info[o]
+				if f.x < 24 or f.z > 0.02 or info[o + w + 1].z > 0.02 or p.heights[o] < -900: continue
+				if b.wets.size() and _in_river(b, x, z) or b.segs.size() and _by_road(b, x, z): continue
+				var gk := [kind, int(x / p.size * part), int(z / p.size * part)]
+				if not got.has(gk): got[gk] = []
+				got[gk].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(x, lie(p, x, z) - 0.12, z)))
 
 func _in_river(b: Earth.Bit, x: float, z: float) -> bool:
 	var i := 0
