@@ -454,6 +454,19 @@ func _row(sides: Array, i: int, room: float, outer: bool) -> void:
 		_place(h, at.call(x + w * 0.5, 0.0), wide, 3.0 if outer else 0.9)
 		x += w
 
+## Finds a place on the square where the whole building stays off the roads.
+func _fit(h: Dictionary, mid: Vector2, n: Vector2, room: float) -> bool:
+	for wide: float in [1.0, 0.8, 0.65]:
+		for step: float in [0.0, 0.2, 0.4, 0.6, 0.85]:
+			for a in 12:
+				for turn in 12:
+					var m := n.rotated(turn * PI / 6)
+					var c: Vector2 = mid + n.rotated(a * TAU / 12) * room * step
+					var o: Vector2 = c + m * float(h["deep"]) * 0.5
+					if _place(h, Transform3D(Basis(Vector3.UP, atan2(-m.x, -m.y)), Vector3(o.x, Streets.KERB, o.y)), wide, 1.0): return true
+				if step == 0.0: break
+	return false
+
 func _square(sides: Array) -> void:
 	var mid := streets.middle
 	var k := 0                                      # it faces the longest side
@@ -474,8 +487,9 @@ func _square(sides: Array) -> void:
 		outlines.append(o)
 	else:
 		var h: Dictionary = _kinds["holy"][0]
-		var o := mid + n * float(h["deep"]) * 0.5
-		_place(h, Transform3D(turn, Vector3(o.x, Streets.KERB, o.y)))
+		if not _fit(h, mid, n, room):
+			for q: Dictionary in _kinds["holy"].slice(1) + _kinds["free"]:
+				if _fit(q, mid, n, room): break
 		if room > 17:
 			var stalls: Array = kit("common")["houses"].filter(func(x: Dictionary) -> bool: return x["kind"] == "stall")
 			for i in 7:

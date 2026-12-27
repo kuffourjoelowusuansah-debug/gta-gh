@@ -50,6 +50,7 @@ Run them with `godot --headless --fixed-fps 60 --path . <tool>`, except where no
 | `-s tools/make_great.gd` | run after `build_city.gd`: hands the ground of the cities to the Earth |
 | `res://tools/flow.tscn` | watches the traffic and the people for three minutes |
 | `res://tools/look.tscn -- <prefix> gun police` | takes pictures of moments in the game (not headless) |
+| `-s tools/towncheck.gd -- 100 0` | looks for buildings that stand on a road |
 | `res://tools/world.tscn -- 16 paris rio` | road heights, traffic and people in each city |
 | `res://tools/abroad.tscn -- paris rio` | police, sights, water and map in each city |
 | `res://tools/round.tscn` | flies round the world and writes down the memory in use |
