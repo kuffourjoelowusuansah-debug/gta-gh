@@ -229,9 +229,10 @@ func sail(s: Dictionary, dt: float) -> void:
 		else: c.head_for(Vector3(655, 60 if c.air_speed > 30 else 0, p.z - 200), 60, dt)
 		return
 	match s["do"]:
-		"gates":
-			var t: Vector3 = g.target()
-			c.head_for(t, 40, dt)
+		"gates", "race", "chase":
+			var t: Vector3 = g.target() if s["do"] != "chase" else g.prey.global_position
+			c.head_for(t, 40 if s["do"] == "gates" else 52, dt)
+			if s["do"] == "chase": g.bot_fire = c.global_basis.z.angle_to(t - p) < 0.28 and p.distance_to(t) < 260
 		"swarm":
 			var t: Vector3 = g.target()
 			if t == Vector3.INF:

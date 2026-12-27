@@ -594,6 +594,10 @@ func begin(m := 0, from := 0) -> void:
 	if job.has("arms"):
 		for g: String in ["pistol", job["arms"]]: guns[g] = maxi(int(guns.get(g, 0)), 60)
 	var st: Dictionary = job["steps"][from].get("at_start", {})
+	if job["steps"].any(func(s: Dictionary) -> bool: return s.get("at_start", {}).get("kind", "") == "boat"):
+		var t0 := Time.get_ticks_msec()             # the shore has to be found first
+		while is_instance_valid(extras) and not extras.looked and Time.get_ticks_msec() - t0 < 15000: await get_tree().process_frame
+		if it != _run: return
 	if job["steps"][from].has("peak"):
 		_find_peak(job["steps"][from]["peak"])
 		await _ground_at(_spot("foot of peak") if st.get("at", "") == "foot of peak" else _peak)
@@ -1857,8 +1861,9 @@ func _set_out(s: Dictionary) -> void:
 			var side := Basis(Vector3.UP, r[1]).x * 2.6
 			c.global_transform = Transform3D(Basis(Vector3.UP, r[1]), Vector3(r[0].x + side.x, Town.height(r[0].x, r[0].z) + 0.35, r[0].z + side.z))
 			c.reset_physics_interpolation()
+			c.freeze = true                         # the ground there is only solid once you are near
 			_guard(p + side * 1.8, i, ["pistol", "smg", "fists"][i % 3])
-		c.hp = (80.0 if kind != "ship" else 190.0) - 10 * mercy()
+		c.hp = (80.0 if kind != "ship" else 160.0) - 10 * mercy()
 
 func _guard(p: Vector3, n: int, arm: String, hp_ := 80.0) -> Folk:
 	p = _stand_free(Vector3(p.x, Town.height(p.x, p.z), p.z))
@@ -1886,9 +1891,12 @@ func _along(d: float) -> Array:
 	return [a, 0.0, legs.size() - 1]
 
 func _blow(s: Dictionary, dt: float) -> void:
+	guns["smg"] = maxi(int(guns.get("smg", 0)), 90)      # you never stand there with an empty gun
 	var n := 0
 	for c in aims:
-		if is_instance_valid(c) and not c.wrecked: n += 1
+		if is_instance_valid(c) and not c.wrecked:
+			n += 1
+			if c.freeze and _flat(c.global_position) < 150: c.freeze = false
 	ui.boss("%d %s left" % [n, s.get("what", "") if n != 1 else String(s.get("what", "")).trim_suffix("s")] if n else "", -1)
 	_still = _still + dt if n == 0 else 0.0
 	if _still > 1.4: _next_step()
@@ -4147,6 +4155,11 @@ func _guide_town(id: String) -> void:
 
 ## By taxi: to any town that a road leads to.
 func _taxi(id: String, port := false) -> void:
+	var spot: Earth.Town1 = null
+	if id.begins_with("v") and id.substr(1).is_valid_int():      # a village: by its town, and on from there
+		var n := int(id.substr(1))
+		spot = Earth.village(n)
+		id = (Earth.towns[Earth.v_ref[n]] if Earth.v_kind[n] == 0 else Earth.nearest(spot.x, spot.z)).id
 	var to: Earth.Town1 = Earth.by_id[id]
 	var pay := Wide.fare(Earth.nearest(me().x + Earth.ox, me().z + Earth.oz), to)
 	if cash < pay or police.stars > 0: return
@@ -4173,7 +4186,33 @@ func _taxi(id: String, port := false) -> void:
 	else:
 		_own_car()
 		_stand(HOME, _home_yaw())
-	_play_on(to.name)
+	if spot:
+		await _drop_at(spot)
+		if it != _run: return
+	_play_on(spot.name if spot else to.name)
+
+## You and your car, in a village or a part of a town.
+func _drop_at(v: Earth.Town1) -> void:
+	var p := Earth.local(v.x, v.z, v.y)
+	await _ground_at(p)
+	var n := -1 - v.n
+	if Earth.v_kind[n] == 0:
+		p = Town.road_near(p)[0]
+		await _ground_at(p)
+	var d := Earth.lane(n).normalized() if Earth.v_kind[n] == 2 else Vector2.ZERO
+	var yaw := atan2(d.x, d.y)
+	if Earth.v_kind[n] == 1:
+		var w := Earth.way(Earth.v_ref[n])
+		var i := clampi(Earth.v_more[n], 1, w.x.size() - 1)
+		yaw = atan2((w.x[i] - w.x[i - 1]) * 0.1, (w.z[i] - w.z[i - 1]) * 0.1)
+		p += Basis(Vector3.UP, yaw).x * 1.9
+	elif Earth.v_kind[n] == 0: yaw = Town.road_near(p)[1]
+	p.y = Town.height(p.x, p.z)
+	if is_instance_valid(car):
+		car.global_transform = Transform3D(Basis(Vector3.UP, yaw), p + Vector3.UP * 0.5)
+		car.reset_physics_interpolation()
+	_stand(p + Basis(Vector3.UP, yaw).x * 3.0, yaw)
+	_yaw = yaw
 
 func _play_on(words := "") -> void:
 	_people()

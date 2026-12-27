@@ -9,6 +9,7 @@ const AWAY := 4300.0
 var land: Land
 var here: Earth.Town1                   # null out in the open, far from any town
 var towns := {}                          # number: Burg
+var thorps := {}                        # number: Thorp, the villages round you
 var heroes := {}                        # number: {job, node, plan}
 var mark: Node3D                         # where you are about to arrive
 var held := false                          # nothing changes place while this is on
@@ -97,6 +98,7 @@ func settle(t: Earth.Town1, x := 0.0, z := 0.0) -> Vector3:
 	land.settle()
 	_home_at()
 	for n: int in towns: _put(towns[n], Earth.towns[n])
+	for n: int in thorps: _put(thorps[n], thorps[n].t)
 	for n: int in heroes:
 		if heroes[n]["node"]: _put(heroes[n]["node"], Earth.towns[n])
 	for k: Vector2i in _things:
@@ -204,6 +206,7 @@ static func airport(from: Earth.Town1) -> Earth.Town1:
 func _process(dt: float) -> void:
 	var e := land.eye()
 	for n: int in towns: (towns[n] as Burg).near(e, dt)
+	for n: int in thorps: (thorps[n] as Thorp).near(e, dt)
 	_tick -= dt
 	if _tick > 0: return
 	_tick = 0.3
@@ -214,6 +217,7 @@ func _process(dt: float) -> void:
 		_beside(e)
 
 func tend(x: float, z: float) -> void:
+	_villages(x, z)
 	for n: int in heroes.keys():
 		var h: Dictionary = heroes[n]
 		if h["job"] >= 0 and WorkerThreadPool.is_task_completed(h["job"]):
@@ -248,6 +252,38 @@ func tend(x: float, z: float) -> void:
 			far = d
 			next = t
 	if next: call_in(next)
+
+## Villages: one after the other, the nearest first.
+func _villages(x: float, z: float) -> void:
+	var busy := false
+	for n: int in thorps.keys():
+		var b: Thorp = thorps[n]
+		var p := Earth.v_at(n)
+		var d := Vector2(Earth.dx(p.x - x), p.y - z).length()
+		if not b.made:
+			if b.collect(): b.boards(self)
+			busy = true
+		elif d > 1250:
+			b.people(Vector3(1e6, 0, 0))
+			b.queue_free()
+			thorps.erase(n)
+		else: b.people(land.eye())
+	if busy: return
+	var next := -1
+	var far := 850.0
+	for n in Earth.villages_near(x, z, 850):
+		if Earth.v_kind[n] == 0 or thorps.has(n): continue
+		var p := Earth.v_at(n)
+		var d := Vector2(Earth.dx(p.x - x), p.y - z).length()
+		if d < far:
+			far = d
+			next = n
+	if next < 0: return
+	var b := Thorp.new()
+	thorps[next] = b
+	b.start_at(next)
+	_put(b, b.t)
+	add_child(b)
 
 func call_in(t: Earth.Town1) -> void:
 	if t.great:
@@ -369,6 +405,14 @@ static func spots_of(n: int) -> Array:
 			elif life in ["ice", "jungle"]: what = ""
 		if what: put.call(s, 1.0 if rng.randf() < 0.5 else -1.0, {"fuel": 9.0, "barn": 26.0, "silo": 24.0, "water": 22.0}[what], what)
 		s += rng.randf_range(1500, 3200)
+	var close := PackedVector2Array()          # nothing else stands where a village is
+	for q in range(0, m, 40):
+		for v in Earth.villages_near(w.x[q] * 0.1, w.z[q] * 0.1, 2200):
+			if Earth.v_kind[v] == 1 and Earth.v_ref[v] == n: close.append(Earth.v_at(v))
+	out = out.filter(func(e: Dictionary) -> bool:
+		for c in close:
+			if not e.has("on") and Vector2(e["x"], e["z"]).distance_to(c) < 150: return false
+		return true)
 	_along[n] = out
 	return out
 

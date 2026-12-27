@@ -346,13 +346,13 @@ func _light() -> void:
 	var clear := 1.0 - grey * 0.86
 	if by_moon:
 		sun.light_color = Color("9fb6e8")
-		sun.light_energy = 0.30 * smoothstep(0.0, -0.16, high) * clear
+		sun.light_energy = 0.5 * smoothstep(0.0, -0.16, high) * clear
 	else:
 		sun.light_color = Color(w[2]).lerp(Color("ff9a55"), 1.0 - smoothstep(0.1, 0.5, high))
 		sun.light_energy = float(w[3]) * smoothstep(0.0, 0.3, high) * clear
-	var shade := Color(w[4]).lerp(Color("33405e"), night)
-	env.ambient_light_color = shade.lerp(Color("8f989e") * (1.0 - night * 0.6), grey * 0.6)
-	env.ambient_light_energy = lerpf(0.8, 0.62, night) * (1.0 - 0.2 * grey * (1.0 - night))
+	var shade := Color(w[4]).lerp(Color("4d5f8c"), night)
+	env.ambient_light_color = shade.lerp(Color("8f989e") * (1.0 - night * 0.45), grey * 0.6)
+	env.ambient_light_energy = lerpf(0.8, 1.0, night) * (1.0 - 0.2 * grey * (1.0 - night))
 	env.ambient_light_sky_contribution = lerpf(0.45, 0.12, night)
 	var far := Color(w[0]).lerp(Color("c98d68"), dusk * 0.7).lerp(Color("0e131f"), night)
 	far = far.lerp(Color("848c92").lerp(Color("0c0f15"), night), grey * 0.85)

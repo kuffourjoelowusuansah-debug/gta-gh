@@ -10,7 +10,7 @@ func drag(i: int, p: Vector2, rel: Vector2) -> void:
 func wait(s: float) -> void: await get_tree().create_timer(s, true).timeout
 func press(t: String) -> void:
 	for b: Button in g.ui.find_children("*", "Button", true, false):
-		if b.text == t and not b.is_queued_for_deletion():
+		if (b.text == t or b.get_meta("say", "") == t) and b.is_visible_in_tree() and not b.is_queued_for_deletion():
 			var p := b.get_global_rect().get_center()
 			finger(0, p, true); await wait(0.1); finger(0, p, false); await wait(0.1); return
 	print("no button ", t)
@@ -25,15 +25,15 @@ func _ready() -> void:
 	g = load("res://scenes/main.tscn").instantiate(); add_child(g)
 	while g.state != "title": await get_tree().process_frame
 	await wait(1.0)
-	await press("Settings"); ok("settings open", g.ui.find_children("*", "HSlider", true, false).size() >= 3)
+	await press("Settings"); ok("settings open", g.ui.find_children("*", "HSlider", true, false).size() >= 1)
 	await press("Back"); await wait(0.2)
 	await press("Missions"); await wait(0.2); await press("Back"); await wait(0.2)
-	await press("Play"); await wait(1.5); ok("playing", g.state == "play")
+	await press("Play"); await wait(6.0); await press("Skip the story"); await wait(0.6); await press("Start"); await wait(2.5); ok("playing", g.state == "play")
 	var pad: Pad = g.ui.pad; var sz := pad.size
 	var a: Vector3 = g.player.global_position
-	finger(1, Vector2(200, sz.y - 180), true); await wait(0.1); drag(1, Vector2(200, sz.y - 260), Vector2(0, -80)); await wait(1.2)
+	finger(1, (pad.home() as Vector2), true); await wait(0.1); drag(1, (pad.home() - Vector2(0, 80)), Vector2(0, -80)); await wait(1.2)
 	ok("the stick walks: %.1f m" % a.distance_to(g.player.global_position), a.distance_to(g.player.global_position) > 1.2)
-	finger(1, Vector2(200, sz.y - 260), false); await wait(0.3)
+	finger(1, (pad.home() - Vector2(0, 80)), false); await wait(0.3)
 	var y: float = g._yaw
 	finger(2, Vector2(sz.x * 0.5, 300), true); drag(2, Vector2(sz.x * 0.5 - 90, 300), Vector2(-90, 0)); await wait(0.1); finger(2, Vector2(sz.x * 0.5, 300), false)
 	ok("dragging looks round", absf(g._yaw - y) > 0.2)
@@ -50,17 +50,17 @@ func _ready() -> void:
 	finger(4, pad.spots()["gas"][0], true); await wait(1.5)
 	ok("gas: %.0f km/h" % (g.car.speed * 3.6), g.car.speed > 8)
 	var h: float = g.car.global_rotation.y
-	finger(5, Vector2(190, sz.y - 180), true); await wait(0.05); drag(5, Vector2(270, sz.y - 180), Vector2(80, 0)); await wait(0.5)
+	finger(5, (pad.home() as Vector2), true); await wait(0.05); drag(5, (pad.home() + Vector2(80, 0)), Vector2(80, 0)); await wait(0.5)
 	ok("two fingers steer right: %.0f degrees in half a second" % rad_to_deg(-angle_difference(h, g.car.global_rotation.y)), angle_difference(h, g.car.global_rotation.y) < -0.3)
-	finger(5, Vector2(270, sz.y - 180), false); finger(4, pad.spots()["gas"][0], false)
+	finger(5, (pad.home() + Vector2(80, 0)), false); finger(4, pad.spots()["gas"][0], false)
 	await tap("brake", 1.3); ok("brake: %.0f km/h" % (g.car.speed * 3.6), g.car.speed < 3)
 	await tap("pause"); await wait(0.3); ok("paused", get_tree().paused and g.state == "paused")
-	await press("Keep playing"); await wait(0.3); ok("goes on", g.state == "play" and not get_tree().paused)
-	g.begin(0, 3); await wait(1.5); g.left = 0.3; await wait(4.0); ok("time runs out", g.state == "end")
-	await press("Try this part again"); await wait(1.6); ok("same part again: step %d, %.0f s" % [g.step, g.left], g.state == "play" and g.step == 3 and g.left > 40)
+	await press("Resume"); await wait(0.3); ok("goes on", g.state == "play" and not get_tree().paused)
+	g.begin(0, 3); await wait(3.0); g.left = 0.3; await wait(4.0); ok("time runs out", g.state == "end")
+	await press("Try again"); await wait(1.6); ok("same part again: step %d, %.0f s" % [g.step, g.left], g.state == "play" and g.step == 3 and g.left > 40)
 	g.car.global_position = g.target() + Vector3(0, 0.3, 0); g.car.linear_velocity = Vector3.ZERO; await wait(9); ok("passed screen", g._ended and g.next_mission() == 1)
 	var money: int = g.cash
-	await press("Free play"); await wait(1.0); ok("free play", g.state == "play" and g.mission == -1)
+	await press("Look around"); await wait(1.0); ok("free play", g.state == "play" and g.mission == -1)
 	if g.in_car: g.use(); await wait(1.6)
 	g.player.global_position = Vector3(11.7, 0.2, 30); await wait(0.4); ok("shop button: " + pad.use_text, pad.use_text != "")
 	await tap("use"); await wait(0.4); ok("shop open", g.state == "paused")

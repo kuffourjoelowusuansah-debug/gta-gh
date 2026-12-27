@@ -16,7 +16,6 @@ signal camera
 signal radio
 signal lights
 signal pilot(what: String)
-signal rocket(to: String)
 
 var ui: GameUi
 var mode := "none"            # none, foot, car, air, float

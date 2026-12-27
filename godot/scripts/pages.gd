@@ -104,8 +104,8 @@ func front() -> void:
 	v.anchor_right = left
 	v.offset_left = maxf(Look.px(20), _side())
 	v.offset_right = -Look.px(14)
-	v.offset_top = Look.px(8)
-	v.offset_bottom = -Look.px(6)
+	v.offset_top = Look.px(4)
+	v.offset_bottom = -Look.px(4)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	var e := MarginContainer.new()
 	e.add_theme_constant_override("margin_left", Look.px(6))
@@ -151,7 +151,7 @@ func front() -> void:
 		s.queue_redraw())
 	v.add_child(Look.gap(2))
 	for r: Array in [["Explore " + Places.label(Town.id), func() -> void: ui.roam.emit()], ["Missions", func() -> void: hub("missions")], ["Characters", func() -> void: hub("character")], ["Cities", func() -> void: hub("cities")], ["Settings", func() -> void: hub("settings")]]:
-		v.add_child(_menu_row(r[0], 24, 31, r[1]))
+		v.add_child(_menu_row(r[0], 22, 28, r[1]))
 	# who you are, at the bottom of the picture
 	var bar := ColorRect.new()
 	bar.color = Color(Look.NIGHT, 0.86)

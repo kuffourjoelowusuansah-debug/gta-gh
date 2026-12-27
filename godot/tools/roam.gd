@@ -367,3 +367,18 @@ func feel(a: Array) -> void:
 		for i in 16:
 			var h := g.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o + Vector3.UP * y, o + Vector3.UP * y + Vector3(cos(i * TAU / 16), 0, sin(i * TAU / 16)) * 8, 7))
 			if h: print("    y %.1f to %s: %.1f m %s %s" % [y, Vector2(cos(i * TAU / 16), sin(i * TAU / 16)), h["position"].distance_to(o + Vector3.UP * y), h["collider"].get_path(), h["normal"]])
+
+## Which towns have a jetty, and how much open water there is for a boat mission.
+func shores(ids: Array) -> void:
+	for id: String in ids:
+		if not Earth.by_id.has(id):
+			print("no town ", id)
+			continue
+		g._run += 1
+		g.state = "load"
+		await g._travel(id, "")
+		g._stand(g.HOME, 0)
+		g._play_on("")
+		await wait(6)
+		var w: Array = g._river(8) if g.extras.has_jetty else []
+		print("SHORE ", id, " jetty ", g.extras.has_jetty, " way ", w.size(), " coast ", Earth.raw(Earth.ox, Earth.oz).y)

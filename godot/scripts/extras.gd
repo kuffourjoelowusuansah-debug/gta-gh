@@ -11,12 +11,14 @@ var boat: Craft
 var jetty := Transform3D.IDENTITY      # starts at the shore, +z goes out over the water
 var reach := 14.5                              # how far out the boat is tied up
 var has_jetty := false
+var looked := false                    # the shore has been searched
 var rocket: Node3D                     # the one that stands ready
 var _t := 5.0
 
 func setup() -> void:
-	if Town.wild: return
-	if Town.id == "open": return
+	if Town.wild or Town.id == "open":
+		looked = true
+		return
 	if Town.spots.has("airport"): plane = _craft("airplane", Transform3D(Basis(Vector3.UP, PI / 2), PLANE))
 	if Town._boxed and Town.sea > -50: _find_shore()
 	elif not Town._boxed: await _search_shore()
@@ -27,6 +29,7 @@ func setup() -> void:
 		j.global_transform = jetty
 		Town.spots["jetty"] = landing()
 		boat = _craft("boat", mooring())
+	looked = true
 	if Town.id == "newyork":
 		var p: Node3D = (load("res://space/pad.scn") as PackedScene).instantiate()
 		add_child(p)

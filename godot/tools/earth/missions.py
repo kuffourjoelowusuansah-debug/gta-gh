@@ -132,6 +132,9 @@ for n, m in enumerate(W, 1):
     out.append({"id": m["id"], "act": m["act"], "act_title": ACTS[m["act"]], "title": m["title"], "where": m["locationName"], "place": place, "by": first, "about": m["brief"], "brief": m["brief"],
                 "opening": st["opening"], "talk": talk(st["talk"]), "pay": m["rewardCash"], "rep": m["rewardRep"], "rank": m["rank"], "par": [round(m["par"] * 1.0), round(m["par"] * 1.5)],
                 "arms": "rifle" if n > 12 else ("smg" if n > 4 else "pistol"), "steps": steps, "end": talk(st["after"])})
+# the Amazon mission: at the mouth of the river, where the water is deep; its last part is on land
+for m in out:
+    if m['id'] == 'm21': m['place'] = 'belem'; m['steps'][2]['at_start'] = {'at': 'home', 'kind': 'cruiser', 'in': True}
 json.dump(out, open(sys.argv[3], "w"), ensure_ascii=False, separators=(",", ":"))
 from collections import Counter
 print(len(out), Counter(s["do"] for m in out for s in m["steps"]))

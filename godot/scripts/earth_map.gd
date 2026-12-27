@@ -90,7 +90,7 @@ func show_town(t: Earth.Town1) -> void:
 	chosen = t
 	mx = t.x
 	mz = t.z
-	zoom = clampf(zoom, 0.02, 0.05)
+	zoom = clampf(zoom, 0.02, 0.05) if t.k >= 0 else maxf(zoom, 0.12)
 	_changed()
 
 func _changed() -> void:
@@ -162,7 +162,7 @@ func _tap(p: Vector2) -> void:
 		if l < far:
 			far = l
 			best = d
-	if best.size(): town.emit(best[1])
+	if best.size(): town.emit(best[1] if best[1] is Earth.Town1 else Earth.village(best[1]))
 
 # ---------------------------------------------------------------- the ground, painted once you stand still
 func _process(dt: float) -> void:
@@ -246,6 +246,7 @@ func _draw() -> void:
 		draw_polyline(s, Look.CORAL, 6, true)
 	var taken: Array[Rect2] = []
 	_draw_towns(see, f, taken)
+	if zoom > 0.055 or chosen and chosen.k < 0: _draw_villages(f, taken)
 	if zoom < 0.035: _draw_lands(f, taken)
 	_boxes.clear()
 	if zoom > 0.25:
@@ -348,6 +349,44 @@ func _draw_towns(see: Rect2, f: Font, taken: Array[Rect2]) -> void:
 			draw_string_outline(f, at, t.name, HORIZONTAL_ALIGNMENT_LEFT, -1, big, 7, Color("0b1c23"))
 			draw_string(f, at, t.name, HORIZONTAL_ALIGNMENT_LEFT, -1, big, Color.WHITE)
 		_dots.append([p, t, r.grow(4) if free else Rect2(p, Vector2.ZERO)])
+
+## Villages and the parts of towns, once you are close enough to read them.
+var _held := PackedInt32Array()
+var _held_at := Vector3.ZERO
+func _draw_villages(f: Font, taken: Array[Rect2]) -> void:
+	var r := maxf(size.x, size.y) * 0.5 / zoom
+	if zoom > 0.055 and (_held_at.z != zoom or absf(_held_at.x - mx) > r * 0.1 or absf(_held_at.y - mz) > r * 0.1):
+		_held_at = Vector3(mx, mz, zoom)
+		_held = Earth.villages_near(mx, mz, r * 1.1)
+	var many := 0
+	for pass_ in 2:                         # those with houses first
+		for n in _held if zoom > 0.055 else PackedInt32Array():
+			if (Earth.v_kind[n] > 0) != (pass_ == 0): continue
+			var q := Earth.v_at(n)
+			var p := to_screen(q.x, q.y)
+			if p.x < panel - 10 or p.x > size.x or p.y < 0 or p.y > size.y: continue
+			if pass_ == 0:
+				if zoom > 0.25 and Earth.v_kind[n] == 2:
+					var e := Earth.lane(n)
+					draw_line(to_screen(q.x - e.x, q.y - e.y), to_screen(q.x + e.x, q.y + e.y), Color("fff6dc"), maxf(3, 5.6 * zoom))
+				draw_circle(p, 3.6, Look.NIGHT, true, -1, true)
+				draw_circle(p, 2.4, Look.SAND, true, -1, true)
+			if many > 170: continue
+			var w := Earth.v_name(n)
+			var l := f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+			var b := Rect2(p + (Vector2(7, -10) if pass_ == 0 else Vector2(-l * 0.5, -10)), Vector2(l + 3, 20))
+			if taken.any(func(o: Rect2) -> bool: return o.intersects(b)): continue
+			taken.append(b)
+			many += 1
+			draw_string_outline(f, Vector2(b.position.x, p.y + 6), w, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 6, Color("0b1c23"))
+			draw_string(f, Vector2(b.position.x, p.y + 6), w, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Look.SAND if pass_ == 0 else Color("cfdcdc"))
+			_dots.append([p, n, b])
+	if chosen and chosen.k < 0:
+		var p := to_screen(chosen.x, chosen.z)
+		draw_circle(p, 9, Look.NIGHT, true, -1, true)
+		draw_circle(p, 6.5, Look.CORAL, true, -1, true)
+		draw_string_outline(f, p + Vector2(13, 8), chosen.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 7, Color("0b1c23"))
+		draw_string(f, p + Vector2(13, 8), chosen.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
 
 func _draw_lands(f: Font, taken: Array[Rect2]) -> void:
 	var most := 2 if zoom < 0.0016 else (3 if zoom < 0.0035 else (5 if zoom < 0.007 else 9))

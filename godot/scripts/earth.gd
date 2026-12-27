@@ -104,6 +104,7 @@ static func load_all() -> void:
 			var k := 0 if e == 0 else w.x.size() - 1
 			t.gates.append([Vector2(dx(w.x[k] * 0.1 - t.x), w.z[k] * 0.1 - t.z).angle(), i, e])
 	for i in _vi.size() / 8: _put(_rivers, _vi[i * 8 + 2], _vi[i * 8 + 3], _vi[i * 8 + 4], _vi[i * 8 + 5], i)
+	_load_villages()
 	_file = FileAccess.open("res://earth/ground.dat", FileAccess.READ)
 	_file.get_32()
 	_offs = _file.get_buffer(4 * (_file.get_32() + 1)).to_int32_array()
@@ -159,8 +160,104 @@ static func nearest(x: float, z: float) -> Town1:
 		r *= 2.5
 	return towns[0]
 
+# ---- the 228,000 villages and suburbs, in squares of 3 km; kept packed, a name is read when it is wanted
+static var _vs := PackedInt32Array()
+static var v_x := PackedInt32Array()         # x and then z, tenths of a metre
+static var v_kind := PackedByteArray()       # 0 part of a town, 1 by a highway, 2 on a lane of its own; then how many houses
+static var v_many := PackedByteArray()
+static var v_ref := PackedInt32Array()
+static var v_more := PackedInt32Array()
+static var _vo := PackedInt32Array()
+static var _vn := PackedByteArray()
+static var v_plain := ""
+static var _vl: Array = []                 # where in that text each name begins, made for the first search
+
+static func _load_villages() -> void:
+	var f := FileAccess.open("res://earth/villages.dat", FileAccess.READ)
+	_vs = _blob(f).to_int32_array()
+	v_x = _blob(f).to_int32_array()
+	var b := _blob(f)
+	v_kind = b.slice(0, b.size() / 2)
+	v_many = b.slice(b.size() / 2)
+	v_ref = _blob(f).to_int32_array()
+	v_more = _blob(f).to_int32_array()
+	_vo = _blob(f).to_int32_array()
+	_vn = _blob(f)
+	_v_text = f.get_position()
+static var _v_text := 0
+
+static func v_name(n: int) -> String: return _vn.slice(_vo[n], _vo[n + 1]).get_string_from_utf8()
+static func v_at(n: int) -> Vector2: return Vector2(v_x[n] * 0.1, v_x[n + v_kind.size()] * 0.1)
+
+## The numbers of those round a place.
+static func villages_near(x: float, z: float, r: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var many := v_kind.size()
+	for j in range(maxi(0, int((z - r + 270000) / 3000)), mini(179, int((z + r + 270000) / 3000)) + 1):
+		for i in range(int(floorf((x - r + 540000) / 3000)), int(floorf((x + r + 540000) / 3000)) + 1):
+			var c := j * 360 + posmod(i, 360)
+			for n in range(_vs[c], _vs[c + 1]):
+				if absf(v_x[n + many] * 0.1 - z) <= r and absf(dx(v_x[n] * 0.1 - x)) <= r: out.append(n)
+	return out
+
+## One of them as if it were a town.
+static func village(n: int) -> Town1:
+	var t := Town1.new()
+	var p := v_at(n)
+	t.n = -1 - n
+	t.id = "v%d" % n
+	t.name = v_name(n)
+	t.x = p.x
+	t.z = p.y
+	t.k = -1
+	t.r = 60
+	t.land = maxi(0, land_at(p.x, p.y))
+	if v_kind[n] == 0: t.land = towns[v_ref[n]].land
+	elif v_kind[n] == 1: t.y = way(v_ref[n]).y[v_more[n]]
+	else: t.y = v_more[n] * 0.05
+	return t
+
+## Half of the lane of a village, from its middle to one end.
+static func lane(n: int) -> Vector2:
+	var a := v_ref[n] / 255.0 * PI
+	return Vector2(cos(a), sin(a)) * (24.0 + v_many[n] * 5.2)
+
+## Their numbers for the beginning, or a part, of a name.
+static func find_villages(q: String, most: int) -> Array:
+	if v_plain == "":
+		var f := FileAccess.open("res://earth/villages.dat", FileAccess.READ)
+		f.seek(_v_text)
+		v_plain = _blob(f).get_string_from_ascii()
+		var at := PackedInt32Array()
+		at.resize(v_kind.size() + 1)
+		var k := 0
+		for i in at.size():
+			at[i] = k
+			k = v_plain.find("\n", k + 1)
+			if k < 0: k = v_plain.length()
+		_vl = [at]
+	var out: Array = []
+	for w: String in ["\n" + q + "\n", "\n" + q, " " + q]:
+		var k := 0
+		while out.size() < most:
+			k = v_plain.find(w, k)
+			if k < 0: break
+			var n: int = (_vl[0] as PackedInt32Array).bsearch(k, false) - 1 if w[0] == "\n" else (_vl[0] as PackedInt32Array).bsearch(k) - 1
+			if not out.has(n): out.append(n)
+			k += w.length()
+	return out
+
 ## The part of a town, or the village, you are in.
-static func suburb(_x: float, _z: float) -> String: return ""
+static func suburb(x: float, z: float) -> String:
+	var best := ""
+	var far := 230.0
+	for n in villages_near(x, z, 230):
+		var p := v_at(n)
+		var d := Vector2(dx(p.x - x), p.y - z).length()
+		if d < far:
+			far = d
+			best = v_name(n)
+	return best
 
 static func roads_near(x: float, z: float, r: float) -> Array: return _list(_roads, x, z, r)
 static func rivers_near(x: float, z: float, r: float) -> Array: return _list(_rivers, x, z, r)
@@ -292,6 +389,14 @@ static func bit(x0: float, z0: float, size: float, margin := 0.0) -> Bit:
 		elif Vector2(x - size * 0.5, z - size * 0.5).length() < r * 1.42 + (t.r + 1050.0 if not t.port else 1700.0): s.pads.append([x, z, t.y, t.r, t.port])
 	for n: int in roads_near(cx, cz, r + 225): _cut(way(n), s, s.segs, -margin - 225, size + margin + 225, false)
 	for n: int in rivers_near(cx, cz, r + 215): _cut(way(n, true), s, s.wets, -margin - 215, size + margin + 215, true)
+	if size < 1600:                            # the lanes of villages are level ground too
+		for n in villages_near(cx, cz, r + 300):
+			if v_kind[n] != 2: continue
+			var p := v_at(n)
+			var e := lane(n)
+			var y := v_more[n] * 0.05
+			p = Vector2(dx(p.x - x0), p.y - z0)
+			s.segs.append_array([p.x - e.x, p.y - e.y, p.x + e.x, p.y + e.y, y, y, 0.0])
 	for i in 4:
 		var l := life_at(x0 + size * (i % 2), z0 + size * (i / 2))
 		s.sand[i] = 1.0 if l == "sand" else 0.0

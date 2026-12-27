@@ -46,3 +46,47 @@ func more() -> void:
 	for t in ["weapons", "vehicles"]:
 		g.ui.pages.hub("character", t); await _wait(); await shot("char_" + t)
 	g.ui.pages.hub("missions", "lessons"); await _wait(); await shot("lessons")
+## Villages: jumps to some of them and looks along their street.
+func thorps() -> void:
+	await roam()
+	for w: Array in [["GHA", 1], ["GHA", 2], ["ITA", 1], ["IND", 2], ["NOR", 2], ["PER", 2], ["JPN", 1]].slice(int(OS.get_environment("FROM")), int(OS.get_environment("TO"))):
+		var got := -1
+		var base: Earth.Town1 = null
+		for t in Earth.towns:
+			if Earth.lands[t.land][1] != w[0] or t.k > 1: continue
+			for n in Earth.villages_near(t.x, t.z, 2500):
+				if Earth.v_kind[n] == w[1] and Earth.v_many[n] >= 6: got = n; base = t; break
+			if got >= 0: break
+		if got < 0: print("none in ", w); continue
+		g._run += 1; g.state = "load"
+		await g._travel(base.id, "")
+		var v := Earth.village(got)
+		var p := Earth.local(v.x, v.z, v.y)
+		await g._ground_at(p)
+		g._stand(Vector3(p.x, 0, p.z), 0); g._play_on("")
+		await secs(2); p = Earth.local(v.x, v.z, v.y); await g._ground_at(p); g._stand(Vector3(p.x, 0, p.z), 0); await secs(2)
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 9000 and not g.wide.land.close_by(): await get_tree().process_frame
+		await secs(1); p = Earth.local(v.x, v.z, v.y)
+		print(w, " ", v.name, " near ", base.name, " made ", g.wide.thorps.has(got) and g.wide.thorps[got].made, " houses ", g.wide.thorps[got].houses.size() if g.wide.thorps.has(got) else -1, " thorps ", g.wide.thorps.size(), " here ", g.where_words())
+		var d: Vector2 = Earth.lane(got).normalized()
+		if w[1] == 1: d = Vector2.from_angle(0.0); var q := Town.road_near(p); d = Vector2(sin(q[1]), cos(q[1]))
+		g._stand(Vector3(p.x - d.x * 26, Town.height(p.x - d.x * 26, p.z - d.y * 26), p.z - d.y * 26), 0)
+		g._yaw = atan2(d.x, d.y); g._pitch = -0.12; await secs(1.5); await shot("th_%s%d" % [w[0], w[1]])
+func vmap() -> void:
+	await roam()
+	g.cash = 9000
+	g._open_map(); await _wait(20)
+	var m: EarthMap = g.ui.find_children("*", "EarthMap", true, false)[0]
+	m.zoom = 0.12; m._changed(); await secs(2); await shot("vm_accra")
+	m.mx = 7.5 * 3000; m.mz = -51.3 * 3000; m._changed(); await secs(2); await shot("vm_ruhr")
+	for f in g.ui.find_children("*", "LineEdit", true, false):
+		f.text = "begoro"; f.text_changed.emit("begoro"); break
+	await _wait(6); await shot("vm_find")
+	print("finds ", Earth.find_villages("osu", 9).map(func(n: int) -> String: return Earth.v_name(n)))
+	var n: int = Earth.find_villages("begoro", 3)[0]
+	g.ui.taxi.emit("v%d" % n, false)
+	while g.state != "play": await get_tree().process_frame
+	await secs(2); var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 9000 and not g.wide.land.close_by(): await get_tree().process_frame
+	await secs(1); print(g.where_words()); await shot("vm_begoro")

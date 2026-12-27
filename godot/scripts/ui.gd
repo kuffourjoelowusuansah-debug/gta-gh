@@ -791,6 +791,8 @@ func _signs_on(m: Control) -> void:
 		b.pressed.connect(func() -> void: m.step(e[1]))
 		h.add_child(b)
 
+static func _away(d: float) -> String: return metres(d) + ("" if metres(d) == "Here" else " from here")
+
 func city_map(place: String, country: String, pins: Array, me: Vector3, facing: float, target: Vector3, route: PackedVector2Array, free: bool) -> void:
 	var v := _panel(func() -> void: pages.pause())
 	var m := CityMap.new()
@@ -805,7 +807,7 @@ func city_map(place: String, country: String, pins: Array, me: Vector3, facing: 
 	var b := Look.scroll(v)
 	if free:
 		m.picked.connect(func(n: String, at: Vector3) -> void: guide_to.emit(n, at))
-		for p: Array in pins: _row(b, p[0], "%s from here" % metres(Vector2(p[1].x - me.x, p[1].z - me.z).length()), "Go", func() -> void: guide_to.emit(p[0], p[1]))
+		for p: Array in pins: _row(b, p[0], _away(Vector2(p[1].x - me.x, p[1].z - me.z).length()), "Go", func() -> void: guide_to.emit(p[0], p[1]))
 	else: _words(b, "Finish or leave the mission to be guided somewhere else.")
 
 ## The map of the Earth, with the town you are in on the left, or the one you tapped.
@@ -842,7 +844,7 @@ func earth_map(here: Earth.Town1, pins: Array, me: Vector3, facing: float, targe
 		else:
 			for p: Array in pins:
 				var d := Vector2(p[1].x - me.x, p[1].z - me.z).length()
-				_row(b, p[0], metres(d) + " from here", "Go", func() -> void: guide_to.emit(p[0], p[1]))
+				_row(b, p[0], _away(d), "Go", func() -> void: guide_to.emit(p[0], p[1]))
 			if not near.port:
 				var a := Wide.airport(near)
 				if Wide.road(near, a).size() > 1: _row(b, "Taxi to %s Airport" % a.name, "The nearest one, %d km away" % roundi(Wide.along(Wide.road(near, a)) / 1000), "₵%d" % Wide.fare(near, a), func() -> void: taxi.emit(a.id, true), cash >= Wide.fare(near, a))
@@ -856,6 +858,21 @@ func earth_map(here: Earth.Town1, pins: Array, me: Vector3, facing: float, targe
 	fill[0] = func(t: Earth.Town1) -> void:
 		empty.call()
 		m.show_town(t)
+		if t.k < 0:                             # a village, or a part of a town
+			var base: Earth.Town1 = Earth.towns[Earth.v_ref[-1 - t.n]] if Earth.v_kind[-1 - t.n] == 0 else Earth.nearest(t.x, t.z)
+			m.way = PackedVector2Array()
+			_heading(card, t.name, ("Part of %s, " if Earth.v_kind[-1 - t.n] == 0 else "Near %s, ") % base.name + Earth.lands[t.land][0])
+			var c := Look.scroll(card)
+			var far := Vector2(Earth.dx(t.x - x), t.z - z).length()
+			if not free: _words(c, "Finish or leave the mission, and lose the police, to be guided somewhere else.")
+			else:
+				if far < 9000: _row(c, "Guide me there", "%.1f km from here" % (far / 1000), "Go", func() -> void: guide_to.emit(t.name, Earth.local(t.x, t.z, t.y)))
+				if Wide.road(near, base).size() > 1 or near == base: _row(c, "Take a taxi", "You arrive at once", "₵%d" % Wide.fare(near, base), func() -> void: taxi.emit(t.id, false), cash >= Wide.fare(near, base))
+				_row(c, base.name, "The town next to it" if Earth.v_kind[-1 - t.n] else "The town it belongs to", "Show", func() -> void: fill[0].call(base))
+			back[0] = func() -> void:
+				empty.call()
+				local.call()
+			return
 		var road := Wide.road(near, t)
 		m.way = PackedVector2Array()
 		for i in road: m.way.append(Vector2(Earth.towns[i].x, Earth.towns[i].z))
@@ -890,6 +907,12 @@ func earth_map(here: Earth.Town1, pins: Array, me: Vector3, facing: float, targe
 		for t: Earth.Town1 in l: _row(b, t.name, Earth.lands[t.land][0], "Show", func() -> void:
 			find.release_focus()
 			fill[0].call(t))
+		for n: int in Earth.find_villages(plain(w.strip_edges()), 24 if l.size() < 12 else 12):
+			var o := Earth.village(n)
+			_row(b, o.name, ("In " + Earth.towns[Earth.v_ref[n]].name + ", " if Earth.v_kind[n] == 0 else "") + Earth.lands[o.land][0], "Show", func() -> void:
+				find.release_focus()
+				fill[0].call(o))
+			l.append(o)
 		if l.is_empty(): _words(b, "Nothing by that name. Try the beginning of it.")
 		back[0] = func() -> void:
 			find.text = ""
